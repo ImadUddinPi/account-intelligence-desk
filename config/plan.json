@@ -1,0 +1,139 @@
+{
+  "_help": "The conductor's timetable (scripts/conductor.js): times are local HH:MM; days 0=Sun..6=Sat; each run is delayed by a random 0..jitterMinutes; a missed run still fires within graceMinutes. Optional per entry: kind (invite|people|companies|posts|jobs|network|assets|adhoc, else taken from the task) and priority (lower = sooner). Edit freely; picked up live.",
+  "entries": [
+    {
+      "name": "weekday-sweep",
+      "task": "src/tasks/run-searches.js",
+      "args": {},
+      "times": [
+        "09:05",
+        "13:35",
+        "18:10"
+      ],
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "jitterMinutes": 17,
+      "graceMinutes": 90,
+      "enabled": false,
+      "kind": "jobs"
+    },
+    {
+      "name": "accept-check",
+      "_about": "checks every invitation 24 h+ after sending: Sent invitations + Connections, profiles only when unclear (opens nothing when none is due)",
+      "task": "src/tasks/accept-check.js",
+      "args": {},
+      "times": [
+        "10:20",
+        "18:40"
+      ],
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "jitterMinutes": 40,
+      "graceMinutes": 240,
+      "enabled": true
+    },
+    {
+      "name": "invite-tracker",
+      "_about": "reads your Sent invitations (1 page; doesn't use the monthly allowance). Off: accept-check runs it when invitations are due a check",
+      "task": "src/tasks/invite-tracker.js",
+      "args": {},
+      "times": [
+        "10:20"
+      ],
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "jitterMinutes": 40,
+      "graceMinutes": 240,
+      "enabled": false
+    },
+    {
+      "name": "network-inventory",
+      "_about": "reads your own Connections list, newest first (doesn't use the monthly allowance)",
+      "task": "src/tasks/network-inventory.js",
+      "args": {},
+      "times": [
+        "16:05"
+      ],
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "jitterMinutes": 45,
+      "graceMinutes": 180,
+      "enabled": true
+    },
+    {
+      "name": "connect-drip",
+      "_about": "Off: the conductor sends approved invitations itself, one at a time, within the daily plan and spacing",
+      "task": "src/tasks/connect-people.js",
+      "args": {
+        "max": 2
+      },
+      "times": [
+        "11:40",
+        "15:50"
+      ],
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "jitterMinutes": 35,
+      "graceMinutes": 150,
+      "enabled": false
+    },
+    {
+      "name": "visibility-recheck",
+      "_about": "re-reads the experiment cohort's People tabs on re-check days (does nothing on other days)",
+      "task": "src/tasks/visibility-recheck.js",
+      "args": {
+        "max": 5
+      },
+      "times": [
+        "10:50",
+        "14:40",
+        "17:30"
+      ],
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "jitterMinutes": 25,
+      "graceMinutes": 120,
+      "enabled": true
+    }
+  ]
+}

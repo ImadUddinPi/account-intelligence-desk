@@ -1,0 +1,27 @@
+{
+  "browser": {
+    "name": "Microsoft Edge (stable)",
+    "userDataDir": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
+    "profileDirectory": "Default",
+    "cdpHost": "127.0.0.1",
+    "cdpPorts": [9233]
+  },
+  "ports": {
+    "_note": "Reserved in order for this project. Edge's own debug port is chosen by Edge and read from DevToolsActivePort.",
+    "dashboard": 9340,
+    "api": 9341,
+    "spare": 9342
+  },
+  "delays": {
+    "_note": "All values in ms. Each action sleeps a random time in [min,max]; 'awkward' is an occasional longer pause.",
+    "micro": [120, 480],
+    "action": [700, 2300],
+    "read": [2200, 6100],
+    "awkwardChance": 0.14,
+    "awkward": [4700, 11900],
+    "typingPerChar": [55, 210]
+  },
+  "linkedin": {
+    "jobsUrl": "https://www.linkedin.com/jobs/"
+  }
+}

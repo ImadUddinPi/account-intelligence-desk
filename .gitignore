@@ -1,0 +1,12 @@
+node_modules/
+data/
+*.log
+*.zip
+.claude/
+# client-specific research and named people stay on this machine; examples are provided instead
+docs/accounts/
+docs/marketing/
+docs/offer/
+config/named-targets.json
+config/dossier-claims.json
+config/registry.json

@@ -1,0 +1,5 @@
+{
+  "_help": "times are local HH:MM; days 0=Sun..6=Sat; each run is delayed by a random 0..jitterMinutes; a missed run still fires within graceMinutes. Edit freely, changes are picked up live. A run only starts when the browser is idle (between people/company/post batches).",
+  "entries": [],
+  "_moved": "Entries moved to config/plan.json (the conductor, scripts/conductor.js, runs them through the work queue). Keep this empty: the bridge reads it with its built-in scheduler."
+}

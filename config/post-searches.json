@@ -1,0 +1,83 @@
+{
+  "_help": "LinkedIn post (content) searches for src/tasks/search-posts.js, organised by the CV claim they gather evidence for (cv_area). Phrased to surface posts that state measured results. datePosted: past-24h | past-week | past-month, or omit for any time. sortBy: relevance | date_posted. maxPosts: on-topic posts read per query. Avoid OR: LinkedIn applies it loosely and pulls in unrelated viral posts; use short quoted phrases.",
+  "defaults": { "datePosted": "past-month", "sortBy": "relevance", "maxPosts": 12, "maxQueriesPerRun": 6 },
+  "queries": [
+    { "name": "seg-event-exhibitors-clay", "cv_area": "Audience segmentation & persona analysis (events)", "q": "Clay exhibitors event outbound", "datePosted": null },
+    { "name": "seg-event-attendee-list", "cv_area": "Audience segmentation & persona analysis (events)", "q": "\"attendee list\" outbound meetings booked", "datePosted": null },
+    { "name": "seg-persona-segmentation", "cv_area": "Audience segmentation & persona analysis (events)", "q": "\"persona\" segmentation outbound \"reply rate\"" },
+    { "name": "seg-cross-sell-clay", "cv_area": "Audience segmentation & persona analysis (events)", "q": "cross-sell Clay accounts pipeline", "datePosted": null },
+
+    { "name": "icp-tiered-scoring", "cv_area": "Tiered ICP scoring model", "q": "\"ICP scoring\" Clay tier" },
+    { "name": "icp-account-tiering", "cv_area": "Tiered ICP scoring model", "q": "\"account tiering\" Clay" },
+    { "name": "icp-lead-scoring-results", "cv_area": "Tiered ICP scoring model", "q": "\"lead scoring\" Clay conversion" },
+    { "name": "icp-tier-1-accounts", "cv_area": "Tiered ICP scoring model", "q": "\"tier 1 accounts\" Clay enrichment", "datePosted": null },
+
+    { "name": "pipe-clay-gated-enrichment", "cv_area": "Clay pipelines with tier gating / credit spend", "q": "Clay \"conditional\" enrichment credits" },
+    { "name": "pipe-clay-credits-saved", "cv_area": "Clay pipelines with tier gating / credit spend", "q": "\"Clay credits\" saved" },
+    { "name": "pipe-clay-credits", "cv_area": "Clay pipelines with tier gating / credit spend", "q": "\"Clay credits\"" },
+    { "name": "pipe-clay-new-pricing", "cv_area": "Clay pipelines with tier gating / credit spend", "q": "Clay \"data credits\" actions" },
+    { "name": "pipe-cost-per-lead-clay", "cv_area": "Clay pipelines with tier gating / credit spend", "q": "\"cost per lead\" Clay enrichment", "datePosted": null },
+    { "name": "pipe-waterfall-coverage", "cv_area": "Clay pipelines with tier gating / credit spend", "q": "Clay waterfall \"coverage\"" },
+
+    { "name": "sop-clay-sop", "cv_area": "SOP authorship, Claygent prompts, credit governance", "q": "Clay SOP team workflow", "datePosted": null },
+    { "name": "sop-claygent-prompt", "cv_area": "SOP authorship, Claygent prompts, credit governance", "q": "Claygent prompt" },
+    { "name": "sop-clay-templates", "cv_area": "SOP authorship, Claygent prompts, credit governance", "q": "Clay template \"hours\" saved", "datePosted": null },
+
+    { "name": "ai-claygent-classification", "cv_area": "Claygent AI classification + deterministic lookups", "q": "Claygent classify accounts accuracy", "datePosted": null },
+    { "name": "ai-classification-accuracy", "cv_area": "Claygent AI classification + deterministic lookups", "q": "AI \"classification\" accuracy Clay" },
+    { "name": "ai-clay-lookup-table", "cv_area": "Claygent AI classification + deterministic lookups", "q": "Clay \"lookup\" table credits", "datePosted": null },
+    { "name": "ai-clay-ai-columns", "cv_area": "Claygent AI classification + deterministic lookups", "q": "Clay \"AI column\" results" },
+
+    { "name": "seq-reply-rate-instantly", "cv_area": "Cold email sequences (Instantly / Smartlead) & personalization lift", "q": "\"reply rate\" Instantly" },
+    { "name": "seq-reply-rate-smartlead", "cv_area": "Cold email sequences (Instantly / Smartlead) & personalization lift", "q": "\"reply rate\" Smartlead" },
+    { "name": "seq-positive-reply-rate", "cv_area": "Cold email sequences (Instantly / Smartlead) & personalization lift", "q": "\"positive reply rate\"" },
+    { "name": "seq-meetings-booked", "cv_area": "Cold email sequences (Instantly / Smartlead) & personalization lift", "q": "\"meetings booked\" cold email campaign" },
+    { "name": "seq-personalization-lift", "cv_area": "Cold email sequences (Instantly / Smartlead) & personalization lift", "q": "personalization \"reply rate\" increased" },
+    { "name": "seq-ab-test-results", "cv_area": "Cold email sequences (Instantly / Smartlead) & personalization lift", "q": "cold email \"A/B test\" results" },
+    { "name": "seq-campaign-breakdown", "cv_area": "Cold email sequences (Instantly / Smartlead) & personalization lift", "q": "cold email campaign breakdown \"emails sent\"" },
+    { "name": "seq-pipeline-generated", "cv_area": "Cold email sequences (Instantly / Smartlead) & personalization lift", "q": "outbound \"pipeline generated\" Clay" },
+
+    { "name": "deliv-bounce-rate", "cv_area": "Deliverability: inbox rotation, warm-up, bounce monitoring", "q": "\"bounce rate\" cold email domains" },
+    { "name": "deliv-inbox-placement", "cv_area": "Deliverability: inbox rotation, warm-up, bounce monitoring", "q": "\"inbox placement\" cold email" },
+    { "name": "deliv-domains-inboxes", "cv_area": "Deliverability: inbox rotation, warm-up, bounce monitoring", "q": "cold email \"inboxes\" \"domains\" sending volume" },
+    { "name": "deliv-warmup-results", "cv_area": "Deliverability: inbox rotation, warm-up, bounce monitoring", "q": "warmup deliverability \"spam\" results" },
+
+    { "name": "src-list-building-clay", "cv_area": "Lead sourcing pipeline & ICP-to-Clay-table translation", "q": "list building Clay \"contacts\"" },
+    { "name": "src-sales-navigator-clay", "cv_area": "Lead sourcing pipeline & ICP-to-Clay-table translation", "q": "\"Sales Navigator\" Clay leads", "datePosted": null },
+    { "name": "src-signal-based", "cv_area": "Lead sourcing pipeline & ICP-to-Clay-table translation", "q": "\"signal-based\" outbound results" },
+    { "name": "src-intent-signals", "cv_area": "Lead sourcing pipeline & ICP-to-Clay-table translation", "q": "\"intent signals\" Clay accounts" },
+
+    { "name": "enr-dedupe-validation", "cv_area": "Enrichment: Apollo / AI Ark / validation / dedupe at volume", "q": "deduplication enrichment \"records\" Clay", "datePosted": null },
+    { "name": "enr-email-verification", "cv_area": "Enrichment: Apollo / AI Ark / validation / dedupe at volume", "q": "email verification \"bounce\" Clay waterfall" },
+    { "name": "enr-apollo-vs", "cv_area": "Enrichment: Apollo / AI Ark / validation / dedupe at volume", "q": "Apollo enrichment \"match rate\"", "datePosted": null },
+    { "name": "enr-ai-ark", "cv_area": "Enrichment: Apollo / AI Ark / validation / dedupe at volume", "q": "\"AI Ark\" leads", "datePosted": null },
+    { "name": "enr-data-quality", "cv_area": "Enrichment: Apollo / AI Ark / validation / dedupe at volume", "q": "GTM \"data quality\" enrichment accuracy" },
+
+    { "name": "scr-python-scraper-leads", "cv_area": "Python scrapers (public data: gov contracts, SEC, mortgage, Google Maps)", "q": "Python scraper leads outbound", "datePosted": null },
+    { "name": "scr-sec-filings", "cv_area": "Python scrapers (public data: gov contracts, SEC, mortgage, Google Maps)", "q": "\"SEC filings\" signals outbound", "datePosted": null },
+    { "name": "scr-government-contracts", "cv_area": "Python scrapers (public data: gov contracts, SEC, mortgage, Google Maps)", "q": "\"government contracts\" outbound leads Clay", "datePosted": null },
+    { "name": "scr-google-maps", "cv_area": "Python scrapers (public data: gov contracts, SEC, mortgage, Google Maps)", "q": "\"Google Maps\" scraping leads Clay", "datePosted": null },
+    { "name": "scr-public-data-signals", "cv_area": "Python scrapers (public data: gov contracts, SEC, mortgage, Google Maps)", "q": "\"public data\" signals outbound GTM", "datePosted": null },
+
+    { "name": "cc-claude-code-gtm", "cv_area": "Claude Code / Claude Skills for outbound", "q": "\"Claude Code\" GTM engineer" },
+    { "name": "cc-claude-skills-outbound", "cv_area": "Claude Code / Claude Skills for outbound", "q": "\"Claude\" skills outbound personalization" },
+    { "name": "cc-ai-personalization-results", "cv_area": "Claude Code / Claude Skills for outbound", "q": "AI personalization cold email \"positive replies\"" },
+
+    { "name": "auto-n8n-outbound", "cv_area": "n8n / Make / webhooks / self-hosted automation", "q": "n8n outbound workflow" },
+    { "name": "auto-n8n-hours-saved", "cv_area": "n8n / Make / webhooks / self-hosted automation", "q": "n8n \"hours saved\"" },
+    { "name": "auto-reply-classification", "cv_area": "n8n / Make / webhooks / self-hosted automation", "q": "\"reply\" classification outbound automation" },
+    { "name": "auto-clay-webhook", "cv_area": "n8n / Make / webhooks / self-hosted automation", "q": "Clay webhook n8n" },
+    { "name": "auto-self-hosted-n8n", "cv_area": "n8n / Make / webhooks / self-hosted automation", "q": "\"self-hosted\" n8n GTM", "datePosted": null },
+
+    { "name": "crm-hubspot-clay", "cv_area": "CRM (HubSpot / Salesforce) sync & hygiene", "q": "HubSpot Clay sync records" },
+    { "name": "crm-hubspot-duplicates", "cv_area": "CRM (HubSpot / Salesforce) sync & hygiene", "q": "HubSpot duplicates cleaned", "datePosted": null },
+    { "name": "crm-salesforce-clay", "cv_area": "CRM (HubSpot / Salesforce) sync & hygiene", "q": "Salesforce Clay enrichment records", "datePosted": null },
+
+    { "name": "hire-hiring-gtm-engineer", "cv_area": "Hiring signals: what hiring managers want to see", "q": "\"hiring a GTM engineer\"" },
+    { "name": "hire-gtm-engineer-interview", "cv_area": "Hiring signals: what hiring managers want to see", "q": "\"GTM engineer\" interview" },
+    { "name": "hire-gtm-engineer-portfolio", "cv_area": "Hiring signals: what hiring managers want to see", "q": "\"GTM engineer\" portfolio" },
+    { "name": "hire-gtm-engineer-resume", "cv_area": "Hiring signals: what hiring managers want to see", "q": "\"GTM engineer\" resume", "datePosted": null },
+    { "name": "hire-gtm-engineer-results", "cv_area": "Hiring signals: what hiring managers want to see", "q": "\"as a GTM engineer\" results" },
+    { "name": "hire-clay-case-study", "cv_area": "Hiring signals: what hiring managers want to see", "q": "Clay \"case study\" meetings pipeline" }
+  ]
+}

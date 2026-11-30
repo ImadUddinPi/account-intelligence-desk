@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accounts</title>
+<style>
+  /* tokens; the stage ramp is one hue, light → dark (an ordered scale), re-stepped for dark mode */
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#18202c; --ink2:#3b4656; --mute:#637083; --line:#e1e5eb; --accent:#0a66c2; --soft:#e8f1fb; --ok:#12805c; --bad:#c0362c; --warn:#b26a00; --none:#e9ecf0;
+    --s0:#eef3f9; --s1:#d7e6f6; --s2:#b6d2ef; --s3:#8bb6e4; --s4:#5b95d4; --s5:#2f73c0; --s6:#1a58a3; --s7:#0e3d78; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1217; --card:#181d25; --ink:#e7eaf0; --ink2:#c3cad6; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --soft:#17283d; --ok:#3ecf8e; --bad:#ff7b72; --warn:#f0b849; --none:#232a35;
+    --s0:#1c2633; --s1:#1f3550; --s2:#24496f; --s3:#2c5f90; --s4:#3a78b2; --s5:#5794d0; --s6:#7fb1e6; --s7:#acd0f5; } }
+  :root[data-theme="dark"] { --bg:#0f1217; --card:#181d25; --ink:#e7eaf0; --ink2:#c3cad6; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --soft:#17283d; --ok:#3ecf8e; --bad:#ff7b72; --warn:#f0b849; --none:#232a35;
+    --s0:#1c2633; --s1:#1f3550; --s2:#24496f; --s3:#2c5f90; --s4:#3a78b2; --s5:#5794d0; --s6:#7fb1e6; --s7:#acd0f5; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:1240px; margin:0 auto; padding:16px 16px 60px; }
+  h1 { font-size:20px; margin:0; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:0 0 10px; font-weight:600; }
+  a { color:var(--accent); text-decoration:none; }
+  .mute { color:var(--mute); font-size:12px; }
+  .top { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; margin-bottom:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  /* ladder strip: one tile per stage, count as the hero number */
+  .ladder { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:6px; margin-bottom:14px; }
+  @media (max-width: 760px) { .ladder { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
+  .rung { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; cursor:pointer; position:relative; overflow:hidden; }
+  .rung::before { content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--sw); }
+  .rung .v { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.1; }
+  .rung .l { font-size:12px; color:var(--ink2); }
+  .rung.on { outline:2px solid var(--accent); }
+  .rung.zero .v { color:var(--mute); }
+  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  input[type=search], select { font:inherit; font-size:13px; padding:5px 9px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--mute); font-weight:600; font-size:12px; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td { padding:8px; border-top:1px solid var(--line); vertical-align:middle; }
+  tr.r { cursor:pointer; }
+  tr.r:hover td { background:var(--soft); }
+  tr.sel td { background:var(--soft); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  /* stage: 8 thin segments, filled up to the stage, 2px surface gaps */
+  .steps { display:flex; gap:2px; width:112px; }
+  .steps i { flex:1; height:8px; background:var(--none); }
+  .steps i:first-child { border-radius:4px 0 0 4px; } .steps i:last-child { border-radius:0 4px 4px 0; }
+  .stg { font-size:12px; color:var(--ink2); margin-top:3px; white-space:nowrap; }
+  .chip { display:inline-flex; align-items:center; gap:3px; font-size:11px; padding:1px 6px; border-radius:6px; border:1px solid var(--line); color:var(--ink2); margin-right:3px; white-space:nowrap; }
+  .chip.accepted { border-color:var(--ok); color:var(--ok); }
+  .chip.pending, .chip.queued { border-color:var(--accent); color:var(--accent); }
+  .chip.unanswered, .chip.not_accepted { border-style:dashed; color:var(--mute); }
+  .chip.none { color:var(--mute); opacity:.7; }
+  /* funnel: one stacked bar per account, segments in the ordered ramp + neutral, 2px gaps */
+  .fun { display:flex; gap:2px; width:120px; height:8px; }
+  .fun i { height:8px; }
+  .fun i:first-child { border-radius:4px 0 0 4px; } .fun i:last-child { border-radius:0 4px 4px 0; }
+  .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--ink2); margin:6px 0 0; }
+  .legend span::before { content:""; display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; background:var(--c); }
+  .next { color:var(--ink2); max-width:300px; }
+  .tag { font-size:11px; padding:0 6px; border-radius:6px; background:var(--soft); color:var(--accent); }
+  .side { font-size:11px; padding:0 6px; border-radius:6px; border:1px solid var(--warn); color:var(--warn); }
+  /* detail */
+  .detail { margin-top:14px; display:grid; gap:14px; grid-template-columns:1fr; }
+  @media (min-width: 1000px) { .detail { grid-template-columns: 3fr 2fr; } }
+  .map { display:grid; grid-template-columns:120px 1fr; gap:0; }
+  .map > div { padding:8px; border-top:1px solid var(--line); }
+  .map .slot { font-weight:600; font-size:12px; color:var(--ink2); }
+  .map .slot small { display:block; font-weight:400; color:var(--mute); }
+  .person { display:inline-flex; flex-direction:column; gap:1px; border:1px solid var(--line); border-radius:8px; padding:5px 8px; margin:0 6px 6px 0; min-width:160px; max-width:240px; vertical-align:top; }
+  .person b { font-size:13px; font-weight:600; }
+  .person .t { font-size:11px; color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .person.accepted { border-color:var(--ok); } .person.pending, .person.queued { border-color:var(--accent); } .person.unanswered, .person.not_accepted { border-style:dashed; }
+  .st { font-size:11px; }
+  .st.accepted { color:var(--ok); } .st.pending, .st.queued { color:var(--accent); } .st.unanswered, .st.not_accepted, .st.known { color:var(--mute); }
+  .tl { font-size:13px; }
+  .tl div { display:grid; grid-template-columns:92px 1fr; gap:8px; padding:4px 0; border-top:1px solid var(--line); }
+  .tl div:first-child { border-top:0; }
+  .tl .d { color:var(--mute); font-variant-numeric:tabular-nums; font-size:12px; }
+  .facts { display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:10px; margin:10px 0; }
+  .facts div { font-size:12px; color:var(--mute); } .facts b { display:block; font-size:18px; color:var(--ink); font-variant-numeric:tabular-nums; }
+  .btn { font:inherit; font-size:12px; padding:3px 9px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  .btn:hover { border-color:var(--accent); }
+  .btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .acts { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
+  .acts select { font-size:12px; padding:2px 6px; }
+  .dec { font-size:11px; padding:0 6px; border-radius:6px; white-space:nowrap; }
+  .dec.approved { background:var(--ok); color:var(--card); }
+  .dec.provisional { border:1px dashed var(--accent); color:var(--accent); }
+  .dec.candidate { border:1px solid var(--line); color:var(--ink2); }
+  .dec.rejected { border:1px dashed var(--bad); color:var(--bad); }
+  .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:8px 14px; border-radius:8px; font-size:13px; }
+  textarea { font:inherit; font-size:13px; width:100%; min-height:54px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); padding:6px 8px; }
+  .empty { padding:30px; text-align:center; color:var(--mute); }
+  .tblwrap { overflow-x:auto; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Accounts</h1>
+    <span class="mute" id="sum">…</span><span style="flex:1"></span><label class="mute">You are <select id="me" aria-label="You are"><option value="">—</option></select></label><a class="btn" href="/accounts/market">Market</a><a class="btn" href="/accounts/review">Weekly review</a><button class="btn" id="rerank" title="Re-rank the pool now (it also runs every hour)">Re-rank</button>
+  </div>
+  <section class="ladder" id="ladder" aria-label="Accounts per coverage stage"></section>
+  <section class="card">
+    <div class="bar">
+      <input type="search" id="q" placeholder="Search company or person…" aria-label="Search">
+      <select id="include" aria-label="Which accounts"><option value="focus">Focus 50</option><option value="queue">Approval queue (shortlist)</option><option value="watch">Watch</option><option value="touched">Contacted accounts</option><option value="pool">Research pool (need for outbound)</option><option value="all">All accounts</option></select>
+      <select id="sort" aria-label="Sort"><option value="stage">Sort: stage</option><option value="need">Sort: need score</option><option value="touch">Sort: last touch</option><option value="accepted">Sort: accepted</option><option value="name">Sort: name</option><option value="rank">Sort: rank</option></select><select id="ownerF" aria-label="Owner"><option value="">All owners</option></select><label class="mute"><input type="checkbox" id="attn"> Needs attention</label>
+      <span class="mute" id="filt"></span>
+      <span style="flex:1"></span>
+      <span class="legend" aria-label="Funnel legend"><span style="--c:var(--s6)">accepted</span><span style="--c:var(--s4)">pending</span><span style="--c:var(--s2)">queued</span><span style="--c:var(--line)">unanswered / not accepted</span></span>
+    </div>
+    <div class="tblwrap"><table>
+      <thead id="head"></thead>
+      <tbody id="rows"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody>
+    </table></div>
+  </section>
+  <section class="detail" id="detail" hidden></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const SLOT = { DM: 'Decision-maker', CH: 'Champion', IN: 'Influencer', CO: 'Others (connectors)' };
+const STATE = { accepted: 'accepted', pending: 'pending', queued: 'queued', unanswered: 'unanswered', not_accepted: 'not accepted', known: 'not invited' };
+const ICON = { accepted: '✓', pending: '⏳', queued: '…', unanswered: '○', not_accepted: '✕', known: '•' };
+let data = null, stageFilter = null, sel = null, team = { owners: [], rejectReasons: [], cap: 50 };
+try { sel = sessionStorage.getItem('accounts.sel'); } catch {}
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
+const me = () => $('me').value || null;
+function toast(t) {
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.textContent = t;
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 3500);
+}
+async function act(key, action, extra = {}) {
+  const r = await (await fetch('/api/accounts/act', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, action, by: me(), ...extra }) })).json().catch((e) => ({ ok: false, error: e.message }));
+  if (!r.ok) return toast(r.error ?? 'failed');
+  toast(r.summary ? `Done · Focus ${r.summary.focus}: ${r.summary.approved} approved, ${r.summary.provisional} provisional` : 'Saved');
+  await load();
+  if (sel === key) openDetail(key, false);
+}
+// the account's place in Focus: approved · provisional · candidate (shortlist) · rejected
+function decision(a) {
+  if (a.decision === 'rejected') return `<span class="dec rejected" title="${esc(`${a.reject_reason ?? ''}${a.decided_by ? ' · by ' + a.decided_by : ''}${a.cold_until ? ' · can come back after ' + day(a.cold_until) : ''}`)}">set aside${a.reject_reason ? ': ' + esc(a.reject_reason) : ''}</span>`;
+  if (a.tier === 'focus') return a.decision === 'approved' ? `<span class="dec approved" title="approved${a.decided_by ? ' by ' + esc(a.decided_by) : ''}">Focus ✓</span>` : '<span class="dec provisional" title="in Focus until the team decides; the system already works it">Focus · provisional</span>';
+  return a.tier === 'watch' ? '<span class="dec candidate">Watch</span>' : '';
+}
+// what needs a person at this account now (most urgent first)
+function attention(a) {
+  const out = [];
+  if (a.stage === 6) out.push('reply waiting: continue on the outreach desk');
+  if (a.next.kind === 'message') out.push(a.next.text);
+  const old = a.people.filter((p) => p.state === 'pending' && p.invited_at && Date.now() - new Date(p.invited_at) > 14 * 864e5).length;
+  if (old) out.push(`${old} invitation(s) pending over 14 days (unanswered at 21)`);
+  if (a.tier === 'focus' && a.stage < 4 && a.days_since_touch != null && a.days_since_touch > 10) out.push(`stalled: no touch for ${a.days_since_touch} days`);
+  if (a.tier === 'focus' && /nobody left|no one fits/.test(a.next.waits ?? '')) out.push('nobody left to invite: find more people');
+  if (a.tier === 'focus' && a.decision !== 'approved' && a.decision !== 'rejected') out.push('not approved yet');
+  return out;
+}
+const ownerSel = (a) => `<select data-owner="${esc(a.company_key)}" aria-label="Owner">${['', ...team.owners].map((o) => `<option value="${esc(o)}" ${o === (a.owner ?? '') ? 'selected' : ''}>${o ? esc(o) : '— owner'}</option>`).join('')}</select>`;
+const rejectSel = (a, label = 'Set aside…') => `<select data-reject="${esc(a.company_key)}" aria-label="Set aside"><option value="">${label}</option>${team.rejectReasons.map((r) => `<option>${esc(r)}</option>`).join('')}</select>`;
+function actions(a) {
+  if (a.decision === 'rejected') return `<div class="acts"><button class="btn" data-act="undo" data-key="${esc(a.company_key)}">Undo</button></div>`;
+  const full = data.accounts.filter((x) => x.decision === 'approved' && x.tier === 'focus').length >= team.cap;
+  return `<div class="acts">${a.decision !== 'approved' ? `<button class="btn pri" data-act="approve" data-key="${esc(a.company_key)}" ${full ? 'disabled title="Focus is full: set one aside first"' : ''}>Approve</button>` : ''}${rejectSel(a, a.decision === 'approved' ? 'Release…' : 'Set aside…')}${a.tier === 'focus' ? ownerSel(a) : ''}</div>`;
+}
+
+const day = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '—';
+const steps = (s) => `<span class="steps" title="Stage ${s}: ${esc(data.stages[s])}">${data.stages.map((_, i) => `<i style="${i <= s && s > 0 ? `background:var(--s${Math.min(7, Math.max(i, 1))})` : ''}"></i>`).join('')}</span>`;
+const chips = (slots) => ['DM', 'CH', 'IN'].map((k) => {
+  const st = slots[k];
+  return `<span class="chip ${st ?? 'none'}" title="${SLOT[k]}: ${st ? STATE[st] : 'none known'}">${k} ${st ? ICON[st] : '–'}</span>`;
+}).join('');
+function funnel(c) {
+  const parts = [['accepted', c.accepted, 's6'], ['pending', c.pending, 's4'], ['queued', c.queued, 's2'], ['unanswered / not accepted', c.unanswered + c.notAccepted, 'line']].filter((p) => p[1]);
+  const tot = parts.reduce((a, p) => a + p[1], 0);
+  if (!tot) return '<span class="mute">none</span>';
+  return `<span class="fun" title="${parts.map((p) => `${p[1]} ${p[0]}`).join(' · ')}">${parts.map((p) => `<i style="flex:${p[1]};background:var(--${p[2]})"></i>`).join('')}</span><div class="mute">${parts.map((p) => `${p[1]} ${p[0].split(' ')[0]}`).join(' · ')}</div>`;
+}
+
+// need for an outbound agency: score, a bar, the first piece of evidence; provisional until researched
+function needCell(a) {
+  const n = a.need;
+  const ev = n.top[0] ?? (n.provisional ? 'not researched yet' : 'no need signals found');
+  return `<div title="${esc(n.factors.map((f) => `${f.factor} ${Math.round(f.value * 100)}% × ${f.weight}${f.evidence.length ? ': ' + f.evidence.join('; ') : ''}`).join(' | '))}"><b style="font-variant-numeric:tabular-nums">${n.score}</b>${n.provisional ? '<span class="mute"> provisional</span>' : ''}<span class="fun" style="width:70px;margin-top:3px"><i style="flex:${n.score};background:var(--s5)"></i><i style="flex:${100 - n.score};background:var(--none)"></i></span><div class="mute" style="max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ev)}</div>${a.next_event ? `<div class="mute">next: ${esc(a.next_event.name)} · ${day(a.next_event.starts_on)}</div>` : ''}</div>`;
+}
+
+async function load() {
+  try {
+    data = await (await fetch(`/api/accounts?include=${$('include').value}`, { cache: 'no-store' })).json();
+    if (data.cfg) team = { owners: data.cfg.owners, rejectReasons: data.cfg.rejectReasons, cap: data.cfg.cap };
+    else if (!team.owners.length) {
+      const q = await (await fetch('/api/accounts?include=queue', { cache: 'no-store' })).json();
+      team = { owners: q.cfg.owners, rejectReasons: q.cfg.rejectReasons, cap: q.cfg.cap };
+    }
+    for (const [id, first] of [['me', '—'], ['ownerF', 'All owners']]) {
+      const cur = $(id).value || (id === 'me' ? store('accounts.me') : '') || '';
+      $(id).innerHTML = `<option value="">${first}</option>` + team.owners.map((o) => `<option ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('');
+    }
+  } catch (e) {
+    $('rows').innerHTML = `<tr><td colspan="9" class="empty">Could not load accounts (${esc(e.message)}).</td></tr>`;
+    return;
+  }
+  render();
+  if (sel && data.accounts.some((a) => a.company_key === sel)) openDetail(sel, false);
+}
+
+function render() {
+  const A = data.accounts;
+  const by = data.stages.map((_, i) => A.filter((a) => a.stage === i).length);
+  const acc = A.reduce((n, a) => n + a.counts.accepted, 0);
+  $('sum').textContent = ($('include').value === 'focus' ? `Roles found: ${A.filter((a) => a.slots.DM && a.slots.CH).length} of ${A.length} have a decision-maker and a champion · ${A.filter((a) => a.slots.DM).length} a decision-maker · ` : '') + `${A.length} accounts · ${acc} people accepted · ${A.filter((a) => a.stage >= 4).length} at least partially covered · ${data.attributed.network ? `${data.attributed.network} invitations to your own network are left out` : ''}`;
+  $('ladder').innerHTML = data.stages.map((l, i) => `<div class="rung ${stageFilter === i ? 'on' : ''} ${by[i] ? '' : 'zero'}" data-stage="${i}" style="--sw:${i ? `var(--s${i})` : 'var(--line)'}" title="${esc(l)}: ${by[i]} account(s). Click to filter."><div class="v">${by[i]}</div><div class="l">${esc(l)}</div></div>`).join('');
+  const q = $('q').value.trim().toLowerCase();
+  const of = $('ownerF').value;
+  const attnOnly = $('attn').checked;
+  let list = A.filter((a) => (stageFilter == null || a.stage === stageFilter) && (!of || a.owner === of) && (!attnOnly || attention(a).filter((t) => t !== 'not approved yet').length) && (!q || a.name.toLowerCase().includes(q) || a.people.some((p) => (p.name ?? '').toLowerCase().includes(q))));
+  const s = $('sort').value;
+  list = [...list].sort((a, b) => s === 'name' ? a.name.localeCompare(b.name) : s === 'rank' ? (a.rank ?? 9999) - (b.rank ?? 9999) : s === 'accepted' ? b.counts.accepted - a.counts.accepted : s === 'need' ? b.need.score - a.need.score : s === 'touch' ? String(b.last_touch ?? '').localeCompare(String(a.last_touch ?? '')) : b.stage - a.stage || b.counts.accepted - a.counts.accepted);
+  $('filt').textContent = stageFilter != null ? `stage: ${data.stages[stageFilter]} (click it again to clear)` : '';
+  const view = $('include').value;
+  if (view === 'queue') {
+    // the approval queue: rank, need (expected while not researched), evidence, decision, owner, actions
+    const ap = A.filter((a) => a.decision === 'approved' && a.tier === 'focus').length;
+    const pr = A.filter((a) => a.tier === 'focus' && a.decision !== 'approved').length;
+    $('sum').textContent = `${ap} of ${team.cap} approved · ${pr} provisional in Focus (worked until you decide) · ${A.filter((a) => a.tier !== 'focus' && a.decision !== 'rejected').length} candidates · ${A.filter((a) => a.decision === 'rejected').length} set aside`;
+    $('head').innerHTML = '<tr><th class="n">#</th><th>Company</th><th>Need</th><th>Why</th><th>Stage</th><th>Place</th><th>Actions</th></tr>';
+    $('rows').innerHTML = list.length ? list.map((a) => `<tr class="r ${a.company_key === sel ? 'sel' : ''}" data-key="${esc(a.company_key)}">
+      <td class="n">${a.rank ?? '–'}</td>
+      <td><b>${esc(a.name)}</b><div class="mute">${esc([a.type, a.size_band !== 'unknown' ? a.size_band : null, a.hq].filter(Boolean).join(' · '))}</div></td>
+      <td><b style="font-variant-numeric:tabular-nums">${a.rank_score ?? a.need.score}</b>${a.need.provisional ? '<div class="mute" title="not researched yet: the missing research factors are the average of researched companies">expected</div>' : ''}</td>
+      <td class="next">${a.need.top.length ? a.need.top.map((t) => `<div class="mute" style="max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(t)}">${esc(t)}</div>`).join('') : `<span class="mute">${a.need.provisional ? 'not researched yet' : 'no strong signal'}</span>`}${a.next_event ? `<div class="mute">next: ${esc(a.next_event.name)} · ${day(a.next_event.starts_on)}</div>` : ''}</td>
+      <td>${steps(a.stage)}<div class="stg">${esc(a.stage_label)}</div></td>
+      <td>${decision(a)}${a.owner ? `<div class="mute">${esc(a.owner)}${a.owner_by === 'auto' ? ' (shared)' : ''}</div>` : ''}${(a.warnings ?? []).map((w) => `<div style="color:var(--bad);font-size:12px">⚠ ${esc(w)}</div>`).join('')}</td>
+      <td>${actions(a)}</td></tr>`).join('')
+      : `<tr><td colspan="7" class="empty">The shortlist is empty: press Re-rank.</td></tr>`;
+    return;
+  }
+  $('head').innerHTML = '<tr><th>Company</th><th>Stage</th><th>Roles reached</th><th>Invitations</th><th class="n">Accepted</th><th>Need</th><th>Next step</th><th>Owner</th><th class="n">Last touch</th></tr>';
+  $('rows').innerHTML = list.length ? list.map((a) => `<tr class="r ${a.company_key === sel ? 'sel' : ''}" data-key="${esc(a.company_key)}">
+      <td>${a.rank && view !== 'touched' ? `<span class="mute">#${a.rank}</span> ` : ''}<b>${esc(a.name)}</b>${a.status !== 'active' ? ` <span class="side">${esc(a.status)}</span>` : ''} ${decision(a)}<div class="mute">${esc([a.type, a.size_band !== 'unknown' ? a.size_band : null, a.hq].filter(Boolean).join(' · '))}</div>${(a.warnings ?? []).map((w) => `<div style="color:var(--bad);font-size:12px">⚠ ${esc(w)}</div>`).join('')}</td>
+      <td>${steps(a.stage)}<div class="stg">${esc(a.stage_label)}</div></td>
+      <td>${chips(a.slots)}</td>
+      <td>${funnel(a.counts)}</td>
+      <td class="n">${a.counts.accepted}<span class="mute"> / ${a.target}</span></td>
+      <td>${needCell(a)}</td>
+      <td class="next">${esc(a.next.text)}${attention(a).filter((t) => t !== a.next.text && t !== 'not approved yet').map((t) => `<div style="color:var(--warn);font-size:12px">● ${esc(t)}</div>`).join("")}</td>
+      <td>${a.owner ? esc(a.owner) : '<span class="mute">—</span>'}</td>
+      <td class="n">${day(a.last_touch)}${a.days_since_touch != null ? `<div class="mute">${a.days_since_touch} d ago</div>` : ''}</td></tr>`).join('')
+    : `<tr><td colspan="9" class="empty">${view === 'focus' ? 'No Focus accounts yet: open the Approval queue and press Re-rank.' : 'No accounts match.'}</td></tr>`;
+}
+
+async function openDetail(key, scroll = true) {
+  sel = key;
+  try { sessionStorage.setItem('accounts.sel', key); } catch {}
+  render();
+  const a = await (await fetch(`/api/accounts/one?key=${encodeURIComponent(key)}`, { cache: 'no-store' })).json();
+  if (a.error) return;
+  const bySlot = { DM: [], CH: [], IN: [], CO: [] };
+  for (const p of a.people) bySlot[p.slot].push(p);
+  $('detail').hidden = false;
+  $('detail').innerHTML = `
+    <section class="card">
+      <h2>${esc(a.name)} · <a href="/accounts/brief?key=${encodeURIComponent(a.company_key)}" target="_blank" rel="noopener" style="text-transform:none;letter-spacing:0">Open the account brief →</a></h2>
+      <div class="mute">${esc([a.type, a.size, a.hq].filter(Boolean).join(' · '))} · ${a.linkedin_url ? `<a href="${esc(a.linkedin_url)}" target="_blank" rel="noopener">LinkedIn</a>` : ''}${a.website ? ` · <a href="${esc(a.website)}" target="_blank" rel="noopener">website</a>` : ''}</div>
+      <div style="margin:10px 0">${steps(a.stage)}<div class="stg">Stage ${a.stage}: <b>${esc(a.stage_label)}</b> · covered at ${a.target} accepted including a decision-maker (${esc(a.size_band)} company)</div></div>
+      <div class="facts">
+        <div><b>${a.counts.people}</b>people known</div><div><b>${a.counts.invited}</b>invited</div><div><b>${a.counts.pending}</b>pending</div>
+        <div><b>${a.counts.accepted}</b>accepted</div><div><b>${a.counts.unanswered + a.counts.notAccepted}</b>no answer</div>
+      </div>
+      <div class="mute" style="margin-bottom:6px">Next step: <b style="color:var(--ink)">${esc(a.next.text)}</b></div>
+      <h2 style="margin-top:14px">Focus</h2>
+      <div class="acts" style="margin-bottom:6px">${decision(a) || '<span class="mute">Explore (not in the shortlist)</span>'}${a.rank ? `<span class="mute">rank #${a.rank} · score ${a.rank_score ?? a.need.score}${a.need.provisional ? ' (expected)' : ''}</span>` : ''}${a.status !== 'active' ? ` <span class="side">${esc(a.status)}${a.status_reason ? ': ' + esc(a.status_reason) : ''}</span>` : ''}</div>
+      <div class="acts">
+        ${a.decision === 'rejected' ? `<button class="btn" data-act="undo" data-key="${esc(a.company_key)}">Undo set aside</button>` : `${a.decision !== 'approved' ? `<button class="btn pri" data-act="approve" data-key="${esc(a.company_key)}">Approve for Focus</button>` : ''}${rejectSel(a, a.decision === 'approved' ? 'Release…' : 'Set aside…')}`}
+        ${ownerSel(a)}
+        ${a.status === 'paused' ? `<button class="btn" data-act="resume" data-key="${esc(a.company_key)}">Resume</button>` : `<button class="btn" data-act="pause" data-key="${esc(a.company_key)}" title="No new invitations here until resumed">Pause</button>`}
+        ${a.status === 'disqualified' ? `<button class="btn" data-act="requalify" data-key="${esc(a.company_key)}">Requalify</button>` : `<button class="btn" data-act="disqualify" data-key="${esc(a.company_key)}" title="Never in Focus; no invitations">Disqualify</button>`}
+      </div>
+      <textarea id="note" placeholder="Note for the team (saved when you leave the box)">${esc(a.note ?? '')}</textarea>
+      <h2 style="margin-top:14px">Relationship map</h2>
+      <div class="map">${['DM', 'CH', 'IN', 'CO'].map((k) => `<div class="slot">${k}<small>${SLOT[k]}</small></div><div>${bySlot[k].length ? bySlot[k].map((p) => `<span class="person ${p.state}"><b>${p.profile_url ? `<a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${esc(p.name)}</a>` : esc(p.name)}</b><span class="t" title="${esc(p.title)}">${esc(p.title)}</span><span class="st ${p.state}">${ICON[p.state]} ${STATE[p.state]}${p.outreach ? ` · desk: ${esc(p.outreach.replace('_', ' '))}` : ''}${p.via === 'website' ? ' · from website' : ''}</span></span>`).join('') : '<span class="mute">nobody known yet</span>'}</div>`).join('')}</div>
+    </section>
+    <section class="card">
+      <h2>Need for an outbound agency: ${a.need.score}${a.need.provisional ? ' (provisional: not researched yet)' : ''}</h2>
+      <table><tr><th>Factor</th><th class="n">Value</th><th class="n">Weight</th><th>Evidence</th></tr>${a.need.factors.map((f) => `<tr><td>${esc(f.factor)}</td><td class="n">${Math.round(f.value * 100)}%</td><td class="n">${f.weight}</td><td class="mute">${esc(f.evidence.join(' · ') || '—')}</td></tr>`).join('')}</table>
+      <h2 style="margin-top:14px">Research</h2>
+      <div class="mute">${(a.research.runs ?? []).map((r) => `${esc(r.collector)}: ${r.ok ? esc(r.summary ?? 'ok') : 'failed (' + esc(r.error) + ')'} · ${day(r.at)}`).join('<br>') || 'Not researched yet: it is in the queue (LinkedIn About / Posts / Jobs, and the website).'}</div>
+      ${a.research.editions.length ? `<h2 style="margin-top:12px">Events</h2>${a.research.editions.map((e) => `<div>${esc(e.name)} · <b>${esc(e.starts_on ?? '?')}</b> <span class="mute">${esc(e.source)}${e.url ? ` · <a href="${esc(e.url)}" target="_blank" rel="noopener">source</a>` : ''}</span></div>`).join('')}` : ''}
+      ${a.research.jobs.length ? `<h2 style="margin-top:12px">Open jobs</h2>${a.research.jobs.map((j) => `<div>${esc(j.title)} <span class="mute">${esc(j.func ?? '')}${j.posted ? ' · ' + esc(j.posted) : ''}</span></div>`).join('')}` : ''}
+      ${a.research.orgs.length ? `<h2 style="margin-top:12px">Sponsors, exhibitors, partners (${a.research.orgs.length})</h2><div class="mute">${a.research.orgs.slice(0, 40).map((o) => `${esc(o.org_name ?? o.org_key)} (${esc(o.role)})`).join(' · ')}</div>` : ''}
+      ${a.research.facts.prospectus_urls ? `<div style="margin-top:8px">Prospectus: ${a.research.facts.prospectus_urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">PDF</a>`).join(' · ')}</div>` : ''}
+    </section>
+    <section class="card">
+      <h2>Timeline</h2>
+      <div class="tl">${a.timeline.length ? a.timeline.map((e) => `<div><span class="d">${day(e.at)}</span><span>${esc(e.text)}</span></div>`).join('') : '<span class="mute">Nothing yet.</span>'}</div>
+    </section>`;
+  $('note').addEventListener('change', (e) => act(key, 'note', { note: e.target.value }));
+  if (scroll) $('detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// team actions (approve, set aside with a reason, owner, pause, disqualify); clicks inside them don't open the row
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.owner != null) act(t.dataset.owner, 'owner', { owner: t.value || null });
+  else if (t.dataset.reject != null && t.value) act(t.dataset.reject, 'reject', { reason: t.value });
+});
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]');
+  if (b) {
+    const ask = { pause: ['Why pause? (optional)', ''], disqualify: ['Why disqualify?', 'not a fit'] }[b.dataset.act];
+    const reason = ask ? prompt(...ask) : null;
+    if (ask && reason === null) return; // cancelled
+    return act(b.dataset.key, b.dataset.act, ask ? { reason } : {});
+  }
+  if (e.target.closest('select, textarea, .acts')) return;
+  if (e.target.id === 'rerank') {
+    e.target.disabled = true;
+    const r = await (await fetch('/api/accounts/refresh', { method: 'POST' })).json().catch(() => null);
+    e.target.disabled = false;
+    toast(r ? `Re-ranked: Focus ${r.focus} (${r.approved} approved), ${r.into} in, ${r.outof} out · ${r.researched} researched` : 'Re-rank failed');
+    return load();
+  }
+  const r = e.target.closest('.rung');
+  if (r) {
+    const s = Number(r.dataset.stage);
+    stageFilter = stageFilter === s ? null : s;
+    return render();
+  }
+  const tr = e.target.closest('tr.r');
+  if (tr && !e.target.closest('a')) openDetail(tr.dataset.key);
+});
+$('q').addEventListener('input', render);
+$('sort').addEventListener('change', render);
+$('include').addEventListener('change', () => {
+  store('accounts.view', $('include').value);
+  load();
+});
+$('ownerF').addEventListener('change', render);
+$('attn').addEventListener('change', render);
+$('me').addEventListener('change', () => store('accounts.me', $('me').value));
+const savedView = store('accounts.view');
+if (savedView && [...$('include').options].some((o) => o.value === savedView)) $('include').value = savedView;
+setInterval(() => { if (!document.activeElement?.matches('input')) load(); }, 120000);
+load();
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

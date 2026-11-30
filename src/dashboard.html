@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operations</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#18202c; --mute:#637083; --line:#e1e5eb; --accent:#0a66c2; --soft:#e8f1fb; --ok:#12805c; --bad:#c0362c; --warn:#b26a00; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1217; --card:#181d25; --ink:#e7eaf0; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --soft:#17283d; --ok:#3ecf8e; --bad:#ff7b72; --warn:#f0b849; } }
+  :root[data-theme="dark"] { --bg:#0f1217; --card:#181d25; --ink:#e7eaf0; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --soft:#17283d; --ok:#3ecf8e; --bad:#ff7b72; --warn:#f0b849; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:16px 16px 48px; display:grid; gap:14px; grid-template-columns:1fr; }
+  @media (min-width: 980px) { main { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
+  h1 { font-size:20px; margin:0; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:0 0 10px; display:flex; gap:8px; align-items:baseline; }
+  h2 .r { margin-left:auto; text-transform:none; letter-spacing:0; font-weight:400; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; min-width:0; }
+  .strip { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; border:1px solid var(--line); font-size:12px; white-space:nowrap; background:var(--card); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--mute); flex:none; }
+  .ok .dot { background:var(--ok); } .bad .dot { background:var(--bad); } .warn .dot { background:var(--warn); } .busy .dot { background:var(--accent); }
+  button, select { font:inherit; padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.warnb { border-color:var(--warn); color:var(--warn); font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .row { display:flex; align-items:center; gap:10px; padding:7px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .row:first-child { border-top:0; }
+  .grow { flex:1; min-width:160px; }
+  .mute { color:var(--mute); font-size:12px; }
+  .big { font-size:26px; font-weight:600; line-height:1.1; }
+  .stats { display:flex; gap:22px; flex-wrap:wrap; margin-bottom:10px; }
+  a { color:var(--accent); text-decoration:none; }
+  pre { margin:0; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; max-height:260px; overflow:auto; font:12px/1.5 Consolas, monospace; white-space:pre-wrap; word-break:break-word; }
+  .good { color:var(--ok); } .fail { color:var(--bad); } .warnt { color:var(--warn); }
+  .meter { display:grid; grid-template-columns: 90px 1fr 70px; gap:10px; align-items:center; padding:4px 0; font-size:13px; }
+  .bar { height:8px; border-radius:99px; background:var(--bg); border:1px solid var(--line); overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--accent); }
+  .bar > i.hi { background:var(--warn); } .bar > i.full { background:var(--bad); }
+  .tl { display:grid; grid-template-columns: 52px 1fr auto; gap:2px 10px; font-size:13px; }
+  .tl .t { color:var(--mute); font-variant-numeric:tabular-nums; }
+  .tl .plan { color:var(--mute); }
+  .tag { font-size:11px; padding:0 6px; border-radius:6px; background:var(--soft); color:var(--accent); }
+  .tag.fill { background:transparent; border:1px solid var(--line); color:var(--mute); }
+  .act { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  details > summary { cursor:pointer; color:var(--mute); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  code { font:12px Consolas, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <section class="wide strip" aria-label="Status">
+    <h1>Operations</h1>
+    <span id="pEdge" class="pill"><span class="dot"></span><span>…</span></span>
+    <span id="pBrowser" class="pill"><span class="dot"></span><span>…</span></span>
+    <span id="pBg" class="pill"><span class="dot"></span><span>…</span></span>
+    <span id="pRunner" class="pill"><span class="dot"></span><span>…</span></span>
+    <span id="pFill" class="pill"><span class="dot"></span><span>…</span></span>
+  </section>
+  <div id="note" class="wide mute"></div>
+
+  <section class="card">
+    <h2>Step in</h2>
+    <div class="act">
+      <button id="hold" class="warnb">Hold background work</button>
+      <button id="resume">Resume</button>
+      <button id="stopJob" title="Ends the job running in the browser at its next page action">Stop current job</button>
+    </div>
+    <div class="act" style="margin-top:10px">
+      <select id="nowTask" aria-label="Task to run now">
+        <option value="send-invite">Send 1 due invitation</option>
+        <option value="invite-tracker">Read my Sent invitations</option>
+        <option value="network-inventory">Read my Connections</option>
+        <option value="accept-check">Check which invitations were accepted</option>
+        <option value="people-one">Read 1 company's people</option>
+      </select>
+      <button id="doNow" class="primary">Do now</button>
+      <label class="mute"><input type="checkbox" id="keepHold"> keep holding afterwards</label>
+    </div>
+    <p class="mute" style="margin:8px 0 6px">Hold and Do now stop the running batch at its next safe step (next company, search, About page or post query); progress is kept, so Resume carries on where it stopped.</p>
+    <pre id="nowLog" style="max-height:140px">—</pre>
+  </section>
+
+  <section class="card">
+    <h2>Now running <span id="jobHead" class="r mute"></span></h2>
+    <pre id="log">—</pre>
+  </section>
+
+  <section class="card">
+    <h2>Today's invitations <span id="invGuard" class="r mute"></span></h2>
+    <div class="stats" id="invStats"></div>
+    <div class="tl" id="timeline"></div>
+  </section>
+
+  <section class="card">
+    <h2>Allowances</h2>
+    <div id="meters"></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Work queue <span id="pendingSum" class="r mute"></span></h2>
+    <div id="queue"></div>
+    <details style="margin-top:10px"><summary>Conductor log</summary><pre id="runLog" style="margin-top:8px">—</pre></details>
+  </section>
+
+  <section class="card"><h2>Timetable</h2><div id="schedule"></div>
+    <p class="mute">Edit times, days and jitter in <code>config/plan.json</code>; changes apply live. The conductor queues each run.</p></section>
+  <section class="card"><h2>History</h2><div id="history"></div></section>
+
+  <details class="card wide">
+    <summary>Job searches</summary>
+    <div class="act" style="margin:12px 0"><button id="runAll">Run all job searches now</button><button id="exportCsv">Export jobs.csv</button><span id="exportNote" class="mute"></span></div>
+    <div id="searches"></div>
+    <h2 style="margin-top:14px">Stored jobs</h2><div id="store" class="mute"></div><div id="jobs"></div>
+  </details>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const post = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(body ?? {}) }).then((r) => r.json()).catch(() => ({}));
+const hm = (d) => (d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—');
+const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const pill = (id, cls, text) => { $(id).className = 'pill ' + cls; $(id).lastElementChild.textContent = text; };
+let S = null, O = null, jobId = null, from = 0;
+
+// ---------------------------------------------------------------- bridge state (job, schedule, history, jobs)
+async function refreshState() {
+  try { S = await (await fetch('/api/state', { cache: 'no-store' })).json(); } catch { pill('pEdge', 'bad', 'bridge not reachable'); return; }
+  pill('pEdge', S.connected ? 'ok' : 'bad', S.connected ? 'Edge attached' : 'Edge not attached');
+  $('note').textContent = S.connected ? '' : S.attachNote ?? '';
+  const j = S.job;
+  pill('pBrowser', S.busy ? 'busy' : 'ok', S.busy ? `busy: ${(j.file ?? '').split('/').pop().replace('.js', '')} (${(j.trigger ?? '').split(':')[0]})` : 'browser idle');
+  $('jobHead').innerHTML = j.file ? `#${j.id} · ${esc(j.file.split('/').pop())} · ${esc(j.trigger ?? '')} · ${esc((j.started ?? '').slice(11, 16))} · ${j.done ? (j.ok ? '<span class="good">finished</span>' : '<span class="fail">failed</span>') : 'running'}` : 'nothing yet';
+  $('runAll').disabled = S.busy || !S.connected;
+  $('history').innerHTML = S.history.slice(0, 8).map((r) => `<div class="row"><span class="${r.ok ? 'good' : 'fail'}">${r.ok ? 'ok' : 'failed'}</span><div class="grow">${esc(r.summary ?? r.error ?? r.file)}<div class="mute">${esc(r.started)} · ${esc(r.trigger)}</div></div></div>`).join('') || '<span class="mute">No runs yet.</span>';
+  $('searches').innerHTML = S.searches.map((x) => `<div class="row"><div class="grow"><b>${esc(x.name)}</b>${x.enabled ? '' : ' <span class="mute">(disabled)</span>'}<div class="mute">${esc(x.keywords)}</div></div><button data-run="${esc(x.name)}" ${S.busy || !S.connected ? 'disabled' : ''}>Run</button></div>`).join('') || '<span class="mute">No searches defined.</span>';
+  $('store').textContent = `${S.store.jobs} unique jobs · ${S.store.withDescription} with description · ${S.store.runs} runs`;
+  $('jobs').innerHTML = S.recentJobs.slice(0, 8).map((x) => `<div class="row"><div class="grow"><a href="${esc(x.url ?? 'https://www.linkedin.com/jobs/view/' + x.job_id + '/')}" target="_blank" rel="noopener"><b>${esc(x.title)}</b></a> — ${esc(x.company)}<div class="mute">${esc([x.location, x.posted_text].filter(Boolean).join(' · '))}</div></div></div>`).join('');
+}
+
+// ---------------------------------------------------------------- live job log, fetched incrementally
+async function refreshLog() {
+  try {
+    const j = await (await fetch(`/job?from=${from}`, { cache: 'no-store' })).json();
+    const pre = $('log');
+    if (j.id !== jobId) { jobId = j.id; from = 0; pre.textContent = ''; return refreshLog(); }
+    if (j.log.length) {
+      const stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+      pre.textContent = (pre.textContent === '—' ? '' : pre.textContent) + (pre.textContent ? '\n' : '') + j.log.join('\n');
+      const lines = pre.textContent.split('\n'); if (lines.length > 300) pre.textContent = lines.slice(-300).join('\n');
+      if (stick) pre.scrollTop = pre.scrollHeight;
+    }
+    from = j.next;
+  } catch {}
+}
+
+// ---------------------------------------------------------------- operations state
+const meter = (label, used, cap, extra = '') => {
+  const r = cap ? Math.min(1, used / cap) : 0;
+  return `<div class="meter"><span>${esc(label)}</span><span class="bar"><i class="${r >= 1 ? 'full' : r >= 0.8 ? 'hi' : ''}" style="width:${Math.round(r * 100)}%"></i></span><span class="mute">${used ?? 0} / ${cap ?? '—'}${extra}</span></div>`;
+};
+const utcLine = (l) => { // runner log lines carry UTC stamps: show local time
+  const m = l.match(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d):\d\d (.*)$/);
+  return m ? `${hm(m[1] + 'T' + m[2] + ':00Z')}  ${m[3]}` : l;
+};
+async function refreshOps() {
+  try { O = await (await fetch('/api/ops', { cache: 'no-store' })).json(); } catch { return; }
+  const held = O.hold && (O.hold.kinds ?? ['all']).includes('all');
+  const bg = O.cooldown ? ['bad', `LinkedIn cooldown until ${hm(O.cooldown.until ?? O.cooldown)}`]
+    : held ? ['warn', O.hold.phase === 'running' ? 'held — running your task' : 'on hold']
+    : O.hold ? ['warn', `paused: ${(O.hold.kinds ?? []).join(', ')}`]
+    : O.quiet ? ['warn', `quiet (${O.quiet.label}) until ${hm(O.quiet.until)}`]
+    : ['ok', `running${O.minutesToQuiet != null ? ` · quiet in ${O.minutesToQuiet < 90 ? O.minutesToQuiet + ' min' : Math.round(O.minutesToQuiet / 60) + ' h'}` : ''}`];
+  pill('pBg', ...bg);
+  pill('pRunner', O.runner.pid ? 'ok' : 'bad', O.runner.pid ? 'conductor on' : 'conductor off');
+  pill('pFill', O.fill.pid && O.fill.cfg.enabled !== false ? 'ok' : 'warn', O.fill.pid && O.fill.cfg.enabled !== false ? 'daily fill on' : 'daily fill off');
+  $('hold').disabled = !!held; $('resume').disabled = !O.hold;
+
+  // invitations
+  const I = O.invitations;
+  const target = Math.min(I.caps.fill ?? I.caps.day, I.caps.day);
+  $('invStats').innerHTML = `<div><div class="big">${I.today}<span class="mute"> / ${target}</span></div><div class="mute">sent today</div></div>
+    <div><div class="big">${I.week}<span class="mute"> / ${I.caps.week}</span></div><div class="mute">last 7 days</div></div>
+    <div><div class="big">${I.planned.length}</div><div class="mute">planned (random)</div></div>
+    <div><div class="big">${I.waiting.network ?? 0}</div><div class="mute">approved waiting${I.networkPlan != null ? ` · plan ${I.networkPlan}/day` : ''}</div></div>
+    ${O.acceptance && !O.acceptance.error ? `<div><div class="big">${O.acceptance.accepted}</div><div class="mute">accepted · ${O.acceptance.pending} pending · ${O.acceptance.notAccepted} not${O.acceptance.rate != null ? ` · ${O.acceptance.rate}%` : ''} · ${O.acceptance.due} due a check</div></div>` : ''}
+    ${O.coverage?.byStage ? `<div><div class="big"><a href="/accounts">${O.coverage.byStage.slice(4).reduce((a, b) => a + b, 0)}</a><span class="mute"> / ${O.coverage.accounts}</span></div><div class="mute" title="${esc(O.coverage.stages.map((s, i) => `${s}: ${O.coverage.byStage[i]}`).join(' · '))}">accounts at least partially covered · ${O.coverage.byStage[5] ?? 0} covered</div></div>` : ''}
+    ${O.coverage?.focus?.total ? `<div><div class="big"><a href="/accounts">${O.coverage.focus.byStage.slice(4).reduce((a, b) => a + b, 0)}</a><span class="mute"> / ${O.coverage.focus.total}</span></div><div class="mute" title="${esc(O.coverage.stages.map((s, i) => `${s}: ${O.coverage.focus.byStage[i]}`).join(' · '))}">Focus at least partially covered · ${O.coverage.focus.approved} approved · ${O.coverage.focus.byStage.slice(2).reduce((a, b) => a + b, 0)} touched${O.coverage.focus.today ? `<br>today's invitations: Focus ${O.coverage.focus.today.focus} · Watch ${O.coverage.focus.today.watch} · Explore ${O.coverage.focus.today.explore} · other ${O.coverage.focus.today.other}` : ''}</div></div>` : ''}
+    ${O.outreach?.funnel ? `<div><div class="big"><a href="/outreach">${O.outreach.toMessage}</a></div><div class="mute">to message · ${O.outreach.funnel.replied} replied</div></div>` : ''}`;
+  $('invGuard').textContent = O.connectLimit ? `LinkedIn limit until ${hm(O.connectLimit.until)}` : I.guard ?? '';
+  const src = (s) => `<span class="tag ${s === 'fill' ? 'fill' : ''}">${esc(s === 'fill' ? 'random' : s === 'network' ? 'approved' : s)}</span>`;
+  const rows = [
+    ...I.sent.map((r) => `<span class="t">${hm(r.at)}</span><span>${esc(r.name ?? r.person_key)} <span class="mute">${esc(r.state)}</span></span>${src(r.source)}`),
+    ...I.planned.map((r) => `<span class="t">${hm(r.at)}</span><span class="plan">${esc(r.name ?? r.person_key)} <span class="mute">planned</span></span>${src(r.source)}`),
+  ];
+  $('timeline').innerHTML = rows.join('') || '<span class="mute" style="grid-column:1/-1">Nothing sent or planned today.</span>';
+
+  // allowances
+  // allowance pacer (src/control/allowances.js): targets include catch-up for days the computer was off
+  const q = O.quota?.used ? O.quota : null;
+  const A = O.allowances && !O.allowances.error ? O.allowances : null;
+  const pace = (k) => (A?.monthly?.[k] ? ` · pace ${A.monthly[k].expected}${A.monthly[k].behind >= 0.1 ? ' ⚠ behind' : ''}` : '');
+  $('meters').innerHTML = (q ? ['people', 'invite', 'recheck', 'reserve'].map((k) => meter(k, q.used[k], q.plan[k], pace(k))).join('') + `<div class="mute" style="margin:2px 0 8px">monthly allowance ${esc(q.month)}</div>` : '')
+    + (A ? meter('pages today', A.pages.used, A.pages.cap, A.pages.carry ? ` · +${Math.min(A.pages.carry, A.pages.cap - A.pages.base)} catch-up` : '')
+      + meter('invites today', A.invites.sentToday, A.invites.target, `${A.invites.target > A.invites.perDay ? ` · +${A.invites.target - A.invites.perDay} catch-up` : ''} · gap ${A.invites.gapMinutes} min`)
+      : meter('pages today', O.pages.today, O.pages.budget))
+    + meter('invites week', I.week, I.caps.week)
+    + (A?.rests?.factor < 1 ? `<div class="mute" style="margin-top:6px">Catching up: rests between batches ×${A.rests.factor.toFixed(2)}${A.rests.skipLong ? ', long breaks skipped' : ''}.</div>` : '');
+
+  // runner
+  const p = O.runner.pending ?? {};
+  $('pendingSum').textContent = p.error ? p.error : `pending: ${p.posts ?? 0} post searches · ${p.companySearches ?? 0} company searches · ${p.aboutPages ?? 0} About pages · ${p.peopleCompanies ?? 0} companies to read`;
+  $('runLog').textContent = O.runner.log.join('\n') || '—';
+  // the work queue: what runs, what waits and why, what just finished
+  const QS = O.queue ?? {};
+  const qrow = (w, what) => `<div class="row"><span class="tag ${w.state === 'running' ? '' : 'fill'}">${esc(w.state === 'running' ? 'running' : 'p' + w.priority)}</span><div class="grow"><b>${esc(w.kind)}</b> · ${esc(w.task.split('/').pop().replace('.js', ''))} <span class="mute">#${w.id} · ${esc(w.source)}</span><div class="mute">${esc(what)}</div></div>${['queued', 'running'].includes(w.state) ? `<button data-cancel="${w.id}">${w.state === 'running' ? 'Stop' : 'Cancel'}</button>` : ''}</div>`;
+  $('queue').innerHTML = QS.error ? esc(QS.error) : [
+    QS.running ? qrow(QS.running, QS.running.cancel ? 'stopping: ' + QS.running.cancel : QS.running.preempt ? 'yielding: ' + QS.running.preempt : 'since ' + hm(QS.running.started_at)) : '<div class="row mute">Nothing running.</div>',
+    ...(QS.queued ?? []).map((w) => qrow(w, w.waiting ? 'waiting: ' + w.waiting : 'next')),
+    ...(QS.recent ?? []).slice(0, 5).map((w) => `<div class="row"><span class="${w.state === 'done' ? 'good' : 'fail'}">${esc(w.state)}</span><div class="grow">${esc(w.summary ?? w.error ?? w.task)}<div class="mute">#${w.id} · ${esc(w.kind)} · ${esc(w.source)} · ${hm(w.finished_at)}</div></div></div>`),
+  ].join('');
+  $('schedule').innerHTML = (QS.plan ?? []).map((e) => `<div class="row"><div class="grow"><b>${esc(e.name)}</b><div class="mute">${esc((e.times ?? []).join(', '))} · ${esc((e.days ?? [0, 1, 2, 3, 4, 5, 6]).map((d) => days[d]).join(' '))}</div></div><span class="mute">${e.enabled ? 'next ' + esc(e.next ?? '—') : 'off'}</span><button data-toggle="${esc(e.name)}">${e.enabled ? 'Disable' : 'Enable'}</button></div>`).join('') || '<span class="mute">No timetable entries.</span>';
+  $('nowLog').textContent = O.nowLog.join('\n') || 'Nothing run with "Do now" yet.';
+}
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'hold') { b.disabled = true; await post('/api/ops/hold'); setTimeout(refreshOps, 1500); }
+  else if (b.id === 'stopJob') { if (!confirm('Stop the job running in the browser now?')) return; b.disabled = true; const r = await post('/api/ops/stop'); $('nowLog').textContent = r.note ?? r.error ?? ''; setTimeout(() => { b.disabled = false; refreshOps(); }, 4000); }
+  else if (b.id === 'resume') { b.disabled = true; await post('/api/ops/resume'); setTimeout(refreshOps, 1500); }
+  else if (b.id === 'doNow') { b.disabled = true; const r = await post('/api/ops/now', { task: $('nowTask').value, keepHold: $('keepHold').checked }); $('nowLog').textContent = r.note ?? r.error ?? ''; setTimeout(() => { b.disabled = false; refreshOps(); }, 4000); }
+  else if (b.id === 'runAll') post('/api/queue/add', { task: 'src/tasks/run-searches.js', args: {} }).then(refreshOps);
+  else if (b.dataset.run) post('/api/queue/add', { task: 'src/tasks/run-searches.js', args: { only: b.dataset.run } }).then(refreshOps);
+  else if (b.dataset.toggle) post('/api/plan/toggle', { name: b.dataset.toggle }).then(refreshOps);
+  else if (b.dataset.cancel) { b.disabled = true; post('/api/ops/stop', { id: Number(b.dataset.cancel) }).then(refreshOps); }
+  else if (b.id === 'exportCsv') {
+    b.disabled = true;
+    try {
+      const r = await fetch('/api/export.csv'); const blob = await r.blob();
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'jobs.csv' });
+      document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
+      $('exportNote').textContent = `exported ${r.headers.get('x-job-count')} jobs`;
+    } catch { $('exportNote').textContent = 'export failed'; }
+    b.disabled = false;
+  }
+});
+refreshState(); refreshLog(); refreshOps();
+setInterval(refreshState, 6000); setInterval(refreshLog, 3000); setInterval(refreshOps, 12000);
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

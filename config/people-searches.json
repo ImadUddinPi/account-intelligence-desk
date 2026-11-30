@@ -1,0 +1,42 @@
+{
+  "about": "People at the events companies (src/tasks/search-people.js -> data/people.db). For each relevant company (tiers below, best score first) it reads the LinkedIn People tab; small companies are read in full, larger ones also through the tab's own employee search with the role words below (most useful first, more words the bigger the company). Pacing, quiet windows, long breaks and the check/limit cooldown are the same as the company search; the LinkedIn page counter is shared with it.",
+  "tiers": ["target", "secondary"],
+  "regions": ["NA", "EU", "AU"],
+  "_regionsNote": "only companies located in North America, Europe or Australia (src/regions.js); Asia incl. the Middle East, Africa, Latin America and NZ are skipped; companies with no readable location are kept. Remove the line to read every region.",
+  "companiesPerBatch": [5, 8],
+  "dailyPageBudget": 260,
+  "maxPerCompany": 5,
+  "minPersonScore": 20,
+  "scanUpTo": 24,
+  "readAllUpTo": 36,
+  "maxShowMore": 3,
+  "maxShowMoreKeyword": 1,
+  "keywordsBySize": {
+    "small": 0,
+    "mid": 1,
+    "large": 1
+  },
+  "_keywordNote": "a keyword search opens LinkedIn people search (filtered to the company), which counts towards a free account's monthly people-search limit, so keep these low",
+  "keywords": ["director", "head", "sponsorship", "founder", "sales", "marketing", "commercial", "partnerships", "delegate", "audience"],
+  "focus": {
+    "first": true,
+    "maxPerCompany": 15,
+    "maxPasses": 3,
+    "revisitDays": 14,
+    "keywordsPerSlot": 2,
+    "slotKeywords": {
+      "DM": ["director", "founder", "managing director", "ceo", "commercial director", "event director"],
+      "CH": ["sponsorship", "partnerships", "marketing", "delegate", "business development", "sales manager"]
+    }
+  },
+  "_focusNote": "Phase D (docs/design/account-coverage.md §6): Focus accounts are read first; ones still missing a decision-maker (DM) or champion (CH) are revisited with role words aimed at the empty slot (first word always, then random ones, up to keywordsPerSlot per slot), at most maxPasses times, revisitDays apart. Small companies whose whole People tab was read are not searched again. Focus accounts keep up to maxPerCompany people.",
+  "connectPerDay": 25,
+  "connectPerWeek": 90,
+  "_connectNote": "Connect button in the explorer: invitations without a note, only for people you click; LinkedIn allows roughly 100 a week on a free account",
+  "fill": { "enabled": true, "perDay": 13, "from": "09:15", "to": "23:50", "minGapMinutes": 8 },
+  "_fillNote": "daily fill (scripts/connect-fill.js): tops each day up to perDay invitations (counting all sent that day) with random relevant people (NA/EU/AU, not connected/invited, one per company a day), spread from 'from' to 'to' outside quiet windows. 13 a day = 91 a week, inside LinkedIn's ~100/week; connectPerWeek still caps it.",
+  "acceptCheck": { "firstAfterHours": 24, "profilesPerRun": 5, "connectionRounds": 5, "stopAfterDays": 90 },
+  "_acceptCheckNote": "src/tasks/accept-check.js (schedule entry accept-check): each invitation is first checked 24 h after it was sent, then about daily for 2 weeks, every 3 days to day 30, weekly to day 90. Reads Sent invitations + your Connections; profiles only for ones that left Sent without showing up in Connections.",
+  "readAboutIfMissing": 0.6,
+  "retryFailedAfterHours": 12
+}

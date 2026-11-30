@@ -1,0 +1,9 @@
+// node scripts/check-connection.js  — verifies we can attach to Edge and lists open tabs.
+import { connect, debugEndpoint } from '../src/browser.js';
+
+const ep = debugEndpoint();
+console.log('endpoint:', ep.ws);
+const { browser, context } = await connect();
+console.log('connected. browser version:', browser.version());
+for (const p of context.pages()) console.log(' -', (await p.title().catch(() => '?')).slice(0, 70), '|', p.url().slice(0, 90));
+await browser.close(); // detaches only; does not close Edge

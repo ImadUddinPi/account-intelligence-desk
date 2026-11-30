@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jobs</title>
+<style>
+  :root { --bg:#f4f5f7; --panel:#fff; --ink:#18202c; --mute:#637083; --line:#e1e5eb; --accent:#0a66c2; --accent-soft:#e8f1fb; --sel:#eef4fc; --new:#12805c; --mark:#ffe58a; --chip:#eef0f4; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1217; --panel:#181d25; --ink:#e7eaf0; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --accent-soft:#17283d; --sel:#1c2a3d; --new:#3ecf8e; --mark:#6b5a12; --chip:#232a35; } }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 "Segoe UI", system-ui, sans-serif; display:flex; flex-direction:column; }
+  a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+
+  .top { background:var(--panel); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .top h1 { font-size:16px; margin:0 6px 0 0; }
+  .top a.back { font-size:13px; }
+  input[type=search], select { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+  input[type=search] { flex:1; min-width:200px; }
+  label.chk { display:inline-flex; align-items:center; gap:5px; font-size:13px; color:var(--mute); white-space:nowrap; cursor:pointer; }
+  .count { color:var(--mute); font-size:13px; margin-left:auto; white-space:nowrap; }
+
+  .wrap { flex:1; min-height:0; display:grid; grid-template-columns:minmax(300px, 400px) 1fr; }
+  .list { overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); }
+  .item { padding:11px 16px; border-bottom:1px solid var(--line); cursor:pointer; border-left:3px solid transparent; }
+  .item:hover { background:var(--sel); }
+  .item.sel { background:var(--sel); border-left-color:var(--accent); }
+  .item .t { font-weight:600; line-height:1.3; }
+  .item .c { margin-top:1px; }
+  .item .m { color:var(--mute); font-size:12px; margin-top:3px; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .badge { font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; background:var(--chip); color:var(--mute); }
+  .badge.new { background:transparent; color:var(--new); border:1px solid var(--new); }
+  .more { padding:14px; text-align:center; }
+  button { font:inherit; padding:7px 14px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--ink); cursor:pointer; }
+  .btn { display:inline-block; padding:8px 16px; border-radius:8px; border:1px solid var(--line); font-weight:600; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn:hover { text-decoration:none; filter:brightness(1.06); }
+
+  .detail { overflow-y:auto; padding:26px 32px 60px; }
+  .detail .inner { max-width:780px; margin:0 auto; }
+  .detail h2 { font-size:24px; line-height:1.25; margin:0 0 4px; }
+  .detail .company { font-size:16px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:14px 0; }
+  .chip { background:var(--chip); border-radius:999px; padding:3px 11px; font-size:13px; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin:16px 0 22px; }
+  .desc { white-space:pre-wrap; overflow-wrap:anywhere; font-size:15px; line-height:1.65; border-top:1px solid var(--line); padding-top:20px; }
+  .meta { margin-top:28px; border-top:1px solid var(--line); padding-top:14px; color:var(--mute); font-size:12px; display:grid; grid-template-columns:auto 1fr; gap:3px 14px; }
+  mark { background:var(--mark); color:inherit; border-radius:2px; padding:0 1px; }
+  .empty { color:var(--mute); padding:60px 20px; text-align:center; }
+  .keys { color:var(--mute); font-size:12px; padding:6px 16px; border-top:1px solid var(--line); background:var(--panel); }
+  kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px; font:11px Consolas, monospace; background:var(--bg); }
+  .backbtn { display:none; }
+
+  @media (max-width: 820px) {
+    .wrap { grid-template-columns:1fr; }
+    .detail { display:none; padding:16px; }
+    body.reading .list { display:none; } body.reading .detail { display:block; }
+    .backbtn { display:inline-block; margin-bottom:12px; }
+    .keys { display:none; }
+  }
+</style>
+</head>
+<body>
+  <div class="top">
+    <a class="back" href="/">← Dashboard</a>
+    <h1>Jobs</h1>
+    <input id="q" type="search" placeholder="Search title, company, location, description…  ( / )" autocomplete="off">
+    <select id="fSearch" title="Found by search"></select>
+    <select id="fWork" title="Workplace type"></select>
+    <select id="fEmp" title="Employment type"></select>
+    <select id="fPosted" title="Date posted">
+      <option value="">Posted any time</option><option value="1">Posted ≤ 24 hours</option><option value="3">Posted ≤ 3 days</option><option value="7">Posted ≤ 7 days</option><option value="30">Posted ≤ 30 days</option>
+    </select>
+    <select id="sort" title="Sort">
+      <option value="posted">Newest posted</option><option value="found">Most recently found</option><option value="company">Company A–Z</option><option value="title">Title A–Z</option>
+    </select>
+    <label class="chk"><input id="fEasy" type="checkbox"> Easy Apply</label>
+    <label class="chk"><input id="fRepost" type="checkbox" checked> Hide reposts</label>
+    <span id="count" class="count"></span>
+  </div>
+  <div class="wrap">
+    <div id="list" class="list"></div>
+    <div id="detail" class="detail"><div class="empty">Loading…</div></div>
+  </div>
+  <div class="keys"><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd> move · <kbd>o</kbd> open on LinkedIn · <kbd>a</kbd> open apply link · <kbd>/</kbd> search · <kbd>Esc</kbd> clear search</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+let jobs = [], view = [], selId = null, shown = 200, terms = [];
+
+const ago = (iso) => {
+  if (!iso) return null;
+  const h = (Date.now() - new Date(iso)) / 3600e3;
+  if (h < 1) return 'just now'; if (h < 24) return Math.round(h) + 'h ago';
+  const d = h / 24; if (d < 14) return Math.round(d) + 'd ago'; if (d < 60) return Math.round(d / 7) + 'w ago';
+  return Math.round(d / 30) + 'mo ago';
+};
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' }) : '—');
+const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : '—');
+const isNew = (j) => Date.now() - new Date(j.first_seen) < 24 * 3600e3;
+const hl = (text) => {
+  let out = esc(text);
+  for (const t of terms) out = out.replace(new RegExp('(' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark>$1</mark>');
+  return out;
+};
+
+function fillSelect(el, label, values) {
+  const cur = el.value;
+  el.innerHTML = `<option value="">${label}</option>` + values.map((v) => `<option>${esc(v)}</option>`).join('');
+  el.value = values.includes(cur) ? cur : '';
+}
+
+function apply() {
+  terms = $('q').value.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
+  const fs = $('fSearch').value, fw = $('fWork').value, fe = $('fEmp').value, fp = Number($('fPosted').value), easy = $('fEasy').checked, hideRe = $('fRepost').checked;
+  view = jobs.filter((j) => {
+    if (hideRe && j.duplicate_of) return false;
+    if (fs && !j.searches.includes(fs)) return false;
+    if (fw && j.workplace_type !== fw) return false;
+    if (fe && j.employment_type !== fe) return false;
+    if (easy && !j.easy_apply) return false;
+    if (fp && !(j.posted_at && Date.now() - new Date(j.posted_at) <= fp * 86400e3)) return false;
+    return terms.every((t) => j._hay.includes(t));
+  });
+  const s = $('sort').value;
+  const str = (a, b) => (a ?? '').localeCompare(b ?? '', undefined, { sensitivity:'base' });
+  view.sort(s === 'company' ? (a, b) => str(a.company, b.company) || str(a.title, b.title)
+          : s === 'title' ? (a, b) => str(a.title, b.title)
+          : s === 'found' ? (a, b) => (b.first_seen ?? '').localeCompare(a.first_seen ?? '')
+          : (a, b) => (b.posted_at ?? '').localeCompare(a.posted_at ?? '') || (b.first_seen ?? '').localeCompare(a.first_seen ?? ''));
+  shown = 200;
+  $('count').textContent = `${view.length} of ${jobs.length} jobs`;
+  if (!view.some((j) => j.job_id === selId)) selId = view[0]?.job_id ?? null;
+  renderList(); renderDetail();
+}
+
+function renderList() {
+  $('list').innerHTML = view.slice(0, shown).map((j) => `
+    <div class="item${j.job_id === selId ? ' sel' : ''}" data-id="${j.job_id}">
+      <div class="t">${hl(j.title ?? '(untitled)')}</div>
+      <div class="c">${hl(j.company ?? '')}</div>
+      <div class="m">
+        ${isNew(j) ? '<span class="badge new">NEW</span>' : ''}
+        <span>${hl([j.location, j.workplace_type].filter(Boolean).join(' · '))}</span>
+        ${j.posted_at ? `<span>· posted ${ago(j.posted_at)}</span>` : ''}
+        ${j.easy_apply ? '<span class="badge">Easy Apply</span>' : ''}
+        ${j.duplicate_of ? '<span class="badge">repost</span>' : ''}
+      </div>
+    </div>`).join('')
+    + (view.length > shown ? `<div class="more"><button id="moreBtn">Show ${Math.min(200, view.length - shown)} more</button></div>` : '')
+    || '<div class="empty">No jobs match these filters.</div>';
+}
+
+function renderDetail() {
+  const j = jobs.find((x) => x.job_id === selId);
+  if (!j) { $('detail').innerHTML = `<div class="empty">${jobs.length ? 'Select a job.' : 'No jobs stored yet. Run a search from the dashboard.'}</div>`; return; }
+  const chips = [j.location, j.workplace_type, j.employment_type, j.posted_at ? `Posted ${day(j.posted_at)} (${ago(j.posted_at)})` : (j.posted_text ? `Posted ${j.posted_text}` : null), j.applicants_text].filter(Boolean);
+  $('detail').innerHTML = `<div class="inner">
+    <button class="backbtn" id="backBtn">← All jobs</button>
+    <h2>${hl(j.title ?? '(untitled)')}</h2>
+    <div class="company">${j.company_url ? `<a href="${esc(j.company_url)}" target="_blank" rel="noopener">${hl(j.company ?? '')}</a>` : hl(j.company ?? '')}</div>
+    <div class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>
+    <div class="actions">
+      <a class="btn primary" id="openLi" href="${esc(j.url)}" target="_blank" rel="noopener">Open on LinkedIn</a>
+      ${j.apply_url ? `<a class="btn" id="openApply" href="${esc(j.apply_url)}" target="_blank" rel="noopener">Company apply page</a>` : (j.easy_apply ? '<span class="chip">Easy Apply on LinkedIn</span>' : '')}
+    </div>
+    <div class="desc">${j.description ? hl(j.description) : '<span style="color:var(--mute)">No description stored yet — it is collected the next time a run sees this job.</span>'}</div>
+    <div class="meta">
+      <span>Job ID</span><span>${esc(j.job_id)}</span>
+      <span>Found by</span><span>${esc(j.searches.join(', ') || '—')}</span>
+      <span>First seen</span><span>${when(j.first_seen)}</span>
+      <span>Last seen</span><span>${when(j.last_seen)} · seen in ${j.times_seen} run${j.times_seen === 1 ? '' : 's'}</span>
+      ${j.duplicate_of ? `<span>Repost of</span><span><a href="#" data-goto="${esc(j.duplicate_of)}">${esc(j.duplicate_of)}</a></span>` : ''}
+    </div></div>`;
+  $('detail').scrollTop = 0;
+}
+
+function select(id, { scroll = false, read = false } = {}) {
+  selId = id;
+  document.querySelectorAll('.item.sel').forEach((e) => e.classList.remove('sel'));
+  const el = document.querySelector(`.item[data-id="${id}"]`);
+  if (el) { el.classList.add('sel'); if (scroll) el.scrollIntoView({ block:'nearest' }); }
+  renderDetail();
+  if (read) document.body.classList.add('reading');
+}
+function move(d) {
+  const i = view.findIndex((j) => j.job_id === selId);
+  const n = view[Math.max(0, Math.min(view.length - 1, i + d))];
+  if (!n) return;
+  if (view.indexOf(n) >= shown) { shown += 200; renderList(); }
+  select(n.job_id, { scroll:true });
+}
+
+document.addEventListener('click', (e) => {
+  const item = e.target.closest('.item');
+  if (item) return select(item.dataset.id, { read:true });
+  if (e.target.id === 'moreBtn') { shown += 200; return renderList(); }
+  if (e.target.id === 'backBtn') return document.body.classList.remove('reading');
+  const g = e.target.closest('[data-goto]');
+  if (g) { e.preventDefault(); $('fRepost').checked = false; $('q').value = ''; apply(); select(g.dataset.goto, { scroll:true }); }
+});
+document.addEventListener('keydown', (e) => {
+  const typing = e.target.matches('input, select, textarea');
+  if (e.key === 'Escape' && e.target === $('q')) { $('q').value = ''; $('q').blur(); return apply(); }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === '/') { e.preventDefault(); $('q').focus(); }
+  else if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+  else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+  else if (e.key === 'o') $('openLi')?.click();
+  else if (e.key === 'a') $('openApply')?.click();
+});
+let timer; $('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(apply, 120); });
+for (const id of ['fSearch','fWork','fEmp','fPosted','sort','fEasy','fRepost']) $(id).addEventListener('change', apply);
+
+async function load() {
+  try {
+    const r = await (await fetch('/api/jobs')).json();
+    jobs = r.jobs;
+    for (const j of jobs) j._hay = [j.title, j.company, j.location, j.workplace_type, j.employment_type, j.description, j.job_id].join(' \n ').toLowerCase();
+    const uniq = (f) => [...new Set(jobs.flatMap(f).filter(Boolean))].sort();
+    fillSelect($('fSearch'), 'All searches', uniq((j) => j.searches));
+    fillSelect($('fWork'), 'Any workplace', uniq((j) => [j.workplace_type]));
+    fillSelect($('fEmp'), 'Any employment', uniq((j) => [j.employment_type]));
+    apply();
+  } catch { $('detail').innerHTML = '<div class="empty">Could not load jobs — is the bridge running?</div>'; }
+}
+load();
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

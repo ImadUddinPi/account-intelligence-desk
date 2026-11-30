@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Post Explorer</title>
+<style>
+  :root { --bg:#f4f5f7; --panel:#fff; --ink:#18202c; --mute:#637083; --line:#e1e5eb; --accent:#0a66c2; --accent-soft:#e8f1fb; --sel:#eef4fc; --good:#12805c; --mark:#ffe58a; --num:#d9f2e6; --num-ink:#0b5c3f; --chip:#eef0f4; --bar:#0a66c2; --warn:#b25e09; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1217; --panel:#181d25; --ink:#e7eaf0; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --accent-soft:#17283d; --sel:#1c2a3d; --good:#3ecf8e; --mark:#6b5a12; --num:#123628; --num-ink:#7fe0b4; --chip:#232a35; --bar:#4d9cf0; --warn:#f0a050; } }
+  :root[data-theme="dark"] { --bg:#0f1217; --panel:#181d25; --ink:#e7eaf0; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --accent-soft:#17283d; --sel:#1c2a3d; --good:#3ecf8e; --mark:#6b5a12; --num:#123628; --num-ink:#7fe0b4; --chip:#232a35; --bar:#4d9cf0; --warn:#f0a050; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 "Segoe UI", system-ui, sans-serif; display:flex; flex-direction:column; }
+  a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+  button, select, input { font:inherit; color:var(--ink); }
+  button { padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  input[type=search], input[type=number], select { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+
+  .top { background:var(--panel); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .top h1 { font-size:16px; margin:0 4px 0 0; white-space:nowrap; }
+  #q { flex:1; min-width:180px; }
+  .tabs { display:flex; gap:2px; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:2px; }
+  .tabs button { border:0; background:transparent; padding:5px 12px; border-radius:7px; }
+  .tabs button.on { background:var(--panel); box-shadow:0 1px 3px #0002; font-weight:600; }
+  .status { color:var(--mute); font-size:12px; white-space:nowrap; }
+
+  .wrap { flex:1; min-height:0; display:grid; grid-template-columns:260px 1fr; }
+  aside { overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:12px 14px 40px; }
+  aside h3 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:16px 0 6px; display:flex; justify-content:space-between; }
+  aside h3:first-child { margin-top:2px; }
+  aside h3 a { font-weight:400; text-transform:none; letter-spacing:0; font-size:12px; cursor:pointer; }
+  .facet { display:flex; gap:7px; align-items:flex-start; padding:3px 4px; border-radius:6px; cursor:pointer; font-size:13px; line-height:1.3; }
+  .facet:hover { background:var(--sel); }
+  .facet input { margin-top:2px; }
+  .facet .n { margin-left:auto; color:var(--mute); font-size:12px; padding-left:6px; }
+  .facet.zero { opacity:.45; }
+  .row { display:flex; gap:8px; align-items:center; margin:5px 0; font-size:13px; }
+  .row select, .row input { flex:1; min-width:0; padding:4px 8px; }
+  label.tog { display:flex; gap:7px; align-items:center; font-size:13px; padding:3px 4px; cursor:pointer; }
+
+  main { min-height:0; overflow:hidden; display:flex; flex-direction:column; }
+  .view { flex:1; min-height:0; display:none; }
+  .view.on { display:flex; }
+
+  /* posts */
+  #vPosts { display:none; }
+  #vPosts.on { display:grid; grid-template-columns:minmax(300px, 420px) 1fr; }
+  .list { overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); }
+  .item { padding:11px 14px; border-bottom:1px solid var(--line); cursor:pointer; border-left:3px solid transparent; }
+  .item:hover { background:var(--sel); }
+  .item.sel { background:var(--sel); border-left-color:var(--accent); }
+  .item .a { font-weight:600; display:flex; gap:6px; align-items:baseline; }
+  .item .a .age { margin-left:auto; color:var(--mute); font-weight:400; font-size:12px; white-space:nowrap; }
+  .item .h { color:var(--mute); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .item .p { font-size:13px; margin-top:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .item .m { margin-top:6px; display:flex; gap:4px; flex-wrap:wrap; }
+  .pill { font-size:11px; padding:1px 7px; border-radius:999px; background:var(--chip); color:var(--mute); white-space:nowrap; }
+  .pill.num { background:var(--num); color:var(--num-ink); font-weight:600; }
+  .pill.area { background:var(--accent-soft); color:var(--accent); }
+  .pill.hand { border:1px solid var(--warn); color:var(--warn); background:transparent; }
+  .more { padding:14px; text-align:center; }
+
+  .detail { overflow-y:auto; padding:24px 30px 60px; }
+  .detail .inner { max-width:780px; margin:0 auto; }
+  .detail h2 { font-size:22px; margin:0; line-height:1.25; }
+  .detail .head { color:var(--mute); margin-top:2px; }
+  .detail .facts { display:flex; gap:14px; flex-wrap:wrap; color:var(--mute); font-size:13px; margin:12px 0; }
+  .detail .facts b { color:var(--ink); }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 18px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
+  .note { background:var(--accent-soft); border-radius:8px; padding:8px 12px; margin:10px 0; font-size:13px; }
+  .text { white-space:pre-wrap; overflow-wrap:anywhere; font-size:15px; line-height:1.65; border-top:1px solid var(--line); padding-top:18px; }
+  .meta { margin-top:26px; border-top:1px solid var(--line); padding-top:12px; color:var(--mute); font-size:12px; display:grid; grid-template-columns:auto 1fr; gap:3px 14px; }
+  mark { background:var(--mark); color:inherit; border-radius:2px; padding:0 1px; }
+  mark.n { background:var(--num); color:var(--num-ink); font-weight:600; }
+  .empty { color:var(--mute); padding:60px 20px; text-align:center; }
+  .backbtn { display:none; }
+
+  /* numbers + overview */
+  .scroll { flex:1; overflow-y:auto; padding:18px 22px 60px; }
+  .group h2 { font-size:15px; margin:22px 0 8px; display:flex; gap:8px; align-items:baseline; }
+  .group h2 .c { color:var(--mute); font-weight:400; font-size:13px; }
+  table { border-collapse:collapse; width:100%; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; font-size:13px; }
+  th { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); background:var(--bg); cursor:pointer; user-select:none; white-space:nowrap; }
+  tr.click { cursor:pointer; } tr.click:hover td { background:var(--sel); }
+  td.s { width:60%; }
+  td .who { font-weight:600; } td .sub { color:var(--mute); font-size:12px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:18px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .card .v { font-size:24px; font-weight:700; line-height:1.1; }
+  .card .l { color:var(--mute); font-size:12px; }
+  .bar { height:8px; border-radius:4px; background:var(--chip); overflow:hidden; min-width:80px; }
+  .bar i { display:block; height:100%; background:var(--bar); }
+  .bar.q i { background:var(--good); }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .pending li { margin:2px 0; font-size:13px; } .pending code { font-size:12px; color:var(--mute); }
+
+  .keys { color:var(--mute); font-size:12px; padding:5px 16px; border-top:1px solid var(--line); background:var(--panel); }
+  kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px; font:11px Consolas, monospace; background:var(--bg); }
+  #filtersBtn { display:none; }
+
+  @media (max-width: 1000px) { .two { grid-template-columns:1fr; } }
+  @media (max-width: 860px) {
+    .wrap { grid-template-columns:1fr; }
+    body.filters .wrap { grid-template-rows:auto 1fr; }
+    aside { display:none; max-height:55vh; border-right:0; border-bottom:1px solid var(--line); }
+    body.filters aside { display:block; }
+    #filtersBtn { display:inline-block; }
+    #vPosts.on { grid-template-columns:1fr; }
+    .detail { display:none; padding:16px; }
+    body.reading .list { display:none; } body.reading .detail { display:block; }
+    .backbtn { display:inline-block; margin-bottom:12px; }
+    .keys { display:none; }
+    .scroll { padding:12px 16px 40px; }
+    td.s { width:auto; }
+  }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Post Explorer</h1>
+  <a href="/companies" style="font-size:13px">Companies</a>
+  <a href="/people" style="font-size:13px">People</a>
+  <button id="filtersBtn">Filters</button>
+  <input id="q" type="search" placeholder="Search text, author, headline…  (/)" autocomplete="off">
+  <select id="sort" title="Sort">
+    <option value="reactions">Most reactions</option>
+    <option value="comments">Most comments</option>
+    <option value="numbers">Most numbers</option>
+    <option value="newest">Newest posted</option>
+    <option value="collected">Recently collected</option>
+  </select>
+  <div class="tabs" id="tabs">
+    <button data-tab="posts" class="on">Posts</button>
+    <button data-tab="numbers">Numbers</button>
+    <button data-tab="overview">Overview</button>
+  </div>
+  <button id="exportCsv" title="Download the filtered posts as CSV">CSV</button>
+  <button id="exportMd" title="Download the filtered posts as Markdown">Markdown</button>
+  <span class="status" id="status">loading…</span>
+</div>
+
+<div class="wrap">
+  <aside id="aside">
+    <h3>CV area <a id="areasAll">all</a></h3>
+    <div id="areas"></div>
+    <h3>Number types <a id="typesAll">any</a></h3>
+    <div id="types"></div>
+    <h3>Show</h3>
+    <label class="tog"><input type="checkbox" id="fNums"> Only posts with numbers</label>
+    <label class="tog"><input type="checkbox" id="fLink"> Only posts with a link</label>
+    <label class="tog"><input type="checkbox" id="fHand"> Only saved by hand</label>
+    <label class="tog"><input type="checkbox" id="fTopic" checked> Hide off-topic</label>
+    <h3>Narrow</h3>
+    <div class="row">Posted <select id="fAge"><option value="">any time</option><option value="7">last 7 days</option><option value="30">last 30 days</option><option value="90">last 90 days</option><option value="365">last year</option></select></div>
+    <div class="row">Min reactions <input type="number" id="fReact" min="0" step="5" placeholder="0"></div>
+    <div class="row">Query <select id="fQuery"><option value="">any query</option></select></div>
+    <div class="row">Author <select id="fAuthor"><option value="">any author</option></select></div>
+    <h3>&nbsp;</h3>
+    <button id="reset" style="width:100%">Reset filters</button>
+  </aside>
+
+  <main>
+    <section class="view on" id="vPosts">
+      <div class="list" id="list"></div>
+      <div class="detail" id="detail"><div class="empty">Select a post</div></div>
+    </section>
+    <section class="view" id="vNumbers"><div class="scroll" id="numbers"></div></section>
+    <section class="view" id="vOverview"><div class="scroll" id="overview"></div></section>
+    <div class="keys"><kbd>/</kbd> search · <kbd>↑</kbd><kbd>↓</kbd> or <kbd>j</kbd><kbd>k</kbd> move · <kbd>o</kbd> open on LinkedIn · <kbd>c</kbd> copy text · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> tabs · <kbd>Esc</kbd> clear search</div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const METRIC_SRC = String.raw`\d[\d,]*(?:\.\d+)?\s?%|[$£€]\s?\d[\d,]*(?:\.\d+)?\s?[kmb]?\b|\b\d[\d,]*(?:\.\d+)?\s?x\b|\b\d[\d,]*(?:\.\d+)?\s?[km]?\+?\s*(?:meetings?|replies|positive|leads?|accounts?|contacts?|records?|credits?|hours?|hrs|emails?|prospects?|calls?|deals?|opportunities|opps|pipeline|rows|workflows?|executions?|domains?|inboxes|clients?|signals?|companies)\b`;
+  const METRIC_RE = new RegExp(METRIC_SRC, 'gi');
+  const TYPES = [
+    ['Percentages', (m) => /%$/.test(m)],
+    ['Money', (m) => /^[$£€]/.test(m)],
+    ['Multipliers', (m) => /x$/i.test(m)],
+    ['Meetings', (m) => /meeting/i.test(m)],
+    ['Replies', (m) => /repl|positive/i.test(m)],
+    ['Leads / records', (m) => /lead|account|contact|record|prospect|compan|rows/i.test(m)],
+    ['Hours saved', (m) => /hour|hrs/i.test(m)],
+    ['Credits', (m) => /credit/i.test(m)],
+    ['Email volume', (m) => /email|domain|inbox/i.test(m)],
+    ['Deals / pipeline', (m) => /call|deal|opportunit|opps|pipeline|client/i.test(m)],
+    ['Automation', (m) => /workflow|execution|signal/i.test(m)],
+  ];
+  const typesOf = (metrics) => TYPES.filter(([, f]) => metrics.some(f)).map(([n]) => n);
+  const HAND = 'Saved by hand';
+  const TRIAL = 'Earlier trial queries';
+
+  let DATA = { posts: [], queries: [] };
+  let view = [];
+  let selKey = null;
+  let shown = 80;
+  const S = { tab: 'posts', q: '', sort: 'reactions', areas: [], types: [], nums: false, link: false, hand: false, topic: true, age: '', react: '', query: '', author: '' };
+
+  // ------------------------------------------------------------ state <-> URL hash
+  function saveHash() {
+    const d = {};
+    for (const [k, v] of Object.entries(S)) {
+      const def = { tab: 'posts', q: '', sort: 'reactions', topic: true }[k];
+      if (Array.isArray(v) ? v.length : v !== (def ?? (typeof v === 'boolean' ? false : ''))) d[k] = v;
+    }
+    if (selKey) d.sel = selKey;
+    const h = Object.keys(d).length ? '#' + encodeURIComponent(JSON.stringify(d)) : '';
+    if (location.hash !== h) history.replaceState(null, '', location.pathname + h);
+  }
+  function loadHash() {
+    try {
+      const d = JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}');
+      Object.assign(S, d);
+      selKey = d.sel ?? null;
+    } catch {}
+  }
+
+  // ------------------------------------------------------------ data
+  function areasOf(p) {
+    if (p.cv_areas?.length) return p.source === 'tampermonkey' ? [...p.cv_areas, HAND] : p.cv_areas;
+    return [p.source === 'tampermonkey' || (p.queries || []).includes('manual') ? HAND : TRIAL];
+  }
+  function prep(p) {
+    // tidy names captured before the extractor was fixed: "company: X", "Name • 1st", headline "Feed post"
+    if (p.author) p.author = p.author.replace(/^company:\s*/i, '').replace(/\s*•\s*(1st|2nd|3rd\+?)\s*$/i, '').split('\n')[0].trim();
+    if (/^feed post$/i.test(p.headline ?? '')) p.headline = null;
+    p._areas = areasOf(p);
+    p._types = typesOf(p.metrics || []);
+    p._hand = p.source === 'tampermonkey' || (p.queries || []).includes('manual');
+    p._posted = p.posted_at_approx ? Date.parse(p.posted_at_approx) : null;
+    p._hay = `${p.author ?? ''}\n${p.headline ?? ''}\n${p.text ?? ''}\n${p.note ?? ''}`.toLowerCase();
+    return p;
+  }
+
+  async function load(initial) {
+    try {
+      const r = await fetch('/api/posts', { cache: 'no-store' });
+      const d = await r.json();
+      DATA = { posts: d.posts.map(prep), queries: d.queries, at: d.at };
+      buildSelects();
+      render(initial);
+    } catch (e) {
+      $('#status').textContent = 'bridge not reachable — retrying';
+    }
+  }
+
+  // ------------------------------------------------------------ filtering
+  function terms() {
+    return S.q.toLowerCase().split(/\s+/).filter(Boolean);
+  }
+  function passes(p, skip) {
+    if (S.topic && !p.on_topic && !p._hand) return false;
+    if (S.nums && !(p.metrics || []).length) return false;
+    if (S.link && !p.link) return false;
+    if (S.hand && !p._hand) return false;
+    if (skip !== 'areas' && S.areas.length && !p._areas.some((a) => S.areas.includes(a))) return false;
+    if (skip !== 'types' && S.types.length && !p._types.some((t) => S.types.includes(t))) return false;
+    if (S.age && (!p._posted || Date.now() - p._posted > Number(S.age) * 864e5)) return false;
+    if (S.react && (p.reactions ?? 0) < Number(S.react)) return false;
+    if (S.query && !(p.queries || []).includes(S.query)) return false;
+    if (S.author && p.author !== S.author) return false;
+    const t = terms();
+    if (t.length && !t.every((w) => p._hay.includes(w))) return false;
+    return true;
+  }
+  const SORTS = {
+    reactions: (a, b) => (b.reactions ?? 0) - (a.reactions ?? 0),
+    comments: (a, b) => (b.comments ?? 0) - (a.comments ?? 0),
+    numbers: (a, b) => (b.metrics?.length ?? 0) - (a.metrics?.length ?? 0) || (b.reactions ?? 0) - (a.reactions ?? 0),
+    newest: (a, b) => (b._posted ?? 0) - (a._posted ?? 0),
+    collected: (a, b) => String(b.first_seen).localeCompare(String(a.first_seen)),
+  };
+
+  // ------------------------------------------------------------ highlighting
+  function hl(text, withNumbers = true) {
+    const t = terms().map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const parts = [];
+    if (withNumbers) parts.push(`(${METRIC_SRC})`);
+    else parts.push('(?!)');
+    if (t.length) parts.push(`(${t.join('|')})`);
+    const re = new RegExp(parts.join('|'), 'gi');
+    let out = '';
+    let i = 0;
+    const s = String(text ?? '');
+    for (const m of s.matchAll(re)) {
+      if (!m[0]) continue;
+      out += esc(s.slice(i, m.index)) + `<mark${m[1] ? ' class="n"' : ''}>${esc(m[0])}</mark>`;
+      i = m.index + m[0].length;
+    }
+    return out + esc(s.slice(i));
+  }
+
+  // ------------------------------------------------------------ sidebar
+  function facet(container, items, chosen, key) {
+    container.innerHTML = items
+      .map(([name, n]) => `<label class="facet${n ? '' : ' zero'}"><input type="checkbox" value="${esc(name)}"${chosen.includes(name) ? ' checked' : ''}><span>${esc(name)}</span><span class="n">${n}</span></label>`)
+      .join('');
+    container.querySelectorAll('input').forEach((cb) =>
+      cb.addEventListener('change', () => {
+        S[key] = [...container.querySelectorAll('input:checked')].map((x) => x.value);
+        shown = 80;
+        render();
+      })
+    );
+  }
+  function allAreaNames() {
+    const fromCfg = [...new Set(DATA.queries.map((q) => q.cv_area).filter(Boolean))];
+    const seen = new Set(DATA.posts.flatMap((p) => p._areas));
+    return [...fromCfg, ...[HAND, TRIAL].filter((a) => seen.has(a))];
+  }
+  function sidebar() {
+    const forAreas = DATA.posts.filter((p) => passes(p, 'areas'));
+    facet($('#areas'), allAreaNames().map((a) => [a, forAreas.filter((p) => p._areas.includes(a)).length]), S.areas, 'areas');
+    const forTypes = DATA.posts.filter((p) => passes(p, 'types'));
+    facet($('#types'), TYPES.map(([n]) => [n, forTypes.filter((p) => p._types.includes(n)).length]), S.types, 'types');
+    $('#fNums').checked = S.nums;
+    $('#fLink').checked = S.link;
+    $('#fHand').checked = S.hand;
+    $('#fTopic').checked = S.topic;
+    $('#fAge').value = S.age;
+    $('#fReact').value = S.react;
+    $('#q').value = S.q;
+    $('#sort').value = S.sort;
+  }
+  function buildSelects() {
+    const qs = $('#fQuery');
+    const cur = S.query;
+    const counts = new Map();
+    for (const p of DATA.posts) for (const q of p.queries || []) counts.set(q, (counts.get(q) ?? 0) + 1);
+    const names = [...new Set([...DATA.queries.map((q) => q.name), ...counts.keys()])].sort();
+    qs.innerHTML = '<option value="">any query</option>' + names.map((n) => `<option value="${esc(n)}">${esc(n)} (${counts.get(n) ?? 0})</option>`).join('');
+    qs.value = cur;
+    const au = $('#fAuthor');
+    const ac = new Map();
+    for (const p of DATA.posts) if (p.author) ac.set(p.author, (ac.get(p.author) ?? 0) + 1);
+    au.innerHTML = '<option value="">any author</option>' + [...ac.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([n, c]) => `<option value="${esc(n)}">${esc(n)} (${c})</option>`).join('');
+    au.value = S.author;
+  }
+
+  // ------------------------------------------------------------ posts view
+  function itemHtml(p) {
+    const nums = (p.metrics || []).slice(0, 4).map((m) => `<span class="pill num">${esc(m)}</span>`).join('');
+    const extra = (p.metrics || []).length > 4 ? `<span class="pill">+${p.metrics.length - 4}</span>` : '';
+    const areas = p._areas.slice(0, 2).map((a) => `<span class="pill ${a === HAND ? 'hand' : 'area'}">${esc(a.split(' (')[0].split(':')[0])}</span>`).join('');
+    return `<div class="item${p.post_key === selKey ? ' sel' : ''}" data-k="${p.post_key}">
+      <div class="a">${esc(p.author ?? 'Unknown')}<span class="age">${esc(p.age_text ?? '')} · ♥ ${p.reactions ?? 0}</span></div>
+      <div class="h">${esc(p.headline ?? '')}</div>
+      <div class="p">${hl((p.text ?? '').slice(0, 260), false)}</div>
+      <div class="m">${areas}${nums}${extra}</div></div>`;
+  }
+  function renderList() {
+    const list = $('#list');
+    if (!view.length) {
+      list.innerHTML = '<div class="empty">No posts match these filters.</div>';
+      return;
+    }
+    list.innerHTML = view.slice(0, shown).map(itemHtml).join('') + (view.length > shown ? `<div class="more"><button id="moreBtn">Show ${Math.min(80, view.length - shown)} more of ${view.length - shown}</button></div>` : '');
+    $('#moreBtn')?.addEventListener('click', () => {
+      shown += 80;
+      renderList();
+    });
+  }
+  function renderDetail() {
+    const p = DATA.posts.find((x) => x.post_key === selKey);
+    const d = $('#detail');
+    if (!p) {
+      d.innerHTML = '<div class="empty">Select a post</div>';
+      return;
+    }
+    const qn = new Map(DATA.queries.map((q) => [q.name, q.q]));
+    d.innerHTML = `<div class="inner">
+      <button class="backbtn" id="back">← Back to list</button>
+      <h2>${p.author_url ? `<a href="${esc(p.author_url)}" target="_blank" rel="noopener">${esc(p.author ?? 'Unknown')}</a>` : esc(p.author ?? 'Unknown')}</h2>
+      <div class="head">${esc(p.headline ?? '')}</div>
+      <div class="facts"><span>Posted <b>${esc(p.age_text ?? '?')}</b> before ${esc((p.first_seen ?? '').slice(0, 10))}${p.posted_at_approx ? ` (≈ ${esc(p.posted_at_approx.slice(0, 10))})` : ''}</span><span><b>${p.reactions ?? 0}</b> reactions</span><span><b>${p.comments ?? 0}</b> comments</span><span><b>${p.reposts ?? 0}</b> reposts</span></div>
+      <div class="actions">
+        ${p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener"><button class="primary">Open on LinkedIn ↗</button></a>` : '<button disabled title="No link was captured for this post">No link</button>'}
+        <button id="copyText">Copy text</button>
+        <button id="copyMd">Copy as Markdown</button>
+      </div>
+      ${p.note ? `<div class="note"><b>Note:</b> ${esc(p.note)}</div>` : ''}
+      <div class="chips">${p._areas.map((a) => `<span class="pill ${a === HAND ? 'hand' : 'area'}">${esc(a)}</span>`).join('')}${p._types.map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div>
+      ${(p.metrics || []).length ? `<div class="chips">${p.metrics.map((m) => `<span class="pill num">${esc(m)}</span>`).join('')}</div>` : ''}
+      <div class="text">${hl(p.text)}</div>
+      <div class="meta">
+        <span>Found by</span><span>${(p.queries || []).map((q) => `${esc(q)}${qn.get(q) ? ` — <i>${esc(qn.get(q))}</i>` : ''}`).join('<br>') || '—'}</span>
+        <span>First seen</span><span>${esc(p.first_seen ?? '')}</span>
+        <span>Last seen</span><span>${esc(p.last_seen ?? '')} (seen ${p.times_seen ?? 1}×)</span>
+        <span>Source</span><span>${p._hand ? 'saved by hand (Tampermonkey)' : 'automated search'}</span>
+        <span>Key</span><span>${esc(p.post_key)}</span>
+      </div></div>`;
+    d.scrollTop = 0;
+    $('#back')?.addEventListener('click', () => document.body.classList.remove('reading'));
+    $('#copyText').addEventListener('click', () => copy(p.text, 'Text copied'));
+    $('#copyMd').addEventListener('click', () => copy(toMd(p), 'Markdown copied'));
+  }
+  function select(key, scroll) {
+    selKey = key;
+    document.querySelectorAll('.item').forEach((el) => el.classList.toggle('sel', el.dataset.k === key));
+    renderDetail();
+    document.body.classList.add('reading');
+    if (scroll) document.querySelector(`.item[data-k="${key}"]`)?.scrollIntoView({ block: 'nearest' });
+    saveHash();
+  }
+
+  // ------------------------------------------------------------ numbers view
+  function sentences(text) {
+    return String(text ?? '')
+      .split(/\n+|(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 3 && new RegExp(METRIC_SRC, 'i').test(s));
+  }
+  function renderNumbers() {
+    const groups = new Map();
+    for (const p of view) {
+      const ss = sentences(p.text);
+      if (!ss.length) continue;
+      const area = S.areas.length ? p._areas.find((a) => S.areas.includes(a)) ?? p._areas[0] : p._areas[0];
+      if (!groups.has(area)) groups.set(area, []);
+      for (const s of ss) {
+        if (S.types.length && !typesOf(s.match(METRIC_RE) || []).some((t) => S.types.includes(t))) continue;
+        groups.get(area).push({ s, p });
+      }
+    }
+    const order = allAreaNames();
+    const html = [...groups.entries()]
+      .filter(([, rows]) => rows.length)
+      .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
+      .map(([area, rows]) => `<div class="group"><h2>${esc(area)} <span class="c">${rows.length} statements from ${new Set(rows.map((r) => r.p.post_key)).size} posts</span></h2>
+        <table><thead><tr><th>Statement</th><th>Who</th><th>Engagement</th><th>Posted</th></tr></thead><tbody>
+        ${rows
+          .sort((a, b) => (b.p.reactions ?? 0) - (a.p.reactions ?? 0))
+          .map((r) => `<tr class="click" data-k="${r.p.post_key}"><td class="s">${hl(r.s)}</td><td><div class="who">${esc(r.p.author ?? '?')}</div><div class="sub">${esc((r.p.headline ?? '').slice(0, 70))}</div></td><td>♥ ${r.p.reactions ?? 0}<div class="sub">${r.p.comments ?? 0} comments</div></td><td>${esc(r.p.age_text ?? '')}</td></tr>`)
+          .join('')}
+        </tbody></table></div>`)
+      .join('');
+    $('#numbers').innerHTML = html || '<div class="empty">No numeric statements in the filtered posts.</div>';
+    $('#numbers').querySelectorAll('tr.click').forEach((tr) =>
+      tr.addEventListener('click', () => {
+        setTab('posts');
+        select(tr.dataset.k, true);
+      })
+    );
+  }
+
+  // ------------------------------------------------------------ overview
+  function renderOverview() {
+    const all = DATA.posts;
+    const topical = all.filter((p) => p.on_topic || p._hand);
+    const qs = DATA.queries;
+    const done = qs.filter((q) => q.done).length;
+    const card = (v, l) => `<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+    const areaRows = allAreaNames().map((a) => {
+      const aq = qs.filter((q) => q.cv_area === a);
+      const ap = view.filter((p) => p._areas.includes(a));
+      const withN = ap.filter((p) => (p.metrics || []).length).length;
+      const tc = new Map();
+      for (const p of ap) for (const t of p._types) tc.set(t, (tc.get(t) ?? 0) + 1);
+      const top = [...tc.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([t, n]) => `${t} ${n}`).join(' · ');
+      return { a, aq, ap, withN, top };
+    });
+    const maxP = Math.max(1, ...areaRows.map((r) => r.ap.length));
+    const authors = new Map();
+    for (const p of view) if (p.author) {
+      const x = authors.get(p.author) ?? { n: 0, nums: 0, react: 0, head: p.headline };
+      x.n++;
+      x.nums += (p.metrics || []).length ? 1 : 0;
+      x.react += p.reactions ?? 0;
+      authors.set(p.author, x);
+    }
+    const pending = qs.filter((q) => !q.done);
+    const typeCounts = TYPES.map(([n]) => [n, view.filter((p) => p._types.includes(n)).length]);
+    const maxT = Math.max(1, ...typeCounts.map((t) => t[1]));
+    $('#overview').innerHTML = `
+      <div class="cards">
+        ${card(all.length, 'posts stored')}
+        ${card(topical.length, 'on topic')}
+        ${card(all.filter((p) => (p.metrics || []).length && (p.on_topic || p._hand)).length, 'on topic with numbers')}
+        ${card(all.filter((p) => p.link).length, 'with a link')}
+        ${card(all.filter((p) => p._hand).length, 'saved by hand')}
+        ${card(`${done}/${qs.length}`, 'queries completed')}
+        ${card(view.length, 'match current filters')}
+      </div>
+      <div class="group"><h2>By CV area <span class="c">posts counted under the current filters; queries are overall progress</span></h2>
+      <table><thead><tr><th>CV area</th><th>Queries done</th><th>Posts</th><th>With numbers</th><th>Most common numbers</th></tr></thead><tbody>
+      ${areaRows
+        .map((r) => `<tr class="click" data-area="${esc(r.a)}"><td><b>${esc(r.a)}</b></td>
+          <td>${r.aq.length ? `${r.aq.filter((q) => q.done).length}/${r.aq.length}<div class="bar q"><i style="width:${(100 * r.aq.filter((q) => q.done).length) / r.aq.length}%"></i></div>` : '—'}</td>
+          <td>${r.ap.length}<div class="bar"><i style="width:${(100 * r.ap.length) / maxP}%"></i></div></td>
+          <td>${r.withN}</td><td class="sub">${esc(r.top || '—')}</td></tr>`)
+        .join('')}
+      </tbody></table></div>
+      <div class="two">
+        <div class="group"><h2>Number types <span class="c">posts containing each kind</span></h2>
+          <table><tbody>${typeCounts.map(([n, c]) => `<tr class="click" data-type="${esc(n)}"><td>${esc(n)}</td><td style="width:50%"><div class="bar"><i style="width:${(100 * c) / maxT}%"></i></div></td><td>${c}</td></tr>`).join('')}</tbody></table>
+        </div>
+        <div class="group"><h2>Top authors <span class="c">by posts in the current view</span></h2>
+          <table><tbody>${[...authors.entries()]
+            .sort((a, b) => b[1].n - a[1].n || b[1].react - a[1].react)
+            .slice(0, 15)
+            .map(([n, x]) => `<tr class="click" data-author="${esc(n)}"><td><div class="who">${esc(n)}</div><div class="sub">${esc((x.head ?? '').slice(0, 80))}</div></td><td>${x.n} posts<div class="sub">${x.nums} with numbers · ♥ ${x.react}</div></td></tr>`)
+            .join('')}</tbody></table>
+        </div>
+      </div>
+      <div class="group"><h2>Queries still pending <span class="c">${pending.length}</span></h2>
+        ${pending.length ? `<ul class="pending">${pending.map((q) => `<li><b>${esc(q.cv_area)}</b> — ${esc(q.q)} <code>${esc(q.name)}</code></li>`).join('')}</ul>` : '<p>All queries have completed.</p>'}
+      </div>`;
+    $('#overview').querySelectorAll('tr[data-area]').forEach((tr) => tr.addEventListener('click', () => { S.areas = [tr.dataset.area]; setTab('posts'); render(); }));
+    $('#overview').querySelectorAll('tr[data-type]').forEach((tr) => tr.addEventListener('click', () => { S.types = [tr.dataset.type]; setTab('numbers'); render(); }));
+    $('#overview').querySelectorAll('tr[data-author]').forEach((tr) => tr.addEventListener('click', () => { S.author = tr.dataset.author; $('#fAuthor').value = S.author; setTab('posts'); render(); }));
+  }
+
+  // ------------------------------------------------------------ render
+  function render(initial) {
+    view = DATA.posts.filter((p) => passes(p)).sort(SORTS[S.sort] ?? SORTS.reactions);
+    sidebar();
+    if (DATA.at) $('#status').textContent = `${view.length} of ${DATA.posts.length} posts · updated ${new Date(DATA.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    if (S.tab === 'posts') {
+      renderList();
+      if (!view.some((p) => p.post_key === selKey) && !initial) selKey = view[0]?.post_key ?? null;
+      if (initial && !selKey) selKey = view[0]?.post_key ?? null;
+      renderDetail();
+      if (initial) document.body.classList.remove('reading');
+    } else if (S.tab === 'numbers') renderNumbers();
+    else renderOverview();
+    saveHash();
+  }
+  function setTab(t) {
+    S.tab = t;
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+    $('#vPosts').classList.toggle('on', t === 'posts');
+    $('#vNumbers').classList.toggle('on', t === 'numbers');
+    $('#vOverview').classList.toggle('on', t === 'overview');
+    render();
+  }
+
+  // ------------------------------------------------------------ export / copy
+  function toMd(p) {
+    return `# ${p.author ?? 'LinkedIn post'}\n\n**Headline:** ${p.headline ?? ''}  \n**Posted:** ${p.age_text ?? '?'} before ${(p.first_seen ?? '').slice(0, 10)}  \n**Engagement:** ${p.reactions ?? 0} reactions · ${p.comments ?? 0} comments  \n${p.link ? `**Link:** ${p.link}  \n` : ''}**CV area:** ${p._areas.join('; ')}  \n${(p.metrics || []).length ? `**Numbers:** ${p.metrics.join(' · ')}  \n` : ''}${p.note ? `**Note:** ${p.note}  \n` : ''}\n${p.text ?? ''}\n`;
+  }
+  async function copy(text, msg) {
+    const st = $('#status');
+    const before = st.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      st.textContent = msg;
+    } catch {
+      st.textContent = 'Copy failed';
+    }
+    setTimeout(() => (st.textContent = before), 1800);
+  }
+  function download(name, text, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  const stamp = () => new Date().toISOString().slice(0, 10);
+  $('#exportCsv').addEventListener('click', () => {
+    const cols = [['author', (p) => p.author], ['headline', (p) => p.headline], ['age', (p) => p.age_text], ['posted_approx', (p) => p.posted_at_approx], ['reactions', (p) => p.reactions], ['comments', (p) => p.comments], ['link', (p) => p.link], ['cv_areas', (p) => p._areas.join('; ')], ['number_types', (p) => p._types.join('; ')], ['numbers', (p) => (p.metrics || []).join('; ')], ['note', (p) => p.note], ['text', (p) => p.text]];
+    const cell = (v) => (v == null || v === '' ? '' : `"${String(v).replace(/"/g, '""')}"`);
+    download(`posts-${stamp()}.csv`, '﻿' + [cols.map((c) => c[0]).join(','), ...view.map((p) => cols.map(([, f]) => cell(f(p))).join(','))].join('\r\n'), 'text/csv');
+  });
+  $('#exportMd').addEventListener('click', () => download(`posts-${stamp()}.md`, view.map(toMd).join('\n---\n\n'), 'text/markdown'));
+
+  // ------------------------------------------------------------ events
+  let qt;
+  $('#q').addEventListener('input', (e) => {
+    clearTimeout(qt);
+    qt = setTimeout(() => {
+      S.q = e.target.value;
+      shown = 80;
+      render();
+    }, 160);
+  });
+  $('#sort').addEventListener('change', (e) => { S.sort = e.target.value; render(); });
+  for (const [id, key] of [['#fNums', 'nums'], ['#fLink', 'link'], ['#fHand', 'hand'], ['#fTopic', 'topic']]) $(id).addEventListener('change', (e) => { S[key] = e.target.checked; shown = 80; render(); });
+  $('#fAge').addEventListener('change', (e) => { S.age = e.target.value; render(); });
+  $('#fReact').addEventListener('input', (e) => { S.react = e.target.value; render(); });
+  $('#fQuery').addEventListener('change', (e) => { S.query = e.target.value; render(); });
+  $('#fAuthor').addEventListener('change', (e) => { S.author = e.target.value; render(); });
+  $('#areasAll').addEventListener('click', () => { S.areas = []; render(); });
+  $('#typesAll').addEventListener('click', () => { S.types = []; render(); });
+  $('#reset').addEventListener('click', () => {
+    Object.assign(S, { q: '', areas: [], types: [], nums: false, link: false, hand: false, topic: true, age: '', react: '', query: '', author: '' });
+    $('#fQuery').value = '';
+    $('#fAuthor').value = '';
+    render();
+  });
+  $('#tabs').addEventListener('click', (e) => e.target.dataset.tab && setTab(e.target.dataset.tab));
+  $('#filtersBtn').addEventListener('click', () => document.body.classList.toggle('filters'));
+  $('#list').addEventListener('click', (e) => {
+    const it = e.target.closest('.item');
+    if (it) select(it.dataset.k);
+  });
+  document.addEventListener('keydown', (e) => {
+    const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+    if (e.key === 'Escape') {
+      if (typing) document.activeElement.blur();
+      if (S.q) { S.q = ''; render(); }
+      document.body.classList.remove('filters');
+      return;
+    }
+    if (typing) return;
+    if (e.key === '/') { e.preventDefault(); $('#q').focus(); return; }
+    if (e.key === '1') return setTab('posts');
+    if (e.key === '2') return setTab('numbers');
+    if (e.key === '3') return setTab('overview');
+    if (S.tab !== 'posts') return;
+    const i = view.findIndex((p) => p.post_key === selKey);
+    if (e.key === 'ArrowDown' || e.key === 'j') {
+      e.preventDefault();
+      const n = view[Math.min(view.length - 1, i + 1)];
+      if (n) { if (view.indexOf(n) >= shown) { shown += 80; renderList(); } select(n.post_key, true); }
+    } else if (e.key === 'ArrowUp' || e.key === 'k') {
+      e.preventDefault();
+      const n = view[Math.max(0, i - 1)];
+      if (n) select(n.post_key, true);
+    } else if (e.key === 'o') {
+      const p = view[i];
+      if (p?.link) window.open(p.link, '_blank', 'noopener');
+    } else if (e.key === 'c') {
+      const p = view[i];
+      if (p) copy(p.text, 'Text copied');
+    }
+  });
+
+  loadHash();
+  setTab(S.tab);
+  load(true);
+  setInterval(() => !document.hidden && load(false), 60000); // new posts arrive while the research runs
+})();
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

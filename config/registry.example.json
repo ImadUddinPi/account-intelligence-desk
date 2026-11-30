@@ -1,0 +1,11 @@
+{
+  "_about": "Example: UK company numbers per account for the Companies House lane. Copy to registry.json and edit.",
+  "uk": {
+    "company/example-expo": [
+      {
+        "number": "01234567",
+        "expect": "EXAMPLE EXPO LTD"
+      }
+    ]
+  }
+}

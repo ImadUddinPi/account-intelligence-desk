@@ -1,0 +1,90 @@
+# Outreach desk: follow-up after an accepted invitation
+
+## Why
+
+The system finds events companies and their people, and sends ~13 invitations a day without a note. An accepted
+invitation that never gets a first message is a wasted invitation. The desk turns acceptances into
+conversations, and it is the first stage of the agency's outbound pipeline. Email comes in a later stage and uses the
+same contact record.
+
+## Principles
+
+- **A person sends every message.** The desk drafts, you edit, it copies the text and opens the LinkedIn chat, you
+  press Send. The system never types into LinkedIn messaging.
+- **One record per contact, many channels.** `outreach` holds the contact's stage, and `outreach_events` is an
+  append-only log of what happened (drafted, sent, replied, ...), with channel, step and variant. Email later adds
+  events with `channel = 'email'`. Nothing else changes.
+- **Configuration, not code.** Cadence, the agency's offer, proof points and every template live in
+  `config/outreach.json`, which is read fresh on each request.
+- **Measured.** Every message records its template and variant, so reply rates per angle and per variant show which
+  wording works.
+
+## Best practice applied (sources: Belkins 2026 LinkedIn studies, Kondo, PhantomBuster, Salesflow; vendor data, treat as starting points)
+
+- First message within 24–72 h of acceptance. The desk shows a due time (`cadence.firstWithinHours`, 48).
+- Short. Under 300 characters gets more replies, so the drafts are linted for length.
+- Opener: the reason for connecting plus one easy question. No pitch, no link.
+- 2 follow-ups with growing gaps (4 and 7 business days), then the sequence closes as "no reply".
+- One ask per message. The last follow-up offers an easy way out.
+- A/B variants are picked least-used first, so they stay balanced, and are compared by reply rate.
+
+## Flow
+
+```
+invite-tracker / network-inventory ──► connect_queue.state = accepted (or left_sent = probably accepted)
+my_connections ∩ people at target companies ──► existing 1st-degree contacts
+                         │  sync() (on every desk load; local, no LinkedIn pages)
+                         ▼
+outreach: to_message ──(you: Copy & open → Send → "Mark sent")──► waiting (step 1)
+   waiting ──follow-up due──► to_message (step 2, 3) ──► … ──► closed: no reply
+   any ──► replied ──► meeting ──► client          any ──► not now / skip (closed) / snoozed
+```
+
+Stages: `to_message`, `waiting`, `replied`, `meeting`, `client`, `closed` (with a reason). The people status follows:
+sent → `contacted`, replied → `replied`, meeting → `meeting`, not now → `not now`.
+
+## Drafting
+
+`src/outreach/drafts.js` provides a pluggable drafter (`template` now; an LLM drafter can be added behind the same
+`draft(ctx, step)` call).
+
+- Context: first name (cleaned of credentials and emoji), company short name (from the stored company, or from
+  "at X" in the headline), role, function, angle group, company type, why we connected.
+- Angle groups follow `people-classify.js`:
+  - `seller`: sponsorship, commercial;
+  - `buyer`: audience, marketing;
+  - `both`: portfolio, leadership;
+  - `systems`: revops;
+  - `route`: everyone else (ask who owns it).
+  - At suppliers (agencies, production, tech, services), which don't sell sponsorships, every group except
+    `systems` becomes `supplier` (winning new client projects), and `route` becomes `supplier_route`.
+- Templates: `templates[group][step]` is a list of variants written as `{first}`-style placeholders. A placeholder
+  left without a value fails the lint, so the draft is never shown with a blank.
+- Lint: length, ends with a question (opener), no links in the opener, no unfilled placeholder.
+
+## Page
+
+`/outreach`:
+
+- Tabs: **To message** (first messages and due follow-ups, most overdue first), **Waiting**, **Conversations**,
+  **Closed** and **Stats**.
+- Each card shows:
+  - who they are, the fit and angle, and why we connected;
+  - the draft in an editable box with a character count and lint;
+  - **Copy & open chat**, **Mark sent**, **Other wording**, **Replied**, **Meeting**, **Client**, **Not now**,
+    **Snooze** and a note.
+- Keys: `j`/`k` move, `o` copy & open, `s` mark sent, `n` other wording.
+- The Operations page shows a count of the messages waiting.
+
+## API
+
+- `GET /api/outreach`: syncs, then returns the contacts with their drafts and the stats.
+- `POST /api/outreach/act {key, action, text?, template?, variant?, note?, days?}`
+  - Actions: `sent`, `replied`, `meeting`, `client`, `notnow`, `skip`, `snooze`, `reopen`, `note`, `redraft` (with `variant`).
+- `GET /api/outreach/count`: the number to message, for the nav badge.
+
+## Later stages (same record)
+
+- Email: Clay enrichment, then a sequencer CSV with events of `channel = 'email'`.
+- Timing signals from event dates, as a priority boost in the sort.
+- An LLM drafter as a second `drafter`, if one is enabled in the config.

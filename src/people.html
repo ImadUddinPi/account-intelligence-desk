@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event People</title>
+<style>
+  :root { --bg:#f4f5f7; --panel:#fff; --ink:#18202c; --mute:#637083; --line:#e1e5eb; --accent:#0a66c2; --accent-soft:#e8f1fb; --sel:#eef4fc; --good:#12805c; --good-soft:#d9f2e6; --mark:#ffe58a; --chip:#eef0f4; --warn:#b25e09; --warn-soft:#fdf0e1; --bad:#b4232c; --bad-soft:#fbe5e6; --vio:#6a3fb5; --vio-soft:#efe8fa; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1217; --panel:#181d25; --ink:#e7eaf0; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --accent-soft:#17283d; --sel:#1c2a3d; --good:#3ecf8e; --good-soft:#123628; --mark:#6b5a12; --chip:#232a35; --warn:#f0a050; --warn-soft:#3a2a14; --bad:#ff7b84; --bad-soft:#3a1a1d; --vio:#b79bff; --vio-soft:#2a2140; } }
+  :root[data-theme="dark"] { --bg:#0f1217; --panel:#181d25; --ink:#e7eaf0; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --accent-soft:#17283d; --sel:#1c2a3d; --good:#3ecf8e; --good-soft:#123628; --mark:#6b5a12; --chip:#232a35; --warn:#f0a050; --warn-soft:#3a2a14; --bad:#ff7b84; --bad-soft:#3a1a1d; --vio:#b79bff; --vio-soft:#2a2140; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 "Segoe UI", system-ui, sans-serif; display:flex; flex-direction:column; }
+  a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+  button, select, input, textarea { font:inherit; color:var(--ink); }
+  button { padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  input[type=search], select, textarea { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+  .top { background:var(--panel); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .top h1 { font-size:16px; margin:0 4px 0 0; white-space:nowrap; }
+  .top nav { display:flex; gap:10px; font-size:13px; }
+  #q { flex:1; min-width:180px; }
+  .tabs { display:flex; gap:2px; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:2px; }
+  .tabs button { border:0; background:transparent; padding:5px 12px; border-radius:7px; }
+  .tabs button.on { background:var(--panel); box-shadow:0 1px 3px #0002; font-weight:600; }
+  .status { color:var(--mute); font-size:12px; white-space:nowrap; }
+  .wrap { flex:1; min-height:0; display:grid; grid-template-columns:250px 1fr; }
+  aside { overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:12px 14px 40px; }
+  aside h3 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:16px 0 6px; display:flex; justify-content:space-between; }
+  aside h3:first-child { margin-top:2px; }
+  aside h3 a { font-weight:400; text-transform:none; letter-spacing:0; font-size:12px; cursor:pointer; }
+  .facet { display:flex; gap:7px; align-items:flex-start; padding:3px 4px; border-radius:6px; cursor:pointer; font-size:13px; line-height:1.3; }
+  .facet:hover { background:var(--sel); }
+  .facet input { margin-top:2px; }
+  .facet .n { margin-left:auto; color:var(--mute); font-size:12px; padding-left:6px; }
+  .facet.zero { opacity:.45; }
+  label.tog { display:flex; gap:7px; align-items:center; font-size:13px; padding:3px 4px; cursor:pointer; }
+  main { min-height:0; overflow-y:auto; padding:16px 20px 60px; }
+  .prog { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-width:130px; }
+  .card .v { font-size:22px; font-weight:700; line-height:1.1; } .card .l { color:var(--mute); font-size:12px; }
+  .note { color:var(--mute); font-size:12px; }
+  .co { background:var(--panel); border:1px solid var(--line); border-radius:12px; margin:0 0 14px; overflow:hidden; }
+  .co-h { padding:10px 14px; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line); background:linear-gradient(var(--panel), var(--bg)); }
+  .co-h .nm { font-weight:700; font-size:15px; }
+  .co-h .meta { color:var(--mute); font-size:12px; }
+  .co-h .right { margin-left:auto; display:flex; gap:10px; font-size:12px; align-items:center; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; font-size:13px; }
+  th { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); background:var(--bg); white-space:nowrap; }
+  tr:last-child td { border-bottom:0; }
+  tr.p { cursor:pointer; } tr.p:hover td { background:var(--sel); }
+  tr.p.sel td { background:var(--sel); } tr.p.sel td:first-child { box-shadow:inset 3px 0 0 var(--accent); }
+  tr.p.done td { opacity:.55; }
+  .who { font-weight:600; } .who .deg { font-weight:400; color:var(--mute); font-size:11px; margin-left:4px; }
+  .ttl { color:var(--ink); } .hd { color:var(--mute); font-size:12px; margin-top:2px; }
+  .pill { font-size:11px; padding:1px 7px; border-radius:999px; background:var(--chip); color:var(--mute); white-space:nowrap; display:inline-block; margin:1px 2px 1px 0; }
+  .fit-Decision-maker { background:var(--good-soft); color:var(--good); font-weight:600; }
+  .fit-Champion { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .fit-Influencer { background:var(--vio-soft); color:var(--vio); }
+  .fit-Low { background:var(--chip); color:var(--mute); }
+  .t-target { background:var(--good-soft); color:var(--good); } .t-secondary { background:var(--accent-soft); color:var(--accent); } .t-review { background:var(--warn-soft); color:var(--warn); }
+  .angle { font-size:12px; color:var(--mute); }
+  select.stsel { padding:2px 6px; font-size:12px; border-radius:6px; }
+  .acts { display:flex; gap:6px; align-items:center; justify-content:flex-end; flex-wrap:wrap; }
+  a.msgbtn { font-size:12px; padding:2px 10px; border-radius:6px; border:1px solid var(--accent); color:var(--accent); white-space:nowrap; background:var(--panel); }
+  a.msgbtn:hover { background:var(--accent); color:#fff; text-decoration:none; }
+  a.msgbtn.via { border-style:dashed; }
+  button.conbtn { font:inherit; font-size:12px; padding:2px 10px; border-radius:6px; border:1px solid var(--good); color:var(--good); white-space:nowrap; background:var(--panel); cursor:pointer; }
+  button.conbtn:hover:not(:disabled) { background:var(--good); color:#fff; }
+  button.conbtn:disabled { cursor:default; opacity:.75; border-style:dashed; }
+  button.conbtn.failed { border-color:var(--bad, #c0392b); color:var(--bad, #c0392b); }
+  .st-shortlist { border-color:var(--accent) !important; color:var(--accent); font-weight:600; }
+  .st-invited, .st-contacted, .st-replied, .st-meeting { border-color:var(--good) !important; color:var(--good); font-weight:600; }
+  .st-skip, .st-not { color:var(--mute); }
+  .exp td { background:var(--bg); }
+  .exp .inner { display:grid; grid-template-columns:1fr 1fr; gap:10px 24px; padding:4px 2px; }
+  .exp textarea { width:100%; min-height:54px; resize:vertical; }
+  .empty { color:var(--mute); padding:60px 20px; text-align:center; }
+  .keys { color:var(--mute); font-size:12px; padding:5px 16px; border-top:1px solid var(--line); background:var(--panel); }
+  kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px; font:11px Consolas, monospace; background:var(--bg); }
+  mark { background:var(--mark); color:inherit; border-radius:2px; padding:0 1px; }
+  #filtersBtn { display:none; }
+  .more { text-align:center; padding:10px; }
+  .fbar { display:inline-flex; gap:1px; vertical-align:middle; margin-left:6px; }
+  .fbar i { display:inline-block; width:7px; background:var(--accent); border-radius:1px; opacity:.85; }
+  .score { font-weight:700; font-size:15px; }
+  .nplan { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-bottom:14px; display:flex; gap:18px; flex-wrap:wrap; align-items:center; }
+  .nplan .bad { color:var(--bad); font-weight:600; }
+  tr.below td { opacity:.5; }
+  .nbar { display:flex; gap:8px; align-items:center; margin:0 0 10px; flex-wrap:wrap; }
+  details.exp2 { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 14px; margin-bottom:14px; }
+  details.exp2 summary { cursor:pointer; font-weight:600; }
+  @media (max-width: 860px) {
+    .wrap { grid-template-columns:1fr; }
+    aside { display:none; max-height:55vh; border-right:0; border-bottom:1px solid var(--line); }
+    body.filters aside { display:block; }
+    #filtersBtn { display:inline-block; }
+    main { padding:12px 16px 40px; }
+    .hide-m { display:none; }
+    .exp .inner { grid-template-columns:1fr; }
+    .keys { display:none; }
+    .co { overflow-x:auto; }
+  }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Event People</h1>
+  <nav><a href="/">Dashboard</a><a href="/companies">Companies</a><a href="/posts">Posts</a><a href="/jobs">Jobs</a></nav>
+  <button id="filtersBtn">Filters</button>
+  <input id="q" type="search" placeholder="Search name, title, company…  (/)" autocomplete="off">
+  <select id="sort" title="Sort">
+    <option value="priority">Outreach priority</option>
+    <option value="company">Company score</option>
+    <option value="name">Name A–Z</option>
+    <option value="newest">Recently found</option>
+  </select>
+  <div class="tabs" id="tabs">
+    <button data-view="company" class="on" title="People grouped under their company, best contact first">By company</button>
+    <button data-view="all" title="Everyone in one list">All people</button>
+    <button data-view="network" title="Who to connect with to see more people at event companies (you approve; invitations go out a few a day, never with a note)">Network</button>
+  </div>
+  <button id="exportCsv" title="Download the filtered people as CSV">CSV</button>
+  <span class="status" id="status">loading…</span>
+</div>
+<div class="wrap">
+  <aside>
+    <h3>Outreach fit <a data-clear="fit">clear</a></h3><div id="fFit"></div>
+    <h3>Seniority <a data-clear="sen">clear</a></h3><div id="fSen"></div>
+    <h3>What they own <a data-clear="fn">clear</a></h3><div id="fFn"></div>
+    <h3>Outreach status <a data-clear="st">clear</a></h3><div id="fSt"></div>
+    <h3>Company tier <a data-clear="tier">clear</a></h3><div id="fTier"></div>
+    <h3>Company type <a data-clear="ctype">clear</a></h3><div id="fCtype"></div>
+    <h3>Show</h3>
+    <label class="tog"><input type="checkbox" id="fHideLow" checked> Hide low-priority roles</label>
+    <label class="tog"><input type="checkbox" id="fHideSkip" checked> Hide skipped</label>
+    <label class="tog"><input type="checkbox" id="fTop"> Only the top 3 per company</label>
+    <div style="margin-top:14px"><button id="reset">Reset filters</button></div>
+    <p class="note" style="margin-top:18px">Roles come from each person's LinkedIn title line. <b>Decision-maker</b>: founders, MDs and directors/heads who own revenue, sponsorship, audience or marketing. <b>Champion</b>: managers in those areas, or directors elsewhere. <b>Influencer</b>: people who can introduce you. The angle says what to lead with: seller side (sponsors and exhibitors) or buyer side (delegates and buyers).</p>
+  </aside>
+  <main id="main"></main>
+</div>
+<div class="keys"><kbd>/</kbd> search · <kbd>j</kbd><kbd>k</kbd> move · <kbd>Enter</kbd> details · <kbd>s</kbd> shortlist · <kbd>c</kbd> contacted · <kbd>x</kbd> skip · <kbd>u</kbd> back to new · <kbd>o</kbd> open LinkedIn · <kbd>m</kbd> message · refreshes every 2 minutes</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const FITS = ['Decision-maker', 'Champion', 'Influencer', 'Low priority'];
+const SENS = ['Owner / C-suite', 'VP / Director / Head', 'Manager / Lead', 'Specialist / Executive', 'Junior / Assistant', 'Unknown'];
+const TIERS = ['target', 'secondary', 'review', 'excluded'];
+let D = { people: [], statuses: [], progress: {} };
+const S = { view: 'company', q: '', sort: 'priority', fit: [], sen: [], fn: [], st: [], tier: [], ctype: [], hideLow: true, hideSkip: true, top: false, company: '', sel: null, open: null };
+let shownCo = 60, shownAll = 300;
+
+function loadHash() { try { Object.assign(S, JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}')); } catch {} }
+function saveHash() {
+  const def = { view: 'company', q: '', sort: 'priority', hideLow: true, hideSkip: true, top: false, company: '', sel: null, open: null };
+  const d = {}; for (const k of Object.keys(S)) { const v = S[k]; if (Array.isArray(v) ? v.length : v !== def[k]) d[k] = v; }
+  history.replaceState(null, '', Object.keys(d).length ? '#' + encodeURIComponent(JSON.stringify(d)) : location.pathname);
+}
+const rowId = (p) => p.person_key + '|' + p.company_key;
+
+function filtered(skip) {
+  const words = S.q.toLowerCase().split(/\s+/).filter(Boolean);
+  return D.people.filter((p) => {
+    if (S.company && p.company_key !== S.company) return false;
+    if (skip !== 'fit' && S.fit.length && !S.fit.includes(p.fit)) return false;
+    if (skip !== 'fit' && !S.fit.length && S.hideLow && p.fit === 'Low priority') return false;
+    if (skip !== 'sen' && S.sen.length && !S.sen.includes(p.seniority_label)) return false;
+    if (skip !== 'fn' && S.fn.length && !S.fn.includes(p.function_label)) return false;
+    if (skip !== 'st' && S.st.length && !S.st.includes(p.status)) return false;
+    if (skip !== 'st' && !S.st.length && S.hideSkip && p.status === 'skip') return false;
+    if (skip !== 'tier' && S.tier.length && !S.tier.includes(p.company_tier)) return false;
+    if (skip !== 'ctype' && S.ctype.length && !S.ctype.includes(p.company_type)) return false;
+    if (S.top && p.rank_in_company > 3) return false;
+    if (words.length) {
+      const hay = p._hay ??= [p.name, p.headline, p.company_name, p.company_hq, p.function_label, p.seniority_label, p.note].join(' ').toLowerCase();
+      if (!words.every((w) => hay.includes(w))) return false;
+    }
+    return true;
+  });
+}
+function sortPeople(list) {
+  const f = { priority: (a, b) => b.priority - a.priority, company: (a, b) => (b.company_score ?? 0) - (a.company_score ?? 0) || a.rank_in_company - b.rank_in_company, name: (a, b) => (a.name ?? '').localeCompare(b.name ?? ''), newest: (a, b) => (b.first_seen ?? '').localeCompare(a.first_seen ?? '') }[S.sort];
+  return [...list].sort(f);
+}
+function facet(el, key, fn, all) {
+  const counts = new Map();
+  for (const p of filtered(key)) { const v = fn(p); counts.set(v, (counts.get(v) ?? 0) + 1); }
+  el.innerHTML = all.filter((v) => v != null).map((v) => { const n = counts.get(v) ?? 0; return `<label class="facet ${n ? '' : 'zero'}"><input type="checkbox" data-k="${key}" value="${esc(v)}" ${S[key].includes(v) ? 'checked' : ''}><span>${esc(v)}</span><span class="n">${n}</span></label>`; }).join('');
+}
+const uniq = (fn) => [...new Set(D.people.map(fn))].filter(Boolean).sort();
+function hl(s) {
+  let t = esc(s);
+  for (const w of S.q.toLowerCase().split(/\s+/).filter((w) => w.length > 1)) t = t.replace(new RegExp(`(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'), '<mark>$1</mark>');
+  return t;
+}
+const fitPill = (f) => `<span class="pill fit-${f.split(' ')[0]}">${esc(f)}</span>`;
+function statusSel(p) {
+  return `<select class="stsel st-${esc((p.status || 'new').split(' ')[0])}" data-st="${esc(rowId(p))}" title="Outreach status">${D.statuses.map((s) => `<option ${s === p.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
+}
+// opens a new LinkedIn message to them (or their profile, whose Message button does the same, when the id is unknown)
+function msgBtn(p) {
+  if (!p.message_url) return '';
+  const direct = !!p.member_id;
+  return `<a class="msgbtn ${direct ? '' : 'via'}" href="${esc(p.message_url)}" target="_blank" rel="noopener" data-msg="${esc(rowId(p))}" title="${direct ? `Open a new LinkedIn message to ${esc(p.name)}` : `Opens ${esc(p.name)}'s profile: use its Message button`}">Message</a>`;
+}
+// sends a LinkedIn connection request without a note (queued, sent by the bridge from their profile)
+const CON_LABEL = { queued: 'Queued…', sending: 'Sending…', sent: 'Invited ✓', pending: 'Pending', connected: 'Connected', failed: 'Retry connect', accepted: 'Accepted ✓', left_sent: 'Invited ✓', closed: 'Not accepted' };
+function conBtn(p) {
+  if (!p.person_key?.startsWith('in/')) return '';
+  if (p.degree === '1st' && !p.connect) return `<button class="conbtn" disabled title="Already a 1st-degree connection">Connected</button>`;
+  const s = p.connect?.state;
+  const busy = s && s !== 'failed';
+  const tip = !s ? `Send ${p.name} a LinkedIn connection request (no note)`
+    : s === 'failed' ? `Failed: ${p.connect.error ?? ''} — click to try again`
+    : s === 'queued' || s === 'sending' ? `${p.connect.error ? p.connect.error + ' — ' : ''}requested ${new Date(p.connect.at).toLocaleString()}; click to cancel`
+    : `${CON_LABEL[s]} ${new Date(p.connect.at).toLocaleString()}${p.connect.error ? ` (${p.connect.error})` : ''}`;
+  const cancel = s === 'queued';
+  return `<button class="conbtn ${s === 'failed' ? 'failed' : ''}" data-con="${esc(p.person_key)}" ${cancel ? 'data-cancel="1"' : ''} ${busy && !cancel ? 'disabled' : ''} title="${esc(tip)}">${s ? CON_LABEL[s] : 'Connect'}</button>`;
+}
+let conPoll = null;
+async function connect(key, cancel) {
+  const r = await fetch('/api/people/connect', { method: 'POST', body: JSON.stringify({ key, cancel: !!cancel }) }).then((x) => x.json()).catch(() => null);
+  if (!r?.ok) { alert('Connect: ' + (r?.error ?? 'could not reach the bridge')); return; }
+  for (const p of D.people) if (p.person_key === key) p.connect = r.state ? { state: r.state, at: r.requested_at, error: r.note && r.note !== 'sending now' ? r.note : null } : null;
+  render();
+  const who = D.people.find((p) => p.person_key === key)?.name ?? '';
+  $('#status').textContent = cancel ? `connection request to ${who} cancelled` : `connect ${who}: ${r.note ?? r.state}`;
+  watchConnects();
+}
+// while invitations are queued, refresh their state every 10 s
+function watchConnects() {
+  if (conPoll) return;
+  conPoll = setInterval(async () => {
+    const r = await fetch('/api/people/connect-state', { cache: 'no-store' }).then((x) => x.json()).catch(() => null);
+    if (!r) return;
+    let changed = false;
+    for (const p of D.people) {
+      const n = r.states[p.person_key] ?? null;
+      if (JSON.stringify(n) !== JSON.stringify(p.connect)) { p.connect = n; changed = true; if (n?.state === 'sent' || n?.state === 'pending') { if (['new', 'shortlist', null, undefined].includes(p.status)) p.status = 'invited'; p._hay = null; } }
+    }
+    if (changed && !document.activeElement?.matches('textarea, input, select')) render();
+    $('#status').textContent = `invitations: ${r.counts.today} today, ${r.counts.week} this week${r.counts.queued ? `, ${r.counts.queued} queued` : ''}${r.blocked ? ` — ${r.blocked}` : ''}`;
+    if (!r.counts.queued) { clearInterval(conPoll); conPoll = null; }
+  }, 10000);
+}
+function personRow(p, showCompany) {
+  const id = rowId(p);
+  const done = ['skip', 'not now'].includes(p.status);
+  let h = `<tr class="p ${S.sel === id ? 'sel' : ''} ${done ? 'done' : ''}" data-id="${esc(id)}">
+    <td class="r note" style="width:28px">${p.rank_in_company}</td>
+    <td><div class="who"><a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${hl(p.name ?? '(no name)')}</a>${p.degree ? `<span class="deg">· ${esc(p.degree)}</span>` : ''}${p.source === 'website' ? ' <span class="pill" title="Found on the company website; not matched to a LinkedIn profile yet">website</span>' : ''}</div>
+      <div class="ttl">${hl(p.title || p.headline || '')}</div>${p.headline && p.headline !== p.title ? `<div class="hd hide-m">${hl(p.headline)}</div>` : ''}</td>
+    ${showCompany ? `<td><a href="/companies#${encodeURIComponent(JSON.stringify({ sel: p.company_key }))}" title="Open the company">${hl(p.company_name ?? '')}</a><div class="note">${esc(p.company_hq ?? '')}</div></td>` : ''}
+    <td>${fitPill(p.fit)}<div class="note">${esc(p.seniority_label)}</div></td>
+    <td class="hide-m"><span class="pill">${esc(p.function_label)}</span><div class="angle">${esc(p.angle)}</div></td>
+    <td><div class="acts">${msgBtn(p)}${conBtn(p)}${statusSel(p)}</div></td></tr>`;
+  if (S.open === id) h += `<tr class="exp"><td></td><td colspan="${showCompany ? 5 : 4}"><div class="inner">
+      <div><div class="note">Where they stand</div><b>${esc(p.standing)}</b> · #${p.rank_in_company} of ${p.company_people} found at ${esc(p.company_name)}${p.fit_why?.length ? `<div class="note">${esc(p.fit_why.join('; '))}</div>` : ''}</div>
+      <div><div class="note">What to lead with</div>${esc(p.angle)}</div>
+      <div><div class="note">LinkedIn title line</div>${esc(p.headline ?? '')}</div>
+      <div><div class="note">Connection</div>${esc(p.degree ?? 'not shown')}${p.mutual ? ` · ${esc(p.mutual)}` : ''}<div class="note">Found via ${esc(p.found_by)} · ${new Date(p.first_seen).toLocaleDateString()}</div></div>
+      <div style="grid-column:1/-1"><div class="note">Your note</div><textarea data-note="${esc(id)}" placeholder="e.g. met at …, ask about Q3 sponsors…">${esc(p.note ?? '')}</textarea></div>
+    </div></td></tr>`;
+  return h;
+}
+function renderProgress() {
+  const g = D.progress;
+  const card = (v, l) => `<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const all = D.people;
+  const st = g.limit ? `<b style="color:var(--bad)">LinkedIn's monthly people-browsing limit was reached; people search resumes ${new Date(g.limit.until).toLocaleDateString()}</b>` : g.cooldown ? `<b style="color:var(--bad)">Paused by LinkedIn check until ${new Date(g.cooldown.until).toLocaleString()}</b>` : g.paused ? 'People search is paused (data/pause.json)' : g.quiet ? `In the ${esc(g.quiet.label)} quiet window until ${new Date(g.quiet.until).toLocaleTimeString()}` : 'Running in the background';
+  return `<div class="prog">${card(all.length, 'people found')}${card(all.filter((p) => p.fit === 'Decision-maker').length, 'decision-makers')}${card(all.filter((p) => p.fit === 'Champion').length, 'champions')}${card(g.companiesRead ?? 0, 'companies read')}${card(g.companiesLeft ?? 0, 'companies to go')}${card(all.filter((p) => p.status === 'shortlist').length, 'shortlisted')}${card(all.filter((p) => ['contacted', 'replied', 'meeting'].includes(p.status)).length, 'contacted')}${card(`${g.viewsToday ?? 0}<span class="note"> / ${g.budget ?? ''}</span>`, 'LinkedIn pages today')}</div>
+    <p class="note">${st}. ${g.hiddenMembers ? `${g.hiddenMembers} more people were hidden by LinkedIn as “LinkedIn Member” (outside your network).` : ''}${S.company ? ` Showing one company only, <a href="#" id="allCos">show all</a>.` : ''}</p>`;
+}
+// ---------------------------------------------------------------- Network view (connect strategy)
+let N = null;
+const nSel = new Set();
+async function loadNetwork() {
+  const get = (u) => fetch(u, { cache: 'no-store' }).then((x) => x.json()).catch(() => null);
+  const [c, plan, k, co] = await Promise.all([get('/api/network/candidates?limit=60'), get('/api/network/plan'), get('/api/network/kpis'), get('/api/network/cohort')]);
+  N = { c, plan, k, co, at: new Date() };
+  if (S.view === 'network') render();
+}
+const pct = (x) => (x == null ? '–' : Math.round(x * 100) + '%');
+function renderNetwork() {
+  if (!N) { loadNetwork(); return '<div class="empty">loading…</div>'; }
+  const { c, plan, k, co } = N;
+  const qu = plan?.quota;
+  const g = plan?.guard;
+  let h = `<div class="nplan">
+    <div><div class="note">Approved invitations today</div><b>${plan?.sentToday?.network ?? 0} / ${plan?.target ?? '?'}</b></div>
+    <div><div class="note">This week (all)</div><b>${plan?.counts?.week ?? 0} / 90</b></div>
+    <div><div class="note">Waiting</div><b>${plan?.counts?.queued ?? 0}</b></div>
+    <div><div class="note">Monthly LinkedIn allowance (${esc(qu?.month ?? '')})</div><b>people ${qu?.used?.people ?? 0}/${qu?.plan?.people ?? ''} · invites ${qu?.used?.invite ?? 0}/${qu?.plan?.invite ?? ''} · re-checks ${qu?.used?.recheck ?? 0}/${qu?.plan?.recheck ?? ''} · reserve ${qu?.used?.reserve ?? 0}/${qu?.plan?.reserve ?? ''}</b></div>
+    <div><div class="note">Acceptance</div><b class="${g?.state !== 'ok' ? 'bad' : ''}">${esc(g?.note ?? '')}</b></div>
+    ${plan?.networkBlocked || plan?.blocked ? `<div class="note">${esc(plan.blocked ?? plan.networkBlocked)}</div>` : ''}
+  </div>`;
+  // experiment panel
+  const ex = k?.experiment ?? {};
+  const up = Object.entries(k?.uplift ?? {}).map(([d, u]) => `day ${d}: ${u.unhidden}/${u.hiddenDay0} unhidden (${pct(u.rate)})`).join(' · ');
+  const arch = Object.entries(k?.acceptance?.archetype ?? {}).map(([a, v]) => `${a}: ${v.accepted}/${v.n}`).join(' · ');
+  h += `<details class="exp2" ${ex.startedAt ? '' : 'open'}><summary>Experiment ${ex.startedAt ? `· day ${ex.day} of 42 · cohort ${ex.cohort} companies` : '· not started'}</summary>
+    ${ex.startedAt ? `<p>${up || 'Re-checks run on day 0, 1 (noise), 14, 28 and 42.'}</p><p class="note">Acceptance by type (invitations ≥14 days old): ${esc(arch || 'none yet')}. Uplift is observational: other things (privacy changes, groups) can also change it.</p>
+      ${ex.groupJoinedAt ? `<p class="note">Group joined ${new Date(ex.groupJoinedAt).toLocaleDateString()}: approved invitations pause until day 42.</p>` : ex.day >= 28 ? `<p><button id="groupsJoined">I joined one events group today</button></p>` : ''}`
+    : `<p>Fix the 25 companies whose People tabs are re-read on days 0, 14, 28 and 42 to measure how many hidden “LinkedIn Member” cards your new connections unhide. ${co?.preview ? `${co.preview.available} companies qualify now (NA/EU/AU, ≥3 hidden).` : ''}</p>
+      ${co?.preview?.picked?.length ? `<p class="note">${esc(co.preview.picked.map((p) => `${p.name} (${p.band}, ${p.country}, ${p.hidden} hidden)`).join(' · '))}</p>` : ''}
+      <p><button id="freezeCohort" ${(co?.preview?.picked?.length ?? 0) < 15 ? 'disabled title="needs at least 15 qualifying companies; more appear as the people search reads companies"' : ''}>Start the experiment with these ${co?.preview?.picked?.length ?? 0}</button></p>`}
+    ${(k?.negative?.oldPending ?? []).length ? `<p class="note">Pending over 21 days (your call; nothing is withdrawn automatically): ${esc(k.negative.oldPending.map((x) => x.name).join(', '))}</p>` : ''}
+  </details>`;
+  // candidates
+  const list = c?.list ?? [];
+  if (c?.sendPaused) h += `<p class="note"><b>Groups test running:</b> approvals wait until the day-42 re-check.</p>`;
+  h += `<div class="nbar"><button id="approveSel" ${nSel.size ? '' : 'disabled'}>Approve ${nSel.size || ''} selected</button><span class="note">${c?.total ?? 0} possible people (North America, Europe, Australia; not already connected or invited). Approved people go out a few a day, without a note; your own Connect clicks go first.</span></div>`;
+  const bar = (f) => `<span class="fbar" title="R ${f.R} · B ${f.B} · A ${f.A} · D ${f.D} · L ${f.L}">${['R', 'B', 'A', 'D', 'L'].map((x) => `<i style="height:${4 + f[x] * 3}px"></i>`).join('')}</span>`;
+  h += `<div class="co"><table><thead><tr><th></th><th>Score</th><th>Person</th><th>Company</th><th class="hide-m">Type</th><th class="hide-m">Why</th><th></th></tr></thead><tbody>${list.map((x) => `
+    <tr class="${x.belowLine ? 'below' : ''}"><td><input type="checkbox" data-nsel="${esc(x.person_key)}" ${nSel.has(x.person_key) ? 'checked' : ''}></td>
+    <td><span class="score">${x.score}</span>${bar(x.factors)}<div class="note">${esc(x.confidence)}</div></td>
+    <td><div class="who"><a href="${esc(x.profile_url)}" target="_blank" rel="noopener">${esc(x.name ?? '')}</a><span class="deg">· ${esc(x.degree ?? '?')}</span></div><div class="hd">${esc(x.headline ?? '')}</div><div class="note">${esc(x.location ?? x.country ?? '')}</div></td>
+    <td>${esc(x.company_name ?? '')}${x.companies.length > 1 ? `<div class="note">+${x.companies.length - 1} more companies</div>` : ''}</td>
+    <td class="hide-m"><span class="pill">${esc(x.archetype_label)}</span><div class="note">${esc(x.fit)}</div></td>
+    <td class="hide-m">${esc(x.reason)}<div class="note" title="${esc(Object.entries(x.evidence).map(([k2, v]) => `${k2}: ${v}`).join('\n'))}">${x.belowLine ? esc('below the line: ' + x.whyBelow) : 'hover for evidence'}</div></td>
+    <td><div class="acts"><button class="conbtn" data-approve="${esc(x.person_key)}" title="Approve: sent within the daily plan">Approve</button><button data-nskip="${esc(x.person_key)}" title="Not this person">Skip</button></div></td></tr>`).join('')}</tbody></table></div>`;
+  if (!list.length) h += '<div class="empty">No candidates yet. They come from the people the background search sees at event companies.</div>';
+  return h;
+}
+async function approve(keys) {
+  const r = await fetch('/api/network/approve', { method: 'POST', body: JSON.stringify({ keys }) }).then((x) => x.json()).catch(() => null);
+  if (!r?.ok) { alert('could not approve'); return; }
+  const bad = r.results.filter((x) => !x.ok);
+  $('#status').textContent = `approved ${r.results.length - bad.length}${bad.length ? `, ${bad.length} failed (${bad[0].error})` : ''} — they go out within the daily plan`;
+  for (const k2 of keys) nSel.delete(k2);
+  await loadNetwork();
+}
+
+function render() {
+  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.view === S.view);
+  if (S.view === 'network') {
+    $('#main').innerHTML = renderNetwork();
+    saveHash();
+    return;
+  }
+  $('#q').value = S.q; $('#sort').value = S.sort;
+  facet($('#fFit'), 'fit', (p) => p.fit, FITS);
+  facet($('#fSen'), 'sen', (p) => p.seniority_label, SENS);
+  facet($('#fFn'), 'fn', (p) => p.function_label, uniq((p) => p.function_label));
+  facet($('#fSt'), 'st', (p) => p.status, D.statuses);
+  facet($('#fTier'), 'tier', (p) => p.company_tier, TIERS);
+  facet($('#fCtype'), 'ctype', (p) => p.company_type, uniq((p) => p.company_type));
+  $('#fHideLow').checked = S.hideLow; $('#fHideSkip').checked = S.hideSkip; $('#fTop').checked = S.top;
+  const list = sortPeople(filtered());
+  $('#status').textContent = `${list.length} of ${D.people.length} people · updated ${new Date(D.at).toLocaleTimeString()}`;
+  let body = renderProgress();
+  if (!D.people.length) body += '<div class="empty">No people yet. They appear here as the background search reads each company\'s People tab.</div>';
+  else if (!list.length) body += '<div class="empty">No people match these filters.</div>';
+  else if (S.view === 'all') {
+    body += `<div class="co"><table><thead><tr><th>#</th><th>Person</th><th>Company</th><th>Fit</th><th class="hide-m">Owns · angle</th><th>Status</th></tr></thead><tbody>${list.slice(0, shownAll).map((p) => personRow(p, true)).join('')}</tbody></table></div>`;
+    if (list.length > shownAll) body += `<div class="more"><button id="moreBtn">Show more</button></div>`;
+  } else {
+    const groups = new Map();
+    for (const p of list) { if (!groups.has(p.company_key)) groups.set(p.company_key, []); groups.get(p.company_key).push(p); }
+    const gs = [...groups.values()];
+    if (S.sort === 'company') gs.sort((a, b) => (b[0].company_score ?? 0) - (a[0].company_score ?? 0));
+    else if (S.sort === 'name') gs.sort((a, b) => (a[0].company_name ?? '').localeCompare(b[0].company_name ?? ''));
+    else gs.sort((a, b) => Math.max(...b.map((p) => p.priority)) - Math.max(...a.map((p) => p.priority)));
+    body += gs.slice(0, shownCo).map((g) => {
+      const c = g[0];
+      g.sort((a, b) => a.rank_in_company - b.rank_in_company);
+      const total = D.people.filter((p) => p.company_key === c.company_key).length;
+      return `<div class="co"><div class="co-h"><a class="nm" href="/companies#${encodeURIComponent(JSON.stringify({ sel: c.company_key }))}" title="Open in the company explorer">${hl(c.company_name ?? '')}</a>
+        ${c.company_tier ? `<span class="pill t-${c.company_tier}">${c.company_tier}</span>` : ''}<span class="meta">${esc([c.company_type, c.company_hq, c.company_size].filter(Boolean).join(' · '))}</span>
+        <span class="right">${c.company_website ? `<a href="${esc(c.company_website)}" target="_blank" rel="noopener">website</a>` : ''}<a href="${esc(c.company_url)}" target="_blank" rel="noopener">LinkedIn</a><span class="note">${g.length}${g.length !== total ? ` of ${total}` : ''} people</span></span></div>
+        <table><tbody>${g.map((p) => personRow(p, false)).join('')}</tbody></table></div>`;
+    }).join('');
+    if (gs.length > shownCo) body += `<div class="more"><button id="moreBtn">Show more companies</button></div>`;
+  }
+  $('#main').innerHTML = body;
+  saveHash();
+}
+async function load() {
+  try { D = await (await fetch('/api/people', { cache: 'no-store' })).json(); render(); if (D.people.some((p) => ['queued', 'sending'].includes(p.connect?.state))) watchConnects(); }
+  catch (e) { $('#status').textContent = 'could not load: ' + e.message; }
+}
+async function setStatus(id, status, note) {
+  const [key] = id.split('|');
+  const r = await fetch('/api/people/status', { method: 'POST', body: JSON.stringify({ key, status, note }) }).then((x) => x.json()).catch(() => null);
+  if (!r?.ok) { alert('could not save'); return; }
+  for (const p of D.people) if (p.person_key === key) { p.status = r.status; p.note = r.note; p._hay = null; }
+  render();
+}
+function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+const COLS = ['priority', 'fit', 'name', 'title', 'standing', 'angle', 'company_name', 'company_tier', 'company_type', 'company_hq', 'company_website', 'company_url', 'profile_url', 'headline', 'degree', 'rank_in_company', 'status', 'note'];
+const cell = (v) => (v == null || v === '' ? '' : `"${String(v).replace(/"/g, '""')}"`);
+
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.nsel) { t.checked ? nSel.add(t.dataset.nsel) : nSel.delete(t.dataset.nsel); const b = $('#approveSel'); if (b) { b.disabled = !nSel.size; b.textContent = `Approve ${nSel.size || ''} selected`; } return; }
+  if (t.dataset.k) { const a = S[t.dataset.k]; t.checked ? a.push(t.value) : a.splice(a.indexOf(t.value), 1); render(); }
+  else if (t.dataset.st) setStatus(t.dataset.st, t.value);
+  else if (t.dataset.note) setStatus(t.dataset.note, null, t.value);
+  else if (t.id === 'fHideLow') { S.hideLow = t.checked; render(); }
+  else if (t.id === 'fHideSkip') { S.hideSkip = t.checked; render(); }
+  else if (t.id === 'fTop') { S.top = t.checked; render(); }
+  else if (t.id === 'sort') { S.sort = t.value; render(); }
+});
+let qt;
+$('#q').addEventListener('input', (e) => { clearTimeout(qt); qt = setTimeout(() => { S.q = e.target.value; render(); }, 150); });
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  const cb = t.closest('button[data-con]');
+  if (cb) { cb.disabled = true; connect(cb.dataset.con, !!cb.dataset.cancel); return; }
+  const ap = t.closest('button[data-approve]');
+  if (ap) { ap.disabled = true; approve([ap.dataset.approve]); return; }
+  const sk = t.closest('button[data-nskip]');
+  if (sk) { sk.disabled = true; fetch('/api/network/skip', { method: 'POST', body: JSON.stringify({ key: sk.dataset.nskip }) }).then(loadNetwork); return; }
+  if (t.id === 'approveSel') { t.disabled = true; approve([...nSel]); return; }
+  if (t.id === 'freezeCohort') { if (confirm('Fix these companies as the experiment cohort? Their People tabs are re-read on days 0, 1, 14, 28 and 42 (about 125 page views over 6 weeks, from the re-check share).')) fetch('/api/network/cohort/freeze', { method: 'POST' }).then(loadNetwork); return; }
+  if (t.id === 'groupsJoined') { if (confirm('Record that you joined one events-industry group today? Approved invitations pause until the day-42 re-check.')) fetch('/api/network/groups-joined', { method: 'POST' }).then(loadNetwork); return; }
+  if (t.closest('a, select, textarea, input, button:not(#moreBtn)') && !t.closest('#tabs') && !t.dataset.clear && t.id !== 'reset' && t.id !== 'filtersBtn' && t.id !== 'exportCsv' && t.id !== 'allCos') return;
+  if (t.closest('#tabs button')) { S.view = t.closest('button').dataset.view; if (S.view === 'network') N = null; render(); return; }
+  if (t.dataset.clear) { S[t.dataset.clear] = []; render(); return; }
+  if (t.id === 'reset') { Object.assign(S, { q: '', fit: [], sen: [], fn: [], st: [], tier: [], ctype: [], hideLow: true, hideSkip: true, top: false, company: '' }); render(); return; }
+  if (t.id === 'allCos') { e.preventDefault(); S.company = ''; render(); return; }
+  if (t.id === 'filtersBtn') { document.body.classList.toggle('filters'); return; }
+  if (t.id === 'moreBtn') { shownCo += 60; shownAll += 300; render(); return; }
+  if (t.id === 'exportCsv') { const l = sortPeople(filtered()); download(`event-people-${new Date().toISOString().slice(0, 10)}.csv`, '﻿' + [COLS.join(','), ...l.map((p) => COLS.map((k) => cell(p[k])).join(','))].join('\r\n')); return; }
+  const tr = t.closest('tr.p');
+  if (tr) { const id = tr.dataset.id; S.open = S.sel === id && S.open === id ? null : id; S.sel = id; render(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === '/') { e.preventDefault(); $('#q').focus(); return; }
+  const rows = [...document.querySelectorAll('tr.p')].map((r) => r.dataset.id);
+  const i = rows.indexOf(S.sel);
+  if (['j', 'k', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+    e.preventDefault();
+    const n = rows[Math.max(0, Math.min(rows.length - 1, i + (['j', 'ArrowDown'].includes(e.key) ? 1 : -1)))];
+    if (n) { S.sel = n; if (S.open) S.open = n; render(); document.querySelector('tr.p.sel')?.scrollIntoView({ block: 'nearest' }); }
+    return;
+  }
+  const p = D.people.find((x) => rowId(x) === S.sel);
+  if (!p) return;
+  if (e.key === 'Enter') { S.open = S.open === S.sel ? null : S.sel; render(); }
+  if (e.key === 'o') window.open(p.profile_url, '_blank');
+  if (e.key === 'm' && p.message_url) window.open(p.message_url, '_blank');
+  const map = { s: 'shortlist', c: 'contacted', x: 'skip', u: 'new' };
+  if (map[e.key]) setStatus(S.sel, map[e.key]);
+});
+loadHash();
+load();
+setInterval(() => { if (!document.activeElement?.matches('textarea, input, select')) { if (S.view === 'network') loadNetwork(); else load(); } }, 120000);
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

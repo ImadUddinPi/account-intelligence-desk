@@ -1,0 +1,373 @@
+{
+  "_about": "Account research and need score (docs/design/account-coverage.md §3, account-assets-spec.md). Read fresh; tune freely.",
+  "pool": {
+    "size": 200,
+    "types": [
+      "organizer",
+      "agency",
+      "experiential"
+    ],
+    "typeBonus": {
+      "organizer": 30,
+      "agency": 5,
+      "experiential": 0
+    },
+    "regions": [
+      "NA",
+      "EU",
+      "AU"
+    ],
+    "employees": [
+      3,
+      1000
+    ],
+    "maxShareOfOneVertical": 0.3
+  },
+  "focus": {
+    "_about": "Phase C (docs/design/account-coverage.md §2.1, §3.4). owners: rename to the three of you; accounts are shared round-robin until someone sets one.",
+    "cap": 50,
+    "shortlist": 70,
+    "watch": 150,
+    "swapMargin": 5,
+    "owners": [
+      "Qasim",
+      "Talha Taj",
+      "Imad"
+    ],
+    "rejectReasons": {
+      "not a fit": {
+        "disqualify": true
+      },
+      "has its own outbound / big sales team": {
+        "restDays": 90
+      },
+      "bad timing": {
+        "restDays": 30
+      },
+      "existing relationship / conflict": {
+        "disqualify": true
+      },
+      "other": {
+        "restDays": 30
+      }
+    }
+  },
+  "allocator": {
+    "_about": "Phase E (docs/design/account-coverage.md §4–5, src/accounts/allocator.js): who gets today's invitations. The daily fill still decides how many and when. enabled false = the old random fill.",
+    "enabled": true,
+    "shares": {
+      "focus": 0.6,
+      "watch": 0.25,
+      "explore": 0.15
+    },
+    "maxOpenPerAccount": 2,
+    "waveDays": {
+      "dm": 5,
+      "second": 10
+    },
+    "coldAfterUnanswered": 2,
+    "coldDays": 45,
+    "prior": 0.3,
+    "priorWeight": 10,
+    "watchSignalDays": 30,
+    "experiments": {
+      "_about": "Phase F: Focus accounts are split by a stable hash into champion-first and decision-maker-first for the opening invitation; the weekly review compares acceptance (nothing is declared under 30 per arm). Ends on 'until'.",
+      "firstThread": {
+        "enabled": false,
+        "until": "2026-12-20",
+        "_about": "Phase F experiment ended 2026-11-24: the champion-first gate replaced it (the team judged the decision-maker acceptance rate too low). Kept for the record."
+      }
+    },
+    "championGate": {
+      "_about": "A decision-maker is invited only after a champion or insider at the company has accepted (mutual connection). Exception: a micro company with no champion or insider known after this many people searches.",
+      "enabled": true,
+      "slots": [
+        "CH",
+        "IN"
+      ],
+      "exemptMicroAfterPasses": 2
+    },
+    "hotDays": 14,
+    "hotTypes": [
+      "urgency.inventory_left",
+      "urgency.extended_deadline",
+      "news.funding",
+      "news.expansion",
+      "hiring.sponsorship",
+      "hiring.commercial",
+      "change.sponsor_removed",
+      "change.pricing",
+      "registry.officer_change",
+      "registry.new_owner"
+    ],
+    "_hot": "Fast lane (Focus): an account with one of these signals dated within hotDays goes first in the day's Focus picks."
+  },
+  "collect": {
+    "perRun": 5,
+    "ttlDays": {
+      "li-about": 365,
+      "li-posts": 7,
+      "li-jobs": 7,
+      "web": 30
+    },
+    "approvedTtlDays": {
+      "li-posts": 3,
+      "li-jobs": 3
+    },
+    "postsMax": 20,
+    "postsMaxAgeDays": 120,
+    "web": {
+      "pagesPerSite": 6,
+      "delayMs": [
+        1500,
+        4000
+      ],
+      "timeoutMs": 20000
+    },
+    "jobText": {
+      "_about": "E4: for team-approved Focus accounts only, read the advert text of up to perCompany commercial roles on the Jobs tab (one page view each, counted in the daily budget). Turn off with enabled false.",
+      "enabled": true,
+      "perCompany": 2
+    }
+  },
+  "weights": {
+    "capacity": 0.25,
+    "inventory": 0.25,
+    "timing": 0.2,
+    "value": 0.1,
+    "fit": 0.1,
+    "access": 0.1
+  },
+  "signals": {
+    "urgency.extended_deadline": {
+      "factor": "inventory",
+      "weight": 0.5,
+      "halfLifeDays": 30,
+      "phrases": [
+        "deadline extended",
+        "deadline has been extended",
+        "early bird extended",
+        "early-bird extended",
+        "registration extended",
+        "extended until",
+        "extended to",
+        "last few days to",
+        "final call"
+      ]
+    },
+    "urgency.inventory_left": {
+      "factor": "inventory",
+      "weight": 0.6,
+      "halfLifeDays": 30,
+      "phrases": [
+        "stands left",
+        "stands remaining",
+        "booths left",
+        "booths remaining",
+        "spaces left",
+        "few sponsorship",
+        "limited sponsorship",
+        "last chance to exhibit",
+        "limited stands",
+        "only a few stands",
+        "only a handful",
+        "few opportunities remain",
+        "spots left",
+        "limited space"
+      ]
+    },
+    "urgency.selling": {
+      "factor": "inventory",
+      "weight": 0.3,
+      "halfLifeDays": 45,
+      "phrases": [
+        "sponsorship opportunities",
+        "sponsorship packages",
+        "book your stand",
+        "book your booth",
+        "become a sponsor",
+        "become an exhibitor",
+        "exhibit with us",
+        "partnership opportunities",
+        "sponsor enquiries",
+        "book exhibition space",
+        "exhibiting opportunities"
+      ]
+    },
+    "urgency.delegates": {
+      "factor": "inventory",
+      "weight": 0.3,
+      "halfLifeDays": 30,
+      "phrases": [
+        "register now",
+        "book your ticket",
+        "book your place",
+        "secure your place",
+        "tickets available",
+        "early bird",
+        "group discount",
+        "delegate pass"
+      ]
+    },
+    "event.launch": {
+      "factor": "timing",
+      "weight": 0.5,
+      "halfLifeDays": 90,
+      "phrases": [
+        "inaugural",
+        "first edition",
+        "first-ever",
+        "launching a new event",
+        "launching a brand new",
+        "brand new event",
+        "brand-new event",
+        "new show for",
+        "debut edition"
+      ]
+    },
+    "momentum.sold_out": {
+      "factor": "inventory",
+      "weight": -0.4,
+      "halfLifeDays": 60,
+      "phrases": [
+        "sold out",
+        "fully booked",
+        "waiting list",
+        "waitlist"
+      ]
+    },
+    "momentum.record": {
+      "factor": "fit",
+      "weight": 0.2,
+      "halfLifeDays": 120,
+      "phrases": [
+        "record attendance",
+        "biggest ever",
+        "record-breaking",
+        "record number"
+      ]
+    },
+    "news.funding": {
+      "factor": "capacity",
+      "weight": 0.4,
+      "halfLifeDays": 90,
+      "sources": [
+        "brave"
+      ],
+      "phrases": [
+        "raises",
+        "raised $",
+        "raised £",
+        "raised €",
+        "funding round",
+        "secures investment",
+        "investment from",
+        "acquired by",
+        "acquires",
+        "acquisition of",
+        "merger",
+        "private equity",
+        "backed by"
+      ]
+    },
+    "news.expansion": {
+      "factor": "timing",
+      "weight": 0.3,
+      "halfLifeDays": 60,
+      "sources": [
+        "brave"
+      ],
+      "phrases": [
+        "launches new",
+        "new venue",
+        "expands to",
+        "expanding into",
+        "moves to",
+        "new partnership",
+        "announces partnership",
+        "announces new",
+        "will return",
+        "returns to",
+        "new edition"
+      ]
+    },
+    "news.risk": {
+      "factor": "capacity",
+      "weight": -0.4,
+      "halfLifeDays": 90,
+      "sources": [
+        "brave"
+      ],
+      "phrases": [
+        "cancelled",
+        "canceled",
+        "postponed",
+        "insolvency",
+        "administration",
+        "redundancies",
+        "layoffs",
+        "laid off",
+        "ceases",
+        "closes down",
+        "shutting down"
+      ]
+    }
+  },
+  "hiring": {
+    "sponsorship": {
+      "weight": 0.6
+    },
+    "commercial": {
+      "weight": 0.5
+    },
+    "audience": {
+      "weight": 0.4
+    },
+    "marketing": {
+      "weight": 0.3
+    },
+    "revops": {
+      "weight": 0.3
+    },
+    "sdrWords": [
+      "sdr",
+      "bdr",
+      "sales development",
+      "business development representative",
+      "lead generation",
+      "telesales",
+      "inside sales"
+    ]
+  },
+  "timing": {
+    "sweetWeeks": [
+      12,
+      40
+    ],
+    "okWeeks": [
+      6,
+      52
+    ]
+  },
+  "brave": {
+    "_about": "Brave Search lane (src/accounts/brave.js): news and web snippets for the Focus and Watch accounts become signals, editions and a news list. Key in data/secrets.json. No LinkedIn pages.",
+    "enabled": true,
+    "monthlyCap": 1800,
+    "perRun": 8,
+    "everyMinutes": 15,
+    "ttlDays": {
+      "focus": 14,
+      "watch": 30
+    },
+    "queriesFocus": [
+      "news",
+      "edition",
+      "selling"
+    ],
+    "queriesWatch": [
+      "news"
+    ],
+    "newsMaxAgeDays": 365,
+    "keepNews": 6
+  }
+}

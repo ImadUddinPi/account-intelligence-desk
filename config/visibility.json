@@ -1,0 +1,33 @@
+{
+  "about": "Network visibility experiment + connect strategy (docs/design/connect-strategy-spec.md). Read fresh, no restart needed.",
+  "regions": ["NA", "EU", "AU"],
+  "quota": {
+    "monthTimeZone": "America/Los_Angeles",
+    "plan": { "people": 260, "recheck": 50, "invite": 0, "reserve": 30 },
+    "_planChange": "2026-11-21: invite share 40 → 0 (profile visits no longer count, see _countsDecision); its 40 views moved to people (220 → 260). Same monthly total.",
+    "reserveOpensDay": 22,
+    "counts": { "people_tab": 1, "people_search": 1, "profile": 0 },
+    "_countsDecision": "2026-11-21: profile visits (sending invitations, acceptance re-checks) no longer count against the monthly commercial-use plan. LinkedIn bases that limit on search activity, so only People tabs and people searches use it. Profile visits are still paced and capped by the daily page budget.",
+    "_note": "LinkedIn commercial-use views per month (resets midnight PST on the 1st). From reserveOpensDay a share that ran out may use the reserve (people search first). 'counts' = page classes that use the allowance; set profile to 0 if profile visits turn out not to count."
+  },
+  "send": {
+    "weekdayTarget": [4, 6],
+    "weekendTarget": [0, 2],
+    "perDrain": 2,
+    "gapSeconds": [45, 150],
+    "maxPerCompanyPerDay": 1,
+    "inPlace": true,
+    "guard": { "minAgeDays": 14, "minSample": 20, "halveBelow": 0.25, "stopBelow": 0.15 },
+    "flagPendingAfterDays": 21
+  },
+  "weights": { "relevance": 0.30, "bridge": 0.25, "acceptance": 0.20, "diversity": 0.15, "longterm": 0.10 },
+  "portfolio": { "maxPerCompany": 3, "maxCountryShare": 0.4, "maxArchetypeShare": 0.5 },
+  "experiment": {
+    "startedAt": null,
+    "cohort": [],
+    "cohortSize": 25,
+    "cohortDepthRounds": 3,
+    "recheckDays": [0, 1, 14, 28, 42],
+    "groupsTest": { "joinedAt": null, "noInvitesUntilDay": 42 }
+  }
+}

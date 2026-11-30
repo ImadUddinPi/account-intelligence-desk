@@ -1,0 +1,104 @@
+{
+  "_note": "Outreach desk settings (docs/design/outreach-desk.md). Read fresh on every request. Placeholders: {first} {company} {role} {type} {offer} {insight}. Edit freely; a placeholder with no value makes the draft fail its check instead of showing a blank.",
+  "agency": {
+    "offer": "outbound for event companies: sponsor and exhibitor pipeline on one side, delegates and buyers on the other",
+    "insights": [
+      "the sponsors most likely to buy are the ones who exhibited at a competing show in the last year, and very few organisers work that list systematically",
+      "the people who register late are usually reachable two to three months out if someone actually asks them directly",
+      "most sponsor pipelines run on last year's rebook list, so new logos only come from whoever has time to prospect"
+    ]
+  },
+  "cadence": {
+    "firstWithinHours": 48,
+    "followUpBusinessDays": [4, 7],
+    "closeAfterBusinessDays": 7,
+    "includeUnconfirmed": true,
+    "unconfirmedWithinDays": 14,
+    "existingConnections": true
+  },
+  "lint": { "maxChars": 300, "maxCharsFollowUp": 400 },
+  "templates": {
+    "seller": {
+      "1": [
+        "Thanks for connecting, {first}. I work with event companies on outbound for sponsor and exhibitor sales, so {company} caught my eye. Is most of your sponsor pipeline rebooks, or are you still chasing a lot of new logos each cycle?",
+        "Hi {first}, thanks for accepting. Quick question from someone who builds sponsor pipelines for organisers: what's harder to fill at {company} right now, new sponsors or exhibitor space?"
+      ],
+      "2": [
+        "{first}, one pattern we keep seeing: {insight}. Would it be useful if I sent over how we'd build that list for {company}?"
+      ],
+      "3": [
+        "Last note from me, {first}. If new sponsor pipeline isn't a priority for {company} this season, no problem at all. If it is, I'm happy to share what's working for other organisers."
+      ]
+    },
+    "buyer": {
+      "1": [
+        "Thanks for connecting, {first}. I help event teams bring in delegates and buyers through direct outreach, so I'm always curious how others do it. At {company}, is audience growth mostly marketing-led, or do you run outbound too?",
+        "Hi {first}, thanks for accepting. Genuine question since you look after this at {company}: where do your best delegates come from today, campaigns, partners, or direct outreach?"
+      ],
+      "2": [
+        "{first}, something we keep seeing: {insight}. Would a short breakdown of how we'd approach that for {company} be useful?"
+      ],
+      "3": [
+        "Last note from me, {first}. If delegate acquisition is sorted for {company} this year, no worries. If not, happy to share what's working for other event teams."
+      ]
+    },
+    "both": {
+      "1": [
+        "Thanks for connecting, {first}. I run {offer}. Which side is the bigger push at {company} right now, sponsors or audience?",
+        "Hi {first}, thanks for accepting. I build outbound for event companies, sponsors on one side, delegates on the other. If you could fix one of the two at {company} this year, which would it be?"
+      ],
+      "2": [
+        "{first}, one thing we keep seeing across organisers: {insight}. Worth comparing notes for 15 minutes?"
+      ],
+      "3": [
+        "Last note from me, {first}. If outbound isn't on the agenda at {company} this season, no problem. If it is, happy to show you how we'd set it up."
+      ]
+    },
+    "systems": {
+      "1": [
+        "Thanks for connecting, {first}. I build the data and outbound side for event companies (Clay, CRM, sequencing), so your work at {company} caught my eye. What's your stack for sponsor and delegate prospecting today?"
+      ],
+      "2": [
+        "{first}, one thing we keep seeing: {insight}. Curious whether {company} already has that wired into the CRM?"
+      ],
+      "3": [
+        "Last note from me, {first}. If the prospecting stack is in good shape at {company}, great. If it ever needs a hand, happy to help."
+      ]
+    },
+    "supplier": {
+      "1": [
+        "Thanks for connecting, {first}. I run outbound for companies in the events space, so {company} caught my eye. Where do most of your new client projects come from today, referrals and repeat clients, or do you go out and find them?",
+        "Hi {first}, thanks for accepting. I help event suppliers win new clients through outbound. At {company}, is new business mostly word of mouth, or is there someone actively prospecting?"
+      ],
+      "2": [
+        "{first}, one thing we keep seeing with event suppliers: the best leads are brands that just announced an event or a launch, and almost nobody reaches out to them in time. Would it help if I showed you how we'd find those for {company}?"
+      ],
+      "3": [
+        "Last note from me, {first}. If the pipeline at {company} is full for the season, great. If you ever want more new clients from outbound, happy to help."
+      ]
+    },
+    "supplier_route": {
+      "1": [
+        "Thanks for connecting, {first}. I help event suppliers win new clients through outbound. Who at {company} looks after new business?"
+      ],
+      "2": [
+        "{first}, quick follow-up: is there someone at {company} I should speak to about new client pipeline? A name is plenty."
+      ],
+      "3": [
+        "Last note from me, {first}. Thanks again for connecting, and good luck with the season at {company}."
+      ]
+    },
+    "route": {
+      "1": [
+        "Thanks for connecting, {first}. I work with event companies on outbound for sponsors and delegates. Who at {company} looks after bringing in new sponsors?",
+        "Hi {first}, thanks for accepting. I help event companies fill sponsor and delegate pipeline through outbound. Is that something your commercial team at {company} handles in-house?"
+      ],
+      "2": [
+        "{first}, quick follow-up: is there someone at {company} I should speak to about sponsor or delegate pipeline? A name is plenty."
+      ],
+      "3": [
+        "Last note from me, {first}. Thanks again for connecting, and good luck with the next event at {company}."
+      ]
+    }
+  }
+}

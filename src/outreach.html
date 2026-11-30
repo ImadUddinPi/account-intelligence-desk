@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outreach</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#18202c; --mute:#637083; --line:#e1e5eb; --accent:#0a66c2; --soft:#e8f1fb; --ok:#12805c; --bad:#c0362c; --warn:#b26a00; --okbg:#e6f4ee; --warnbg:#fdf3e1; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1217; --card:#181d25; --ink:#e7eaf0; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --soft:#17283d; --ok:#3ecf8e; --bad:#ff7b72; --warn:#f0b849; --okbg:#12261d; --warnbg:#2a2213; } }
+  :root[data-theme="dark"] { --bg:#0f1217; --card:#181d25; --ink:#e7eaf0; --mute:#94a0b3; --line:#29303b; --accent:#62acff; --soft:#17283d; --ok:#3ecf8e; --bad:#ff7b72; --warn:#f0b849; --okbg:#12261d; --warnbg:#2a2213; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:16px 16px 60px; }
+  h1 { font-size:20px; margin:0; }
+  .top { display:flex; gap:14px; align-items:baseline; flex-wrap:wrap; margin-bottom:6px; }
+  .mute { color:var(--mute); font-size:12px; }
+  a { color:var(--accent); text-decoration:none; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; margin:12px 0; border-bottom:1px solid var(--line); }
+  .tabs button { font:inherit; border:0; background:none; color:var(--mute); padding:8px 12px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; }
+  .tabs button.on { color:var(--ink); border-bottom-color:var(--accent); font-weight:600; }
+  .tabs .n { font-size:11px; padding:0 6px; border-radius:999px; background:var(--soft); color:var(--accent); margin-left:4px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:12px; display:grid; gap:14px; grid-template-columns:1fr; outline:none; }
+  @media (min-width: 860px) { .card.msg { grid-template-columns: 300px 1fr; } }
+  .card.focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--soft); }
+  .who b { font-size:15px; }
+  .who .t { margin:2px 0 6px; }
+  .chips { display:flex; gap:5px; flex-wrap:wrap; margin:6px 0; }
+  .chip { font-size:11px; padding:1px 7px; border-radius:6px; background:var(--soft); color:var(--accent); white-space:nowrap; }
+  .chip.g { background:transparent; border:1px solid var(--line); color:var(--mute); }
+  .chip.w { background:var(--warnbg); color:var(--warn); }
+  .chip.ok { background:var(--okbg); color:var(--ok); }
+  textarea { width:100%; min-height:112px; resize:vertical; font:14px/1.5 "Segoe UI", system-ui, sans-serif; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; }
+  textarea:focus { outline:2px solid var(--soft); border-color:var(--accent); }
+  .meta { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--mute); margin:4px 0 8px; }
+  .chk.warn { color:var(--warn); } .chk.bad { color:var(--bad); font-weight:600; } .chk.okc { color:var(--ok); }
+  .act { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  button.b { font:inherit; font-size:13px; padding:5px 11px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button.b:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.sent { border-color:var(--ok); color:var(--ok); font-weight:600; }
+  button.pulse { animation:pulse 1.2s ease-in-out 3; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 4px var(--okbg); } }
+  .sp { flex:1; }
+  .row { display:grid; grid-template-columns: 1fr auto; gap:6px 12px; padding:10px 0; border-top:1px solid var(--line); align-items:center; }
+  .row:first-child { border-top:0; }
+  .hist { font-size:12px; color:var(--mute); margin-top:6px; }
+  .hist div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  input.note { font:inherit; font-size:12px; width:100%; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); margin-top:6px; }
+  .empty { padding:40px 16px; text-align:center; color:var(--mute); background:var(--card); border:1px dashed var(--line); border-radius:10px; }
+  .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); margin-bottom:14px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .stat .v { font-size:24px; font-weight:600; line-height:1.1; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:13px; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:7px 10px; border-top:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mute); font-weight:600; font-size:12px; border-top:0; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:8px 14px; border-radius:8px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.on { opacity:1; }
+  kbd { font:11px Consolas, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 4px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Outreach</h1>
+    <span class="mute" id="sum">…</span>
+    <span class="sp"></span>
+    <span class="mute">You send every message yourself · <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> copy &amp; open chat · <kbd>s</kbd> mark sent · <kbd>n</kbd> other wording</span>
+  </div>
+  <nav class="tabs" id="tabs"></nav>
+  <section id="view"></section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const TABS = [['to_message', 'To message'], ['waiting', 'Waiting'], ['talking', 'Conversations'], ['closed', 'Closed'], ['stats', 'Stats']];
+const VIA = { accepted: ['accepted your invitation', 'ok'], unconfirmed: ['probably accepted (left Sent, not confirmed yet)', 'w'], connection: ['existing connection', 'g'], manual: ['added by hand', 'g'] };
+const STEP = { 1: 'first message', 2: 'follow-up 1', 3: 'follow-up 2' };
+let data = null;
+let tab = sessionGet('tab') || 'to_message';
+let focusIdx = 0;
+const edits = new Map(); // key -> edited text (kept across refreshes)
+
+function sessionGet(k) { try { return sessionStorage.getItem('outreach.' + k); } catch { return null; } }
+function sessionSet(k, v) { try { sessionStorage.setItem('outreach.' + k, v); } catch {} }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2200); }
+const ago = (iso) => {
+  if (!iso) return '';
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  const a = Math.abs(m);
+  const s = a < 60 ? `${a} min` : a < 2880 ? `${Math.round(a / 60)} h` : `${Math.round(a / 1440)} days`;
+  return m >= 0 ? `${s} ago` : `in ${s}`;
+};
+const day = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+
+function inTab(c, t) {
+  if (t === 'to_message') return c.stage === 'to_message' && !c.snoozed;
+  if (t === 'waiting') return c.stage === 'waiting' || (c.stage === 'to_message' && c.snoozed);
+  if (t === 'talking') return ['replied', 'meeting', 'client'].includes(c.stage);
+  if (t === 'closed') return c.stage === 'closed';
+  return false;
+}
+
+async function load() {
+  try {
+    data = await (await fetch('/api/outreach', { cache: 'no-store' })).json();
+  } catch (e) {
+    $('#view').innerHTML = `<div class="empty">Could not load the desk (${esc(e.message)}).</div>`;
+    return;
+  }
+  render();
+}
+
+function render() {
+  const s = data.stats;
+  const f = s.funnel;
+  $('#sum').textContent = `${s.toMessage} to message · ${s.byStage.waiting} waiting · ${f.messaged} messaged · ${f.replied} replied · ${f.meeting} meetings`;
+  $('#tabs').innerHTML = TABS.map(([k, l]) => {
+    const n = k === 'stats' ? '' : data.contacts.filter((c) => inTab(c, k)).length;
+    return `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${l}${n ? `<span class="n">${n}</span>` : ''}</button>`;
+  }).join('');
+  if (tab === 'stats') return renderStats();
+  const list = data.contacts.filter((c) => inTab(c, tab));
+  if (!list.length) {
+    const msg = {
+      to_message: 'Nothing to send right now. New contacts appear here when an invitation is accepted (the Sent invitations and Connections checks run daily), and follow-ups come back here when they are due.',
+      waiting: 'No one is waiting for a reply.',
+      talking: 'No conversations yet. Mark a contact as Replied when they answer.',
+      closed: 'Nothing closed yet.',
+    }[tab];
+    $('#view').innerHTML = `<div class="empty">${msg}</div>`;
+    return;
+  }
+  $('#view').innerHTML = tab === 'to_message' ? list.map(cardMsg).join('') : `<div class="card" style="display:block">${list.map(rowOther).join('')}</div>`;
+  if (tab === 'to_message') {
+    focusIdx = Math.min(focusIdx, list.length - 1);
+    setFocus(focusIdx, false);
+  }
+}
+
+function personBlock(c) {
+  const p = c.person;
+  const [via, cls] = VIA[c.entered_via] ?? [c.entered_via, 'g'];
+  return `<div class="who">
+    <b>${p.profile_url ? `<a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${esc(p.name ?? c.key)}</a>` : esc(p.name ?? c.key)}</b>
+    <div class="t">${esc(p.title || p.headline || '')}</div>
+    <div class="mute">${p.company_url ? `<a href="${esc(p.company_url)}" target="_blank" rel="noopener">${esc(p.company ?? '')}</a>` : esc(p.company ?? '')}${p.company_type ? ` · ${esc(p.company_type)}` : ''}${p.location ? ` · ${esc(p.location)}` : ''}</div>
+    <div class="chips">
+      ${p.fit ? `<span class="chip">${esc(p.fit)}</span>` : ''}
+      <span class="chip ${cls}">${esc(via)}</span>
+      ${c.invited?.source ? `<span class="chip g">invited: ${esc(c.invited.source)}</span>` : ''}
+    </div>
+    ${p.angle ? `<div class="mute" title="What to lead with">${esc(p.angle)}</div>` : ''}
+    ${c.account ? `<div class="mute">Account: <a href="/accounts/brief?key=${encodeURIComponent(c.account.key)}" target="_blank" rel="noopener">${esc(c.account.name)} brief</a> · ${esc(c.account.tier)} · ${esc(c.account.stage)}${c.account.owner ? ` · owner ${esc(c.account.owner)}` : ''} · ${esc(c.account.slot)}</div>` : ''}
+    ${c.hold ? `<div style="color:var(--warn,#b26a00);font-size:12px;margin-top:4px">⏸ Wait: ${esc(c.hold)}</div>` : ''}
+  </div>`;
+}
+
+function history(c) {
+  const h = c.history.filter((e) => e.kind !== 'entered' || c.history.length < 3).slice(-4);
+  if (!h.length) return '';
+  return `<div class="hist">${h.map((e) => `<div>${day(e.at)} · ${esc(e.kind)}${e.step ? ` (${STEP[e.step] ?? 'step ' + e.step})` : ''}${e.text && e.kind === 'sent' ? `: “${esc(e.text.slice(0, 90))}${e.text.length > 90 ? '…' : ''}”` : ''}</div>`).join('')}</div>`;
+}
+
+function cardMsg(c, i) {
+  const d = c.draft;
+  const text = edits.get(c.key) ?? d?.text ?? '';
+  const due = c.due_at ? (c.overdue ? `<span class="chk bad">due ${ago(c.due_at)}</span>` : `<span>due ${ago(c.due_at)}</span>`) : '';
+  return `<div class="card msg" tabindex="-1" data-i="${i}" data-key="${esc(c.key)}">
+    <div>${personBlock(c)}${history(c)}
+      <input class="note" placeholder="Note…" value="${esc(c.note ?? '')}" data-note="${esc(c.key)}"></div>
+    <div>
+      <div class="meta"><b style="color:var(--ink)">${STEP[c.next_step] ?? 'message ' + c.next_step}</b>${due}
+        ${d ? `<span>wording ${d.variant + 1}/${d.variants} (${esc(d.template)})</span>` : ''}<span class="sp"></span><span class="cnt"></span></div>
+      <textarea data-text="${esc(c.key)}" spellcheck="true">${esc(text)}</textarea>
+      <div class="meta checks"></div>
+      <div class="act">
+        <button class="b primary" data-a="open" title="Copy the message and open the LinkedIn chat (o)">Copy &amp; open chat</button>
+        <button class="b sent" data-a="sent" title="I sent it (s)">Mark sent</button>
+        ${d && d.variants > 1 ? `<button class="b" data-a="redraft" title="Other wording (n)">Other wording</button>` : ''}
+        <span class="sp"></span>
+        <button class="b" data-a="replied">Replied</button>
+        <button class="b" data-a="snooze" title="Back in 3 business days">Snooze</button>
+        <button class="b" data-a="notnow">Not now</button>
+        <button class="b" data-a="skip" title="Not a fit">Skip</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function rowOther(c) {
+  const p = c.person;
+  let line = '';
+  if (c.stage === 'waiting') line = `${STEP[c.step] ?? 'message ' + c.step} sent ${ago(c.last_sent_at)} · ${c.step >= 3 ? 'closes' : 'follow-up'} ${ago(c.next_due_at)}`;
+  else if (c.snoozed) line = `snoozed until ${day(c.snoozed_until)}`;
+  else if (c.stage === 'closed') line = `closed: ${c.closed_reason ?? ''} · ${day(c.stage_at)}`;
+  else line = `${c.stage} · ${day(c.stage_at)}`;
+  const btns = {
+    waiting: [['replied', 'Replied'], ['notnow', 'Not now']],
+    replied: [['meeting', 'Meeting booked'], ['notnow', 'Not now']],
+    meeting: [['client', 'Client'], ['notnow', 'Not now']],
+    client: [],
+    closed: [['reopen', 'Reopen']],
+  }[c.snoozed ? 'closed' : c.stage] ?? [];
+  return `<div class="row" data-key="${esc(c.key)}">
+    <div><b>${p.profile_url ? `<a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${esc(p.name ?? c.key)}</a>` : esc(p.name ?? c.key)}</b>
+      <span class="mute"> · ${esc(p.title || '')}${p.company ? ` · ${esc(p.company)}` : ''}</span>
+      <div class="mute">${line}</div>
+      <input class="note" placeholder="Note…" value="${esc(c.note ?? '')}" data-note="${esc(c.key)}"></div>
+    <div class="act">${p.message_url ? `<a class="b" href="${esc(p.message_url)}" target="_blank" rel="noopener" style="padding:5px 11px;border:1px solid var(--line);border-radius:8px">Open chat</a>` : ''}${btns.map(([a, l]) => `<button class="b" data-a="${a}">${l}</button>`).join('')}</div>
+  </div>`;
+}
+
+function renderStats() {
+  const s = data.stats;
+  const f = s.funnel;
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '–');
+  const w = [...s.wording].sort((a, b) => String(a.template).localeCompare(String(b.template)) || a.variant - b.variant);
+  $('#view').innerHTML = `
+    <div class="grid">
+      <div class="stat"><div class="mute">On the desk</div><div class="v">${f.on_desk}</div></div>
+      <div class="stat"><div class="mute">Messaged</div><div class="v">${f.messaged}</div><div class="mute">${pct(f.messaged, f.on_desk)} of desk</div></div>
+      <div class="stat"><div class="mute">Replied</div><div class="v">${f.replied}</div><div class="mute">${pct(f.replied, f.messaged)} reply rate</div></div>
+      <div class="stat"><div class="mute">Meetings</div><div class="v">${f.meeting}</div><div class="mute">${pct(f.meeting, f.replied)} of replies</div></div>
+      <div class="stat"><div class="mute">Clients</div><div class="v">${f.client}</div></div>
+    </div>
+    <h3 style="font-size:13px;margin:6px 0 8px">Which wording gets replies</h3>
+    ${w.length ? `<table><tr><th>Angle · step</th><th>Wording</th><th class="n">Sent</th><th class="n">Replies</th><th class="n">Rate</th></tr>
+      ${w.map((r) => `<tr><td>${esc(r.template ?? '(edited)')}</td><td>${r.variant == null ? '–' : r.variant + 1}</td><td class="n">${r.sent}</td><td class="n">${r.replies}</td><td class="n">${pct(r.replies, r.sent)}</td></tr>`).join('')}</table>
+      <p class="mute">Reply rates mean little under ~30 sends per wording. Edit the wordings in <code>config/outreach.json</code>.</p>`
+      : `<div class="empty">No messages sent yet. Each send records its wording, so this table shows which one works.</div>`}`;
+}
+
+function cardEls() { return [...document.querySelectorAll('.card.msg')]; }
+function setFocus(i, scroll = true) {
+  const els = cardEls();
+  if (!els.length) return;
+  focusIdx = Math.max(0, Math.min(els.length - 1, i));
+  els.forEach((e, j) => e.classList.toggle('focus', j === focusIdx));
+  if (scroll) els[focusIdx].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  for (const el of els) check(el);
+}
+const contact = (key) => data.contacts.find((c) => c.key === key);
+
+// live character count and checks, mirroring src/outreach/drafts.js lint
+function check(el) {
+  const ta = $('textarea', el);
+  if (!ta) return;
+  const c = contact(el.dataset.key);
+  const step = c?.next_step ?? 1;
+  const t = ta.value.trim();
+  const max = step === 1 ? 300 : 400;
+  const out = [];
+  const miss = [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+  if (miss.length) out.push(['bad', 'fill in: ' + [...new Set(miss)].join(', ')]);
+  if (!t) out.push(['bad', 'empty']);
+  if (t.length > max) out.push(['warn', `${t.length} characters (aim for ≤ ${max})`]);
+  if (step === 1 && /https?:\/\/|www\./i.test(t)) out.push(['warn', 'no links in the first message']);
+  if (step === 1 && t && !/\?\s*$/.test(t)) out.push(['warn', 'end with one easy question']);
+  $('.cnt', el).textContent = `${t.length} chars`;
+  $('.checks', el).innerHTML = out.length ? out.map(([l, m]) => `<span class="chk ${l}">● ${esc(m)}</span>`).join('') : '<span class="chk okc">● looks good</span>';
+  $('[data-a="open"]', el).disabled = out.some(([l]) => l === 'bad');
+}
+
+async function post(key, action, extra = {}) {
+  const r = await fetch('/api/outreach/act', { method: 'POST', body: JSON.stringify({ key, action, ...extra }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) {
+    toast('Could not save: ' + (j.error ?? r.status));
+    return false;
+  }
+  return true;
+}
+
+async function doAction(el, a) {
+  const key = el.dataset.key;
+  const c = contact(key);
+  const ta = $('textarea', el);
+  if (a === 'open') {
+    const text = ta.value.trim();
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      ta.select();
+      document.execCommand('copy');
+    }
+    if (c.person.message_url) window.open(c.person.message_url, '_blank', 'noopener');
+    else toast('No LinkedIn link for this person');
+    toast('Copied. Paste it in the chat, send it, then click Mark sent.');
+    const s = $('[data-a="sent"]', el);
+    s.classList.remove('pulse');
+    void s.offsetWidth;
+    s.classList.add('pulse');
+    return;
+  }
+  if (a === 'redraft') {
+    edits.delete(key);
+    await post(key, 'redraft', { variant: (c.draft.variant + 1) % c.draft.variants });
+    return load();
+  }
+  if (a === 'sent') {
+    const text = ta?.value.trim() ?? '';
+    const edited = c.draft && text !== c.draft.text;
+    // an edited message still counts towards its wording, flagged in the text log only
+    if (!(await post(key, 'sent', { text, template: c.draft?.template ?? null, variant: c.draft?.variant ?? null, edited }))) return;
+    edits.delete(key);
+    toast(`Recorded. ${c.next_step < 3 ? 'Follow-up comes back when due.' : 'Last message in the sequence.'}`);
+    return load();
+  }
+  if (a === 'snooze') {
+    if (await post(key, 'snooze', { days: 3 })) toast('Snoozed for 3 business days');
+    return load();
+  }
+  const labels = { replied: 'Marked as replied', meeting: 'Meeting booked 🎉', client: 'Client! 🎉', notnow: 'Closed: not now', skip: 'Skipped', reopen: 'Back on the desk' };
+  if (await post(key, a)) toast(labels[a] ?? 'Saved');
+  load();
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-tab]');
+  if (t) {
+    tab = t.dataset.tab;
+    sessionSet('tab', tab);
+    focusIdx = 0;
+    return render();
+  }
+  const b = e.target.closest('button[data-a]');
+  if (b) {
+    const el = b.closest('[data-key]');
+    const i = Number(el.dataset.i);
+    if (!Number.isNaN(i)) setFocus(i, false);
+    doAction(el, b.dataset.a);
+    return;
+  }
+  const card = e.target.closest('.card.msg');
+  if (card) setFocus(Number(card.dataset.i), false);
+});
+document.addEventListener('input', (e) => {
+  if (e.target.matches('textarea[data-text]')) {
+    edits.set(e.target.dataset.text, e.target.value);
+    check(e.target.closest('.card'));
+  }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.matches('input[data-note]')) post(e.target.dataset.note, 'note', { note: e.target.value }).then((ok) => ok && toast('Note saved'));
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('textarea, input') || e.ctrlKey || e.metaKey || e.altKey || tab !== 'to_message') return;
+  const el = cardEls()[focusIdx];
+  if (e.key === 'j') setFocus(focusIdx + 1);
+  else if (e.key === 'k') setFocus(focusIdx - 1);
+  else if (!el) return;
+  else if (e.key === 'o') doAction(el, 'open');
+  else if (e.key === 's') doAction(el, 'sent');
+  else if (e.key === 'n' && $('[data-a="redraft"]', el)) doAction(el, 'redraft');
+  else return;
+  e.preventDefault();
+});
+// refresh every 2 minutes unless you're typing
+setInterval(() => { if (!document.activeElement?.matches('textarea, input')) load(); }, 120000);
+load();
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

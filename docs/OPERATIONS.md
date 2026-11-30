@@ -1,0 +1,355 @@
+# Operations reference (the original README)
+
+Drives LinkedIn Jobs search in your own, already-open Edge (stable, Default profile) on demand: keywords, location,
+every filter, results list, pagination and the detail pane. It runs only when you start it (a command now; a button
+or schedule later) and paces itself with random and occasionally awkward delays.
+
+## One-time per Edge session
+
+1. In Edge open `edge://inspect/#remote-debugging` and tick **Allow remote debugging for this browser instance**.
+2. `npm run bridge` — attaches once and stays attached. Click **Allow** in Edge when it asks.
+
+Edge asks for approval on every new connection, which is why everything goes through the long-lived bridge.
+
+Downloads: by default, Playwright redirects every download of the attached Edge into `%TEMP%\playwright-artifacts-*` under random names, and deletes them when it disconnects. To prevent that, `src/browser.js` hands downloads back to Edge's own setting (normally `Downloads`) on every attach. `POST /api/ops/downloads-default` does the same on the live connection, and the fill loop repeats it every 20 minutes.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run bridge` | Start the bridge on `127.0.0.1:9341` (holds the Edge connection) |
+| `npm run walkthrough` | Exercise every control once and write `data/walkthrough-report.json` |
+| `node scripts/run.js <file>` | Run any task/snippet module through the bridge |
+| `npm run check` | Direct attach test, lists open tabs (triggers its own Allow prompt) |
+
+## Triggers
+
+| Trigger | How |
+| --- | --- |
+| Button | **Operations** page at http://127.0.0.1:9340/ (`npm run dashboard`). It shows the browser, conductor, quiet-window, hold and cooldown state, plus today's invitations (sent and planned), the monthly allowance and page budget, the **work queue** (running, waiting and why, just finished, with Stop and Cancel), a live job log, the timetable and history. Step in with **Hold**, **Resume**, **Do now** or **Stop current job**. Job searches are in the collapsed section. Every page shares a top bar with links, a live busy/held pill and a light/dark toggle (`src/nav.js`). Design: `docs/design/operations-dashboard.md` |
+| Timetable | `config/plan.json`: local times and days, random jitter per run, and missed runs still fire within the grace window. The conductor queues each run. `config/schedule.json`, the bridge's own scheduler, is kept empty |
+| Conductor | `scripts/conductor.js`, started at logon (`npm run autostart:install`). It is **the only thing that starts browser work**: one queue, one policy, and long tasks give way to more urgent work at their safe steps. See below |
+| Command | `npm run search` (all enabled) or `node scripts/run.js src/tasks/run-searches.js "{\"only\":\"name\"}"` |
+| Autostart | `npm run autostart:install` starts the bridge hidden at every Windows logon (`autostart:remove` undoes it) |
+
+Searches live in `config/searches.json`. Run records go to `data/runs/<date>.jsonl` and `data/history.jsonl`.
+
+## Layout
+
+- `config/settings.json` — browser profile path, reserved ports (9340 dashboard, 9341 bridge API, 9342 spare), delay ranges
+- `src/browser.js` — reads Edge's `DevToolsActivePort` and attaches over CDP
+- `src/bridge.js` — long-lived process; `POST /run {file}` runs a task in our tab
+- `src/tab.js` — our own dedicated tab, tracked by CDP target id (`data/tab.json`); your other tabs are never touched
+- `src/human.js` — `pause`, `humanClick`, `humanType`, `humanScroll`
+- `src/selectors.js` — selector map + filter vocabulary + URL parameter notes
+- `src/linkedin.js` — the driver: `openSearch`, `typeKeywords`, `setLocation`, `applyFilters`, `readFilters`,
+  `listCards`, `openCard`, `goToNextPage`, `readDetail`, …
+- `src/tasks/` — runnable tasks (`export default async ({ page, h, log }) => {}`)
+- `scripts/dev/` — the exploration snippets used to map the page
+
+## Filters supported
+
+Date posted (Past 24 hours / week / month) · Easy Apply · Under 10 applicants · In my network · Verified ·
+Workplace type (Remote / Hybrid / On-site) · Experience level (Entry-level / Senior / Manager / Director / Executive) ·
+Employment type (Full-time / Part-time / Contract / Internship / Volunteer) · Company (typeahead) ·
+Location (typeahead → geoId) + distance.
+
+```js
+await li.openSearch(page, { keywords: 'GTM engineer', geoId: 90009496, distance: 25 });
+await li.applyFilters(page, { datePosted: 'Past week', inMyNetwork: true, workplaceType: ['Remote', 'Hybrid'], employmentType: ['Full-time'] });
+```
+
+## Events-industry company discovery
+
+- Plan: `config/company-searches.json`. Each entry in `terms` (search term, category A–F, priority 1–3, optional LinkedIn industry filter) is searched once per location in `campaign`. Priority 1 runs in every campaign location, priority 2 in the first `pri2Geos`, priority 3 in the first `pri3Geos`. To retarget, edit `campaign` (`geos`, `categories`, `audience`, `maxPriority`, `companySize`, `minScore`).
+- Search step (`src/tasks/search-companies.js`): reads the result cards and stops paging when a page adds little that is new and relevant. It then opens the About page of the best unread companies to get website, description, specialties, size, HQ and founding year. LinkedIn pages opened per day are capped by `defaults.dailyPageBudget`.
+- Classification (`src/company-classify.js`):
+  - Labels: business type, B2B/B2C, specializations, score 0–100, and tier (target / secondary / review / excluded), each with the matching phrases kept as evidence.
+  - Computed whenever data is read, so editing the rules re-classifies everything already stored.
+- Skipping: once a term's earlier searches return mostly irrelevant companies, already-known ones or nothing, its remaining searches are skipped as noisy, redundant or empty.
+- Storage: `data/companies.db`, exported to `data/companies.json` and `data/companies.csv`. Page: http://127.0.0.1:9340/companies.
+- Running: the conductor queues company, people and post batches in turns (`workMix` in `config/pacing.json`), with rests between them, and resumes after sleep or restart. One-off run: `POST /run {"file":"src/tasks/search-companies.js","args":{"max":2,"enrich":5}}`.
+
+## People at the event companies
+
+- Settings: `config/people-searches.json`.
+  - Which company tiers to cover (default: target and secondary).
+  - `regions`: only companies located in North America (`NA`), Europe (`EU`) or Australia (`AU`) are read; Asia (including the Middle East), Africa, Latin America and New Zealand are skipped. Companies with no readable location are kept. The location matching is in `src/regions.js`. The company search uses the same rule for About pages (`campaign.regions` in `config/company-searches.json`), and its search countries are limited to these regions.
+  - How many companies per batch.
+  - Daily LinkedIn page cap. The page counter is shared with the company search.
+  - Size limit for reading a company's full staff list.
+  - Role words for the employee search, and how many of them to use per company size.
+- Search step (`src/tasks/search-people.js`):
+  - Opens each company's LinkedIn People tab, best company score first.
+  - Small companies: reads the whole list.
+  - Larger companies: reads the first screen, then searches the tab for role words (director, head, sponsorship, founder, sales, marketing…).
+  - Saves name, title line, connection degree and profile link.
+  - People LinkedIn hides as "LinkedIn Member" are only counted.
+  - If the company's About page was never read, it often reads it on the way.
+  - It never connects, follows, messages or opens profiles.
+- Pacing: the same as the company search.
+  - Feed warm-up, card hovers, scrolling back, the insights carousel, a look at the Posts tab, idle drifts and long pauses.
+  - Quiet windows, long breaks, the check-page cooldown and the daily cap.
+  - If LinkedIn shows its monthly "commercial use limit", people search waits until the 1st of next month (`data/people-limit.json`, which you can delete to retry earlier).
+- Roles (`src/people-classify.js`, worked out from the title line whenever data is read):
+  - Seniority: Owner / C-suite, VP / Director / Head, Manager / Lead, Specialist / Executive, Junior / Assistant.
+  - What they own: sponsorship and exhibition sales, sales and BD, audience and delegate acquisition, marketing, event or portfolio leadership, RevOps, content, operations…
+  - Outreach fit: Decision-maker, Champion, Influencer, Low priority.
+  - Angle: what to pitch. Seller side means filling sponsor and exhibitor pipeline; buyer side means bringing in delegates and buyers.
+  - Score, and rank within the company.
+- Storage: `data/people.db`, linked to companies by `company_key`, exported to `data/people.json` and `data/people.csv`. Outreach status and notes are set in the pages and stored there too.
+- Pages:
+  - http://127.0.0.1:9340/people groups people by company with the best contact first, with filters and CSV export. Keys: `s` shortlist, `c` contacted, `x` skip, `Enter` details.
+  - Each LinkedIn person has two buttons:
+    - **Message** opens a new LinkedIn message to them.
+    - **Connect** sends a connection request without a note. Clicking it adds the person to a queue (the `connect_queue` table). If the browser is free, `src/tasks/connect-people.js` sends it at once from their profile, using the same human-like pacing. If a people batch is running, it is sent between two companies instead. The button then shows Queued, Invited, Pending, Connected or Retry, and the person's status changes to `invited`. Click again while the button says Queued to cancel.
+    - Limits: `connectPerDay` and `connectPerWeek` in the config. LinkedIn's own weekly-limit message stops sending for 4 days (`data/connect-limit.json`). A LinkedIn check page triggers the usual cooldown.
+  - In http://127.0.0.1:9340/companies, hover a company's green "people" badge for a quick look, or open the company for its People section.
+
+## Network view: who to connect with (connect strategy)
+
+Spec: `docs/design/connect-strategy-spec.md`. Settings: `config/visibility.json` (read fresh).
+
+- **Network** tab on http://127.0.0.1:9340/people. It ranks people who could make more event-company employees visible to you, scored by relevance, bridge, acceptance, diversity and long-term value. Only North America, Europe and Australia; never anyone already connected or invited. **Approve** queues them. They go out 4–6 a weekday and 0–2 at weekends, always without a note. Your own Connect clicks skip the plan and go first.
+- **Sending:** from a company's People tab while it's already open (no extra page view), otherwise from the profile. The guard halves the plan when acceptance falls below 25%, and stops approved invitations below 15%. Nothing is ever withdrawn automatically.
+- **Monthly allowance** (`src/quota.js`, `data/quota.db`): People-tab views, people searches and profile visits are counted against LinkedIn's monthly commercial-use limit with a plan of people 220, invites 40, re-checks 50 and reserve 30. The people search stops for the month when its share is used.
+- **Scheduled small tasks** (`config/plan.json`): `accept-check` and `network-inventory` (your Connections, daily) and `visibility-recheck` (cohort re-reads on days 0, 1, 14, 28 and 42 once the experiment is started from the Network tab).
+- **Data:** `vis_obs`, `vis_hidden`, `seen_cards`, `my_connections` and `cohort_reads` in `data/people.db`, plus extra columns in `connect_queue`.
+- **Reports:** `node scripts/visibility-report.js` writes the brief's 7 files to `data/visibility/`.
+- **Daily fill** (planned and sent by the conductor, log `data/control.log`): uses the whole daily allowance (`fill.perDay`, 13 = ~91/week) by inviting random relevant people from the Network pool, one per company a day. Each invitation gets its own time spread across the day outside quiet windows (`not_before` in `connect_queue`, source `fill`). To stop it, set `fill.enabled` to false in `config/people-searches.json`.
+- **Acceptance check** (`src/tasks/accept-check.js`, schedule `accept-check` at 10:20 and 18:40, settings `acceptCheck` in `config/people-searches.json`):
+  - Timing: every invitation is first checked 24 h after it was sent. After that it is checked about daily for 2 weeks, every 3 days until day 30, then weekly until day 90.
+  - Each run:
+    1. reads Sent invitations, where still listed means pending;
+    2. reads your newest Connections, where found means accepted;
+    3. opens the profile only for invitations that left Sent without appearing in Connections, at most 5 a run, from the re-check share of the monthly allowance. "1st" means accepted, Connect shown again means not accepted.
+  - It opens nothing when no invitation is due.
+  - Verdicts are stored in `connect_queue.check_at`, `check_result` and `checks`. The Operations page shows accepted, pending and not-accepted counts, the acceptance rate and how many are due a check.
+  - It runs as kind `network`, so pausing searches doesn't stop it. A full hold does.
+  - It replaces the separate `invite-tracker` schedule entry, which is now off.
+  - Unconfirmed sends: when "Pending" isn't seen after the click, the sender looks again, then checks the More menu. A send that stays unconfirmed and never appears on the Sent page is put back in the queue (at most 3 tries) instead of counting as sent.
+  - On a profile, a visible Connect button or a Connect item under More means not accepted. A More menu alone proves nothing.
+- **Checking the card button:** before relying on in-place sending, `POST /run {"file":"src/tasks/connect-people.js","args":{"dryInPlace":"company/<slug>"}}` reports the card buttons it would click for queued people at that company, without clicking.
+
+## Accounts: where we stand with each events company
+
+http://127.0.0.1:9340/accounts. Design: `docs/design/account-coverage.md`; Phases A–F are built.
+
+- **Coverage ladder per company**, computed live from invitations, people and the outreach desk:
+  0 Unmapped · 1 Mapped · 2 Touched · 3 Foot in the door · 4 Partially covered (a decision-maker accepted, or 2 or more accepted) · 5 Covered (the size-band target accepted, including a decision-maker: micro 2, small and mid 3, large 4) · 6 Warm (a reply) · 7 Opportunity (a meeting).
+- **The page:**
+  - A ladder strip with the number of companies per stage. Click a stage to filter.
+  - A list with each company's stage, which roles we've reached (`DM`, `CH`, `IN`: accepted ✓, pending ⏳, queued …, no answer ○ or ✕, not invited •), its invitation funnel, accepted against target, the next step and the last contact.
+  - Click a company for its relationship map (people by role and status) and a timeline of invitations, acceptances, messages and account events.
+- **Linking invitations to companies:** every invitation is linked to its company when it's queued, and older ones are linked on read (from the person's company link, or the "at X" in their headline). Invitations to your own GTM network are set to `scope = 'network'` and left out.
+- **Storage:** `data/accounts.db` holds tiers, status, owners, events and **daily snapshots** (taken by the conductor after 06:00), so trends build over time.
+- The Operations page shows how many companies are at least partially covered.
+- **Research pool and need score (Phase B).** Settings are in `config/accounts.json`.
+  - **The pool** (`src/accounts/pool.js`): about 200 target or secondary events companies in NA, EU and AU, organisers first, 3–1,000 employees, not B2C, with no industry above 30%.
+  - **LinkedIn lane** (`src/tasks/collect-assets.js`, conductor kind `assets`, which takes turns with the people and company batches in `workMix`). For each company it reads the About page if it was never read, then the Posts tab and the Jobs tab. That's about 2–3 pages per company. It gives way to invitations at its safe steps, like every batch.
+  - **Website lane** (`scripts/web-assets.js`, its own headless Edge, kept running by the conductor). It reads the home page plus up to 5 pages about events, sponsors, exhibitors and the prospectus. It respects `robots.txt`, uses no LinkedIn pages, and pauses with Hold or `pause.js on assets`.
+  - **What's extracted** (`src/accounts/extract.js`, with word lists in the config): urgency phrases (stands left, deadline or early bird extended, selling, sold out), event launches, event dates and names, hiring for commercial roles, sponsors, exhibitors and partners (mentions, logos and outbound links), package prices, the prospectus link, followers and posting cadence. Everything is stored in `data/accounts.db` (`src/accounts/research.js`) with its evidence.
+  - **Need score** (`src/accounts/need.js`): 100 × the weighted sum of six factors: capacity (25%), unsold inventory (25%), timing (20%), deal value (10%), fit (10%) and access (10%). It's shown on the Accounts page (**Research pool** view, **Need** column, and a factor table with the evidence on each company's page). It stays "provisional" until the company has been researched.
+- **Focus 50 (Phase C)** (`src/accounts/focus.js`; settings under `focus` in `config/accounts.json`).
+  - **Tiers:**
+    - **Focus** (cap 50): approved accounts first, then the best by rank score.
+    - **Watch**: the next 150.
+    - **Explore**: everyone else.
+  - **Re-ranked** every hour by the conductor, after every team decision, and with the **Re-rank** button.
+  - **Rank score:**
+    - Researched companies: the need score.
+    - Not yet researched: the missing research factors take the average of researched companies, shrunk to a prior while few are researched. An unknown company ranks as an average one, not as zero.
+  - **Stability:**
+    - An unapproved ("provisional") Focus account only loses its place to a challenger at least `swapMargin` (5) points better.
+    - Approved accounts never leave without a person.
+  - **Approval queue** (Accounts page → *Approval queue*): the top 70 with rank, need, the strongest evidence, the next event and the stage. Actions:
+    - **Approve.** Refused when 50 are already approved.
+    - **Set aside / Release**, with a reason. "Not a fit" and "conflict" disqualify the account; the other reasons rest it for 30 or 90 days, then it can come back.
+    - **Undo.**
+    - **Owner.**
+  - **Provisional Focus accounts are worked as if approved**, so nothing waits for a person.
+  - **Fit warnings** (`fitWarnings` in `focus.js`) lower the rank score and show in red on the queue and the Focus list:
+    - dormant on LinkedIn: no post for 6 months (−10);
+    - a student or university event (−15);
+    - an event region outside NA, EU and AU in the name (−10);
+    - a consumer event (−10).
+
+    An account with a warning loses the swap-margin protection, and Watch accounts with a non-dormant warning get no invitations.
+  - **Owners:** set the three names in `focus.owners`. Focus accounts are shared round-robin by load until someone picks an owner. An automatic owner is cleared when the account leaves Focus.
+  - **On each company's page:** approve, set aside or release, owner, pause or resume, disqualify or requalify, and a team note. Every change is an account event in the timeline. The **You are** picker in the header records who made it.
+  - **Elsewhere:**
+    - Focus is the Accounts page's default view, with an owner filter.
+    - The Operations page shows how many Focus accounts are at least partially covered.
+    - The LinkedIn research lane re-reads Focus accounts first.
+- **People for Focus (Phase D)** (settings under `focus` in `config/people-searches.json`).
+  - **People batches take Focus accounts first**, best rank first: unread ones, then ones still missing a decision-maker (DM) or champion (CH).
+  - **Revisits use role words aimed at the empty slot.** DM: director, founder, managing director… CH: sponsorship, partnerships, marketing, delegate… They stop as soon as the slot is found: at most 2 words per slot, 3 passes, 14 days apart.
+  - **Skipped** when every member of the company was already seen.
+  - **Focus accounts keep up to 15 people**; others keep 5.
+  - **Every hour, people already seen** on a Focus account's People tab but not kept earlier are added for free, empty slots first.
+  - **Website team pages** are read for Focus accounts first.
+  - **Each pass** is an account event ("Focus people pass 1: looked for CH; found CH (searched sponsorship)").
+  - The **Focus view** shows how many accounts have both a DM and a CH.
+  - After Focus, people batches read **Watch accounts by rank**, then the usual order.
+- **The invitation allocator (Phase E)** (`src/accounts/allocator.js`; settings under `allocator` in `config/accounts.json`; `enabled: false` brings back the random fill). The daily fill still decides how many invitations go out today and when. The allocator decides **who**:
+  - **Focus 60%**, in waves:
+    1. the champion. In micro companies, or where no champion is known, the decision-maker;
+    2. the decision-maker, after an acceptance or day 5;
+    3. another function, after the DM accepts or day 10;
+    4. fill to the size-band target.
+  - **Watch 25%**: one thread per account. Accounts with an urgency or launch signal in the last 30 days go first.
+  - **Explore 15%**: the old random pick.
+  - **Fallback:** a tier with nobody eligible passes its share on (Focus → Watch → Explore).
+  - **Rules:** one invitation per account per day; at most 2 open per account; paused, disqualified and cold accounts are skipped.
+  - **Cold:** 2 unanswered and nothing accepted makes an account Cold. It rests 45 days, then comes back.
+  - **Insiders first:** someone whose headline names another organisation isn't used for the first two waves.
+  - **Location:** people located outside NA, EU and AU are never chosen; an unknown location is kept.
+  - **Choosing between people:** each choice is ranked by expected value = role value (DM 1.0, CH 0.8, IN 0.5, CO 0.2) × the coverage gap it closes × P(accept). P(accept) per role is learned from our own results: a Beta-binomial with a prior of 0.3.
+  - **Recording:** every choice is written to `allocator_log` and shown as an account event ("invite-planned"). Invitations carry `wave` and `slot`.
+  - **Visible on the pages:**
+    - Accounts → *Next step* shows each account's next wave, or why it waits.
+    - Operations shows today's invitations by tier.
+  - **Old random picks** still unsent were released when the allocator started.
+- **Learning loop (Phase F).**
+  - **Weekly review page** (http://127.0.0.1:9340/accounts/review, `src/accounts/review.js`). It shows:
+    - acceptance by role, tier, wave and experiment arm, each with a Beta estimate and 90% range, and "too early" until 30 are decided;
+    - the median days to acceptance;
+    - Focus ladder movement over the week, from the daily snapshots;
+    - the allocator's mix against plan.
+  - **Experiment:** each Focus account is fixed by a hash to *champion first* or *decision-maker first* for its opening invitation, until 2026-12-20 (`allocator.experiments.firstThread`).
+- **Account brief** (Accounts → a company → *Open the account brief*, or `/accounts/brief?key=…`, `src/accounts/brief.js`). One printable page for the owner:
+  - pitch angles derived from the facts, each with its evidence:
+    - unsold inventory;
+    - sales capacity while they hire;
+    - their selling window;
+    - lookalike prospecting from their current sponsors and exhibitors;
+    - a new event;
+    - delegate acquisition;
+    - deal value;
+    - a thin commercial team;
+  - their upcoming events and how many weeks away;
+  - who already buys from them: sponsors, partners, exhibitors, prices and the prospectus;
+  - the **market map**: the same organisations at other events we track;
+  - the need factors, their commercial team and open roles, the relationship (people by role and status), and what we still don't know.
+
+  It holds facts and angles only; message wording stays deferred.
+- **Needs attention** (a checkbox on the Accounts page) shows accounts with:
+  - a reply waiting, or someone accepted to message;
+  - invitations pending more than 14 days;
+  - Focus accounts stalled for more than 10 days, or with nobody left to invite.
+
+  Combine it with the owner filter for one person's to-do list.
+- **Sponsor and exhibitor cleaning** (`cleanOrg` in `src/accounts/extract.js`): the website lane drops cookie and site vendors, contact links, package names, image captions and the organiser itself.
+- **The website lane ignores quiet windows** (`policy.js`), because it never touches LinkedIn.
+- **Cleaner website text.** Links and logos are collected first. Then menus, headers, footers, cookie banners and countdowns are removed before the text is read for signals and quotes. Event dates still use the full page text, because they often sit in the header.
+- **Deep dossiers.** `scripts/deep-dossier.js` asks Exa 16 sourced questions per account (ownership, events, next dates, news, sales model, sponsors, audience, competitors, pain points, what the leaders have said, team and hiring, history, trends, marketing, calendar, numbers) and saves the evidence to `data/dossiers/<slug>.json`. The written dossier (`<slug>.md`: in one line, who they are, hooks, agency angle, risks, next steps, sources) shows on the account brief. `scripts/dossier-sources.js` appends the source list. Written for the 10 team-approved Focus accounts on 2026-11-24.
+- **Stretch days (2026-11-24).** A day on which LinkedIn work ran in at least 9 different clock hours may, on a random draw (50% a day, fixed by the date), exceed the daily quota a little: 2–4 more invitations, 10–25% more page budget, and the weekly invitation cap +5. Short days never stretch. LinkedIn limit and cooldown checks and `connectPerDay` are never relaxed. Settings: `config/pacing.json` allowances.stretch (`force` lists dates that always stretch); the day's state is `data/stretch.json` and `allowances.invites().stretch`.
+- **Champion-first rule (2026-11-24).** A decision-maker is invited only once a champion or another insider at the same company has already accepted, so the decision-maker sees a mutual connection. The old "DM after 5 days" timer is gone; while the gate is closed the allocator keeps adding champions and insiders (up to 2 open per account). The one exception is a micro company with no champion or insider known after 2 people searches. Random Explore picks are never decision-makers. The champion-vs-DM-first experiment is switched off. Setting: `config/accounts.json` allocator.championGate.
+- **Internet signals (Brave Search + Exa).** `src/accounts/searchlane.js`, run by the conductor every 15 minutes for Focus accounts by rank, then Watch (no LinkedIn pages, respects Hold). Brave news and web results give dated signals (funding or acquisition, expansion, trouble such as cancellation), next-edition dates and scale figures (attendees, exhibitors); Exa finds the sponsor and exhibit pages. A signal counts only when its own sentence names the company; plain "book a stand" text is left to the website lane. The brief shows the news list. Keys are in `data/secrets.json` (`brave`, `exa`); settings and monthly caps are in `config/accounts.json` under `brave`.
+- **Website guessing.** When it has nothing else to read, the website lane tries name-based domains for pool companies with no known website: `name.com`, `.co.uk`, `.com.au`, `.events` and similar.
+  - A guess is accepted only when the page title or site name contains the company name; parked domains are skipped.
+  - For short, generic names of 2 words or fewer ("Investor Summit"), the site must also link to the company's own LinkedIn page.
+  - Each company is tried once (fact `website_guess`).
+  - It uses no LinkedIn pages. A website from the LinkedIn About page, read later, replaces the guess.
+- **Market page** (http://127.0.0.1:9340/accounts/market, `src/accounts/market.js`):
+  - **Selling windows:** every upcoming event of the accounts on a timeline, with the 12–40-week band marked. Focus and Watch accounts in that band are listed first.
+  - **Shared buyers:** organisations that sponsor, exhibit at or partner with 2 or more *independent* events we track. Sister shows that share a quarter or more of their buyers count as one event family.
+- **Morning digest** (`src/accounts/digest.js`).
+  - Every day after 08:00 the conductor writes `data/digests/<day>.md` and shows a "Morning digest" notification.
+  - The live version is at http://127.0.0.1:9340/accounts/digest.
+  - **Needs a person today:**
+    - people to message, and replies waiting (held cards left out);
+    - per owner: Focus accounts, how many are at least partially covered, and what to act on.
+  - **The last 24 hours:**
+    - invitations sent by tier, and who accepted at which account;
+    - accounts that moved stage, and Focus changes;
+    - companies researched, new urgency or launch signals at Focus and Watch accounts, and problems.
+  - **Today:** invitations planned by tier.
+
+## Outreach desk: first messages after an invitation is accepted
+
+http://127.0.0.1:9340/outreach (design: `docs/design/outreach-desk.md`, settings: `config/outreach.json`, read fresh)
+
+- **Who lands there:**
+  - invitations that were accepted (`connect_queue` state `accepted`);
+  - invitations that left Sent in the last 14 days, marked "probably accepted" until the Connections check confirms them;
+  - existing 1st-degree connections who work at a stored events company.
+  - The page syncs on every load, from data already stored. It never opens LinkedIn.
+- **Account hand-off rules** (account-coverage §4):
+  - Each card shows its account (tier, stage, owner, role) with a link to the account brief.
+  - **One conversation per account:** while someone at the company has been messaged or has replied, the others there show "⏸ Wait".
+  - **The champion goes first.** The decision-maker gets a first message only after the champion replies, or after 4 business days without a reply.
+  - Held cards sort to the end.
+- **Drafts:** written from the person's role and company.
+  - Organisers get one of four angles: sponsor and exhibitor sales, delegates, both, or Clay and CRM systems.
+  - Agencies, production, tech and service companies get the supplier angle (winning new clients).
+  - When someone isn't the buyer, the draft asks who to talk to.
+  - Every angle has a first message and 2 follow-ups. The A/B wordings stay balanced (least-used first), and each send records its wording, so **Stats** shows reply rates per wording.
+  - Checks: length (≤ 300 characters for the first message), one question at the end, no links, no unfilled `{placeholder}`.
+- **You send every message.**
+  1. **Copy & open chat** copies the text and opens the LinkedIn chat.
+  2. You paste it and send.
+  3. **Mark sent** records it.
+- **Cadence:**
+  - First message due within 48 h.
+  - Follow-ups come back after 4, then 7 business days.
+  - After the last one the contact closes as "no reply".
+  - **Replied**, **Meeting**, **Client**, **Not now**, **Skip**, **Snooze** and a note are available on each contact. The People status follows (contacted / replied / meeting / not now / skip).
+- **Data:**
+  - `outreach` holds one row per contact: stage, step, due date.
+  - `outreach_events` is an append-only log with channel, step, wording and text, in `data/people.db`.
+  - Email, which comes later, adds events with `channel = 'email'` to the same record.
+- **Visibility:** the nav bar shows a badge with the number to message, and the Operations page shows it next to the invitations.
+
+## Control plane: who starts browser work (design: `docs/design/control-plane.md`)
+
+- **One conductor** (`scripts/conductor.js`, log `data/control.log`, stop: create `data/conductor.stop`). It is the only process that starts browser work. Every ~20 s it:
+  - adds due work to the queue (`data/control.db`):
+    - timetable entries (`config/plan.json`);
+    - the next due invitation, picked in this order: your clicks, then the approved network plan, then the daily fill;
+    - background batches;
+    - Do-now requests;
+  - starts the most urgent item the policy allows;
+  - keeps the bridge and Edge up, and re-plans the daily fill.
+- **Priorities** (lower runs first):
+
+  | Priority | Work |
+  | --- | --- |
+  | 10 | Do now and your Connect clicks |
+  | 20 | invitations |
+  | 30 | small scheduled jobs |
+  | 40 | job sweeps |
+  | 50 | batches |
+  | 90 | posts |
+
+- **One policy** (`src/control/policy.js`) decides whether a kind of work may run now. It checks, in order: off the agenda, Hold or pause, LinkedIn cooldown, limits, quiet window, page budget, the invitation caps and the minimum gap between invitations, then the running item's stop flag.
+  - Kinds: `invite`, `people`, `companies`, `posts`, `jobs`, `network`, `assets`, `adhoc`.
+  - Tasks ask it at every safe step, so a long batch stops cleanly when it's held, when Stop is pressed, or when something at least 20 priority points more urgent is due (an invitation, a scheduled check). Its progress is already stored, and it carries on after the urgent item.
+  - Display code (the Operations page, the people page) may still read the pacing primitives directly to show state. Decisions go through the policy.
+- **Allowance pacer** (`src/control/allowances.js`, settings `allowances` in `config/pacing.json`, design §6): when the computer was off for part of the day, unused allowances are caught up, within safe ceilings.
+  - Invitations: today's target becomes the normal 13 plus the shortfall of the last 3 days, at most 1.5× (19), never above `connectPerDay` or the weekly cap. They go closer together when time is short, but never under 5 minutes apart.
+  - Page views: the daily budget gets the shortfall of the last 2 days, at most 1.5×. Rests between batches shrink, and long breaks are skipped, while today is behind its pace.
+  - The monthly people share goes first when it falls behind. The acceptance check opens more profiles while the re-check share is behind.
+  - Quiet windows are never skipped.
+  - The Operations page shows today's targets, the catch-up, the invitation gap and the monthly pace.
+- **One definition of invitation states, counts, caps and spacing** (`src/control/invitations.js`). No other file lists `connect_queue` states.
+- **Invitations sent in place:** an invitation for someone whose card is on the People tab that's already open is sent there, under the same policy, to save a page view.
+- **The bridge is unchanged.** It only runs what the conductor starts, plus manual `node scripts/run.js`.
+- **Rolling back:** see `scripts/retired/README.md`.
+
+## Pause / resume
+
+**Do something now** (`scripts/now.js`, log `data/now.log`): queues the job at the top. The running work stops at its next safe step, the job runs, and the rest carries on. Progress is kept in the stores, so resuming carries on where it stopped.
+
+- `node scripts/now.js run <task-file> [jsonArgs]`: runs the job now, even during a Hold, then everything resumes. Add `--hold` to hold everything else afterwards.
+- `node scripts/now.js hold` / `resume` / `status`. Hold stops everything, scheduled jobs included. Resume puts back any pause that was in place before the Hold.
+- **Stop current job** on the Operations page (`POST /api/ops/stop`) ends the job running in the browser at its next page action, for example a job sweep. Its browser calls fail with "stopped by you" until the bridge is idle, and then they're restored. No restart is needed.
+- The job gets `ignoreQuiet: true` unless its args say otherwise. Any task module works, including a one-off snippet in `scripts/dev/`.
+
+To skip the quiet window you are in (for example, starting before the night window ends), run `node -e "import('./src/pacing.js').then(p=>p.skipQuiet(3))"`, which writes `data/quiet-skip.json`. The conductor notices within a minute.
+
+`node scripts/pause.js on [posts|companies|people|jobs|network ...]` pauses the named kinds of work, or everything if none are named. `jobs` is the job sweep, which stops between searches. `network` covers the acceptance check, Sent invitations and Connections reads. The search in progress finishes and nothing new starts. It writes `data/pause.json` and records progress in `data/pause-snapshot.json`.
+
+To switch a kind of work off until further notice, list it in `config/work.json` (`"off": ["posts"]`). It then counts as paused everywhere, and `pause.js off` or `now.js resume` leave it off. The post search is currently off.
+
+`node scripts/pause.js off` resumes. `node scripts/pause.js` shows what is paused and where each kind stands.

@@ -1,0 +1,95 @@
+{
+  "about": "Runner-level pacing for all background LinkedIn work (posts + companies), in this computer's local time. Quiet windows move by up to +/- jitterMin each day (fixed per day). After every 3-5 batches there is a long break. If LinkedIn shows a security check / unusual-activity / limit page, everything stops for cooldownHours and you get a notification; nothing tries to get past it.",
+  "quietWindows": [
+    {
+      "label": "night",
+      "from": "01:30",
+      "to": "08:30",
+      "jitterMin": 45
+    },
+    {
+      "label": "lunch",
+      "from": "13:30",
+      "to": "14:20",
+      "jitterMin": 20
+    },
+    {
+      "label": "evening",
+      "from": "19:45",
+      "to": "20:40",
+      "jitterMin": 20
+    }
+  ],
+  "restMinutes": {
+    "posts": [
+      10,
+      25
+    ],
+    "people": [
+      8,
+      18
+    ],
+    "companies": [
+      8,
+      18
+    ]
+  },
+  "workMix": [
+    "people",
+    "assets",
+    "people",
+    "assets"
+  ],
+  "_workMixNote": "order the conductor takes kinds of work in; a kind listed twice gets twice the turns (assets = account research, Phase B; posts is off in config/work.json). Read fresh. 2026-11-25: companies removed (discovery of new companies is not needed while the Focus accounts are being worked; add it back to resume).",
+  "longBreakEveryBatches": [
+    3,
+    5
+  ],
+  "longBreakMinutes": [
+    40,
+    90
+  ],
+  "cooldownHours": [
+    4,
+    6
+  ],
+  "allowances": {
+    "invites": {
+      "carryDays": 3,
+      "maxFactor": 1.5,
+      "minGapFloorMinutes": 5
+    },
+    "pages": {
+      "carryDays": 2,
+      "maxFactor": 1.5
+    },
+    "monthly": {
+      "behindShare": 0.1
+    },
+    "rests": {
+      "behindFrom": 0.1,
+      "minFactor": 0.35,
+      "skipLongBreakFrom": 0.2
+    },
+    "stretch": {
+      "_about": "Stretch days (allowances.js): on a day when LinkedIn work ran in at least minHours different clock hours AND a per-day random draw (chance) comes up, the daily quota may be exceeded a little: invitesExtra more invitations, pagesFactor x the page budget, and the weekly invitation cap +weekExtra. Short days never stretch. LinkedIn limit / cooldown and connectPerDay are never relaxed.",
+      "enabled": true,
+      "minHours": 9,
+      "chance": 0.5,
+      "invitesExtra": [
+        2,
+        4
+      ],
+      "pagesFactor": [
+        1.1,
+        1.25
+      ],
+      "weekExtra": 5,
+      "force": [
+        "2026-11-24"
+      ],
+      "_force": "Dates that always stretch (if the day is long enough). 2026-11-24: the team asked for it after a 13-hour working day."
+    }
+  },
+  "_allowancesNote": "Allowance pacer (src/control/allowances.js): unused daily invitations and page views from the last carryDays days (computer off) are added to today, at most maxFactor x the normal daily amount and never above connectPerDay / the weekly cap. When time is short, invitations go closer together (not below minGapFloorMinutes), rests between batches shrink (not below minFactor) and long breaks are skipped. A monthly share more than behindShare behind its pace goes first. Quiet windows are never skipped."
+}

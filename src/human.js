@@ -1,0 +1,72 @@
+// Randomised, deliberately uneven pacing between browser events.
+import { settings } from './settings.js';
+
+const rand = (min, max) => min + Math.random() * (max - min);
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Sleep for a random duration of the given kind; sometimes adds an "awkward" long pause. */
+export async function pause(kind = 'action') {
+  const d = settings.delays;
+  const [min, max] = d[kind] ?? d.action;
+  let ms = rand(min, max);
+  if (kind !== 'micro' && Math.random() < d.awkwardChance) ms += rand(...d.awkward);
+  await sleep(ms);
+  return Math.round(ms);
+}
+
+/** Move the mouse to an element along a few uneven steps, hesitate, then click. */
+export async function humanClick(page, locator) {
+  await locator.scrollIntoViewIfNeeded().catch(() => {});
+  await pause('micro');
+  const box = await locator.boundingBox();
+  if (box) {
+    const x = box.x + box.width * rand(0.25, 0.75);
+    const y = box.y + box.height * rand(0.3, 0.7);
+    await page.mouse.move(x + rand(-90, 90), y + rand(-60, 60), { steps: Math.round(rand(4, 9)) });
+    await pause('micro');
+    await page.mouse.move(x, y, { steps: Math.round(rand(6, 14)) });
+    await pause('micro');
+    await page.mouse.click(x, y, { delay: Math.round(rand(40, 140)) });
+  } else {
+    await locator.click();
+  }
+  await pause('action');
+}
+
+/** Type text one character at a time with uneven gaps and the odd mid-word stall. */
+export async function humanType(page, locator, text, { clear = true } = {}) {
+  await humanClick(page, locator);
+  if (clear) {
+    await page.keyboard.press('Control+A');
+    await pause('micro');
+    await page.keyboard.press('Delete');
+    await pause('micro');
+  }
+  const [min, max] = settings.delays.typingPerChar;
+  for (const ch of text) {
+    await page.keyboard.type(ch);
+    await sleep(rand(min, max));
+    if (Math.random() < 0.06) await sleep(rand(400, 1300));
+  }
+  await pause('action');
+}
+
+/** Scroll a scrollable element (or the page) in uneven wheel bursts. */
+export async function humanScroll(page, locator, totalPx = 1200) {
+  if (locator) {
+    const box = await locator.boundingBox();
+    if (box) await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 300), { steps: 7 });
+  }
+  let done = 0;
+  while (done < totalPx) {
+    const step = Math.round(rand(140, 520));
+    await page.mouse.wheel(0, step);
+    done += step;
+    await sleep(rand(180, 900));
+    if (Math.random() < 0.12) {
+      await page.mouse.wheel(0, -Math.round(rand(60, 200))); // small scroll-back
+      await sleep(rand(500, 1600));
+    }
+  }
+  await pause('action');
+}

@@ -1,0 +1,7 @@
+{
+  "_note": "Kinds of background work switched off until further notice (posts | jobs | companies | people). The runner and running batches treat these as paused. Remove a kind to turn it back on.",
+  "off": [
+    "posts",
+    "jobs"
+  ]
+}

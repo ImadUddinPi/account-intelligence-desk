@@ -1,0 +1,587 @@
+{
+  "about": "Events-industry company discovery, sized to run for about 4 days in the background. Queries = terms x locations (src/company-plan.js): priority 1 terms run in every campaign location, priority 2 in the first pri2Geos, priority 3 worldwide only. 'Events Services' terms search inside that LinkedIn industry (dense, mostly relevant; LinkedIn matches mainly on company names, so short words work best); terms without an industry search everywhere (agencies/suppliers filed under marketing, AV, software...). Terms that prove noisy, redundant or empty are skipped automatically. Edit 'campaign' to retarget.",
+  "defaults": {
+    "maxPages": 3,
+    "maxPagesIndustrySweep": 5,
+    "queriesPerBatch": 6,
+    "enrichPerBatch": 14,
+    "enrichMinScore": 30,
+    "stopWhenPageAddsFewerRelevant": 2,
+    "noisyAfterQueries": 2,
+    "noisyRelevantShare": 0.15,
+    "redundantShare": 0.9,
+    "dailyPageBudget": 500
+  },
+  "campaign": {
+    "name": "events-exhaustive-4day",
+    "geos": [
+      "Worldwide",
+      "United Kingdom",
+      "United States",
+      "Australia",
+      "Germany",
+      "Canada",
+      "Netherlands",
+      "France",
+      "Spain"
+    ],
+    "regions": ["NA", "EU", "AU"],
+    "_regionsNote": "About pages are only opened for companies located in these regions (src/regions.js); unknown locations are kept",
+    "_geosNote": "target regions only: North America, Europe, Australia (no Asia/Middle East, Africa, Latin America). 2026-11-19: removed UAE, Saudi Arabia, Singapore, India, South Africa.",
+    "pri2Geos": 5,
+    "pri3Geos": 1,
+    "maxPriority": 3,
+    "categories": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+    ],
+    "audience": "both",
+    "companySize": [],
+    "includeAdjacent": true,
+    "enrich": true,
+    "minScore": 45
+  },
+  "geos": {
+    "Worldwide": null,
+    "United Kingdom": "101165590",
+    "United States": "103644278",
+    "United Arab Emirates": "104305776",
+    "Saudi Arabia": "100459316",
+    "Singapore": "102454443",
+    "Australia": "101452733",
+    "Germany": "101282230",
+    "India": "102713980",
+    "South Africa": "104035573",
+    "Canada": "101174742",
+    "Netherlands": "102890719",
+    "France": "105015875",
+    "Spain": "105646813",
+    "Hong Kong": "103291313",
+    "Malaysia": "106808692",
+    "Philippines": "103121230",
+    "Pakistan": "101022442",
+    "EMEA": "91000007",
+    "APAC": "91000003"
+  },
+  "companySizes": {
+    "1-10": "B",
+    "11-50": "C",
+    "51-200": "D",
+    "201-500": "E",
+    "501-1000": "F",
+    "1001-5000": "G",
+    "5001-10000": "H",
+    "10001+": "I"
+  },
+  "industries": {
+    "Events Services": "110",
+    "Advertising Services": "80",
+    "Marketing Services": "1862",
+    "Public Relations and Communications Services": "98",
+    "Media Production": "126",
+    "Entertainment Providers": "28",
+    "Leisure, Travel & Tourism": "30"
+  },
+  "categories": {
+    "A": "Core event organizers",
+    "B": "B2B events",
+    "C": "B2C events",
+    "D": "Experiential & brand activation",
+    "E": "Event infrastructure & services",
+    "F": "Adjacent & hidden"
+  },
+  "terms": [
+    {
+      "q": "events",
+      "cat": "A",
+      "pri": 1,
+      "industry": "Events Services"
+    },
+    {
+      "q": "conference",
+      "cat": "A",
+      "pri": 1,
+      "industry": "Events Services",
+      "audience": "B2B"
+    },
+    {
+      "q": "exhibition",
+      "cat": "A",
+      "pri": 1,
+      "industry": "Events Services",
+      "audience": "B2B"
+    },
+    {
+      "q": "expo",
+      "cat": "A",
+      "pri": 1,
+      "industry": "Events Services"
+    },
+    {
+      "q": "summit",
+      "cat": "B",
+      "pri": 1,
+      "industry": "Events Services",
+      "audience": "B2B"
+    },
+    {
+      "q": "festival",
+      "cat": "C",
+      "pri": 1,
+      "industry": "Events Services",
+      "audience": "B2C"
+    },
+    {
+      "q": "awards",
+      "cat": "B",
+      "pri": 1,
+      "industry": "Events Services",
+      "audience": "B2B"
+    },
+    {
+      "q": "productions",
+      "cat": "E",
+      "pri": 1,
+      "industry": "Events Services"
+    },
+    {
+      "q": "experiential",
+      "cat": "D",
+      "pri": 1
+    },
+    {
+      "q": "brand activation",
+      "cat": "D",
+      "pri": 1
+    },
+    {
+      "q": "event production",
+      "cat": "E",
+      "pri": 1
+    },
+    {
+      "q": "exhibition stand",
+      "cat": "E",
+      "pri": 1
+    },
+    {
+      "q": "event technology",
+      "cat": "E",
+      "pri": 1
+    },
+    {
+      "q": "destination management",
+      "cat": "F",
+      "pri": 1,
+      "adjacent": true
+    },
+    {
+      "q": "event management",
+      "cat": "A",
+      "pri": 2,
+      "industry": "Events Services"
+    },
+    {
+      "q": "congress",
+      "cat": "A",
+      "pri": 2,
+      "industry": "Events Services",
+      "audience": "B2B"
+    },
+    {
+      "q": "forum",
+      "cat": "B",
+      "pri": 2,
+      "industry": "Events Services",
+      "audience": "B2B"
+    },
+    {
+      "q": "trade show",
+      "cat": "A",
+      "pri": 2,
+      "industry": "Events Services",
+      "audience": "B2B"
+    },
+    {
+      "q": "meetings",
+      "cat": "B",
+      "pri": 2,
+      "industry": "Events Services",
+      "audience": "B2B"
+    },
+    {
+      "q": "experience",
+      "cat": "D",
+      "pri": 2,
+      "industry": "Events Services"
+    },
+    {
+      "q": "live",
+      "cat": "C",
+      "pri": 2,
+      "industry": "Events Services"
+    },
+    {
+      "q": "show",
+      "cat": "A",
+      "pri": 2,
+      "industry": "Events Services"
+    },
+    {
+      "q": "incentive",
+      "cat": "F",
+      "pri": 2,
+      "industry": "Events Services",
+      "adjacent": true
+    },
+    {
+      "q": "events",
+      "cat": "D",
+      "pri": 2,
+      "industry": "Advertising Services"
+    },
+    {
+      "q": "events",
+      "cat": "D",
+      "pri": 2,
+      "industry": "Marketing Services"
+    },
+    {
+      "q": "events",
+      "cat": "F",
+      "pri": 2,
+      "industry": "Public Relations and Communications Services",
+      "adjacent": true
+    },
+    {
+      "q": "events",
+      "cat": "E",
+      "pri": 2,
+      "industry": "Media Production"
+    },
+    {
+      "q": "events",
+      "cat": "C",
+      "pri": 2,
+      "industry": "Entertainment Providers",
+      "audience": "B2C"
+    },
+    {
+      "q": "festival",
+      "cat": "C",
+      "pri": 2,
+      "industry": "Entertainment Providers",
+      "audience": "B2C"
+    },
+    {
+      "q": "events",
+      "cat": "F",
+      "pri": 3,
+      "industry": "Leisure, Travel & Tourism",
+      "adjacent": true
+    },
+    {
+      "q": "MICE",
+      "cat": "F",
+      "pri": 2,
+      "adjacent": true
+    },
+    {
+      "q": "DMC",
+      "cat": "F",
+      "pri": 2,
+      "adjacent": true
+    },
+    {
+      "q": "conference organiser",
+      "cat": "A",
+      "pri": 2,
+      "audience": "B2B"
+    },
+    {
+      "q": "exhibition organiser",
+      "cat": "A",
+      "pri": 2,
+      "audience": "B2B"
+    },
+    {
+      "q": "corporate events",
+      "cat": "B",
+      "pri": 2,
+      "audience": "B2B"
+    },
+    {
+      "q": "B2B events",
+      "cat": "B",
+      "pri": 2,
+      "audience": "B2B"
+    },
+    {
+      "q": "music festival",
+      "cat": "C",
+      "pri": 2,
+      "audience": "B2C"
+    },
+    {
+      "q": "sports events",
+      "cat": "C",
+      "pri": 2,
+      "audience": "B2C"
+    },
+    {
+      "q": "experiential agency",
+      "cat": "D",
+      "pri": 2
+    },
+    {
+      "q": "live marketing",
+      "cat": "D",
+      "pri": 2
+    },
+    {
+      "q": "event marketing agency",
+      "cat": "D",
+      "pri": 2
+    },
+    {
+      "q": "audio visual events",
+      "cat": "E",
+      "pri": 2
+    },
+    {
+      "q": "event staffing",
+      "cat": "E",
+      "pri": 2
+    },
+    {
+      "q": "booth design",
+      "cat": "E",
+      "pri": 2
+    },
+    {
+      "q": "ticketing platform",
+      "cat": "E",
+      "pri": 2
+    },
+    {
+      "q": "event registration",
+      "cat": "E",
+      "pri": 2
+    },
+    {
+      "q": "virtual events platform",
+      "cat": "E",
+      "pri": 2
+    },
+    {
+      "q": "event organiser",
+      "cat": "A",
+      "pri": 3
+    },
+    {
+      "q": "event organizer",
+      "cat": "A",
+      "pri": 3
+    },
+    {
+      "q": "professional conference organiser",
+      "cat": "A",
+      "pri": 3
+    },
+    {
+      "q": "trade show organizer",
+      "cat": "A",
+      "pri": 3
+    },
+    {
+      "q": "events company",
+      "cat": "A",
+      "pri": 3
+    },
+    {
+      "q": "business events",
+      "cat": "B",
+      "pri": 3,
+      "audience": "B2B"
+    },
+    {
+      "q": "executive summit",
+      "cat": "B",
+      "pri": 3,
+      "audience": "B2B"
+    },
+    {
+      "q": "hosted buyer",
+      "cat": "B",
+      "pri": 3,
+      "audience": "B2B"
+    },
+    {
+      "q": "industry events",
+      "cat": "B",
+      "pri": 3,
+      "audience": "B2B"
+    },
+    {
+      "q": "incentive travel",
+      "cat": "B",
+      "pri": 3,
+      "audience": "B2B"
+    },
+    {
+      "q": "investor conference",
+      "cat": "B",
+      "pri": 3,
+      "audience": "B2B"
+    },
+    {
+      "q": "roundtable events",
+      "cat": "B",
+      "pri": 3,
+      "audience": "B2B"
+    },
+    {
+      "q": "partner events",
+      "cat": "B",
+      "pri": 3,
+      "audience": "B2B"
+    },
+    {
+      "q": "food festival",
+      "cat": "C",
+      "pri": 3,
+      "audience": "B2C"
+    },
+    {
+      "q": "consumer show",
+      "cat": "C",
+      "pri": 3,
+      "audience": "B2C"
+    },
+    {
+      "q": "concert promoter",
+      "cat": "C",
+      "pri": 3,
+      "audience": "B2C"
+    },
+    {
+      "q": "ticketed events",
+      "cat": "C",
+      "pri": 3,
+      "audience": "B2C"
+    },
+    {
+      "q": "fan convention",
+      "cat": "C",
+      "pri": 3,
+      "audience": "B2C"
+    },
+    {
+      "q": "lifestyle expo",
+      "cat": "C",
+      "pri": 3,
+      "audience": "B2C"
+    },
+    {
+      "q": "community events",
+      "cat": "C",
+      "pri": 3,
+      "audience": "B2C"
+    },
+    {
+      "q": "live entertainment",
+      "cat": "C",
+      "pri": 3,
+      "audience": "B2C"
+    },
+    {
+      "q": "brand experience agency",
+      "cat": "D",
+      "pri": 3
+    },
+    {
+      "q": "immersive experiences",
+      "cat": "D",
+      "pri": 3
+    },
+    {
+      "q": "roadshow",
+      "cat": "D",
+      "pri": 3
+    },
+    {
+      "q": "pop-up activation",
+      "cat": "D",
+      "pri": 3
+    },
+    {
+      "q": "event logistics",
+      "cat": "E",
+      "pri": 3
+    },
+    {
+      "q": "event app",
+      "cat": "E",
+      "pri": 3
+    },
+    {
+      "q": "lead retrieval",
+      "cat": "E",
+      "pri": 3
+    },
+    {
+      "q": "event furniture hire",
+      "cat": "E",
+      "pri": 3
+    },
+    {
+      "q": "venue sourcing",
+      "cat": "E",
+      "pri": 3
+    },
+    {
+      "q": "stage hire",
+      "cat": "E",
+      "pri": 3
+    },
+    {
+      "q": "event rentals",
+      "cat": "E",
+      "pri": 3
+    },
+    {
+      "q": "B2B media events",
+      "cat": "F",
+      "pri": 3,
+      "adjacent": true
+    },
+    {
+      "q": "business media conferences",
+      "cat": "F",
+      "pri": 3,
+      "adjacent": true
+    },
+    {
+      "q": "trade association exhibition",
+      "cat": "F",
+      "pri": 3,
+      "adjacent": true
+    },
+    {
+      "q": "PR agency events",
+      "cat": "F",
+      "pri": 3,
+      "adjacent": true
+    },
+    {
+      "q": "conference venue",
+      "cat": "F",
+      "pri": 3,
+      "adjacent": true
+    }
+  ]
+}

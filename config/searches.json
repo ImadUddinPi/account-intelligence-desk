@@ -1,0 +1,170 @@
+{
+  "_help": "geoId comes from the location typeahead (Pakistan = 101022442, London Area = 90009496; regions: EMEA 91000007, EU 91000000, APAC 91000003, US 103644278). LinkedIn has no working 'Worldwide' location in this search, so 'anywhere' is covered region by region. distance is in miles. Filter labels must match LinkedIn's exactly (see src/selectors.js FILTERS). titleMatch (regex) limits which jobs are opened for their description.",
+  "searches": [
+    {
+      "name": "gtm-remote-pakistan-24h",
+      "enabled": true,
+      "keywords": "GTM",
+      "geoId": 101022442,
+      "maxPages": 4,
+      "maxNewPerRun": 60,
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "gtm-remote-emea-24h",
+      "enabled": true,
+      "keywords": "GTM",
+      "geoId": 91000007,
+      "maxPages": 4,
+      "maxNewPerRun": 40,
+      "titleMatch": "\\bGTM\\b|go[- ]to[- ]market",
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "gtm-remote-eu-24h",
+      "enabled": true,
+      "keywords": "GTM",
+      "geoId": 91000000,
+      "maxPages": 4,
+      "maxNewPerRun": 40,
+      "titleMatch": "\\bGTM\\b|go[- ]to[- ]market",
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "gtm-remote-apac-24h",
+      "enabled": true,
+      "keywords": "GTM",
+      "geoId": 91000003,
+      "maxPages": 4,
+      "maxNewPerRun": 40,
+      "titleMatch": "\\bGTM\\b|go[- ]to[- ]market",
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "gtm-remote-us-24h",
+      "enabled": true,
+      "keywords": "GTM",
+      "geoId": 103644278,
+      "maxPages": 4,
+      "maxNewPerRun": 40,
+      "titleMatch": "\\bGTM\\b|go[- ]to[- ]market",
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "automation-remote-pakistan-24h",
+      "enabled": true,
+      "keywords": "\"AI automation\" OR \"workflow automation\" OR \"marketing automation\" OR \"sales automation\" OR \"automation specialist\" OR \"automation engineer\" OR n8n OR Zapier OR \"Make.com\"",
+      "geoId": 101022442,
+      "maxPages": 4,
+      "maxNewPerRun": 60,
+      "titleMatch": "^(?!.*\\b(QA|test|testing|SDET|industrial|PLC|controls?|robotics|manufacturing|electrical)\\b).*(automation|n8n|zapier|make\\.com|workflow|AI agent)",
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "automation-remote-emea-24h",
+      "enabled": true,
+      "keywords": "\"AI automation\" OR \"workflow automation\" OR \"marketing automation\" OR \"sales automation\" OR \"automation specialist\" OR \"automation engineer\" OR n8n OR Zapier OR \"Make.com\"",
+      "geoId": 91000007,
+      "maxPages": 4,
+      "maxNewPerRun": 40,
+      "titleMatch": "^(?!.*\\b(QA|test|testing|SDET|industrial|PLC|controls?|robotics|manufacturing|electrical)\\b).*(automation|n8n|zapier|make\\.com|workflow|AI agent)",
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "automation-remote-eu-24h",
+      "enabled": true,
+      "keywords": "\"AI automation\" OR \"workflow automation\" OR \"marketing automation\" OR \"sales automation\" OR \"automation specialist\" OR \"automation engineer\" OR n8n OR Zapier OR \"Make.com\"",
+      "geoId": 91000000,
+      "maxPages": 4,
+      "maxNewPerRun": 40,
+      "titleMatch": "^(?!.*\\b(QA|test|testing|SDET|industrial|PLC|controls?|robotics|manufacturing|electrical)\\b).*(automation|n8n|zapier|make\\.com|workflow|AI agent)",
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "automation-remote-apac-24h",
+      "enabled": true,
+      "keywords": "\"AI automation\" OR \"workflow automation\" OR \"marketing automation\" OR \"sales automation\" OR \"automation specialist\" OR \"automation engineer\" OR n8n OR Zapier OR \"Make.com\"",
+      "geoId": 91000003,
+      "maxPages": 4,
+      "maxNewPerRun": 40,
+      "titleMatch": "^(?!.*\\b(QA|test|testing|SDET|industrial|PLC|controls?|robotics|manufacturing|electrical)\\b).*(automation|n8n|zapier|make\\.com|workflow|AI agent)",
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "automation-remote-us-24h",
+      "enabled": true,
+      "keywords": "\"AI automation\" OR \"workflow automation\" OR \"marketing automation\" OR \"sales automation\" OR \"automation specialist\" OR \"automation engineer\" OR n8n OR Zapier OR \"Make.com\"",
+      "geoId": 103644278,
+      "maxPages": 4,
+      "maxNewPerRun": 40,
+      "titleMatch": "^(?!.*\\b(QA|test|testing|SDET|industrial|PLC|controls?|robotics|manufacturing|electrical)\\b).*(automation|n8n|zapier|make\\.com|workflow|AI agent)",
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote"
+        ]
+      }
+    },
+    {
+      "name": "example-gtm-engineer-london",
+      "enabled": false,
+      "keywords": "GTM engineer",
+      "geoId": 90009496,
+      "filters": {
+        "datePosted": "Past 24 hours",
+        "workplaceType": [
+          "Remote",
+          "Hybrid"
+        ],
+        "employmentType": [
+          "Full-time"
+        ]
+      }
+    }
+  ]
+}

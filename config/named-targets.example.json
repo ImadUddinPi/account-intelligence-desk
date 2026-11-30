@@ -1,0 +1,15 @@
+{
+  "_about": "Example: people named in research as commercial contacts of an account. Copy to named-targets.json and edit.",
+  "maxPerPass": 2,
+  "retryDays": 45,
+  "accounts": {
+    "company/example-expo": [
+      {
+        "name": "Jane Example",
+        "role": "Director of Partnerships",
+        "slot": "CH"
+      }
+    ]
+  },
+  "perAccount": {}
+}

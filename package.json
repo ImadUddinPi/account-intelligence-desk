@@ -1,0 +1,25 @@
+{
+  "name": "account-intelligence-desk",
+  "version": "1.0.0",
+  "description": "Account research and paced outreach engine for the events industry: your own Edge, human timing, sourced facts.",
+  "scripts": {
+    "bridge": "node src/bridge.js",
+    "check": "node scripts/check-connection.js",
+    "walkthrough": "node scripts/run.js src/tasks/walkthrough.js",
+    "search": "node scripts/run.js src/tasks/run-searches.js",
+    "dashboard": "powershell -NoProfile -Command Start-Process http://127.0.0.1:9340/",
+    "autostart:install": "powershell -NoProfile -File scripts/autostart.ps1 install",
+    "autostart:remove": "powershell -NoProfile -File scripts/autostart.ps1 remove",
+    "jobs": "node scripts/jobs.js",
+    "export": "node scripts/jobs.js export",
+    "json": "node scripts/jobs.js json"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "^1.65.1"
+  },
+  "private": true
+}
