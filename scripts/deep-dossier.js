@@ -1,5 +1,5 @@
 // Deep research on chosen accounts (the team-approved Focus accounts, or keys given on the command line).
-// For each: ~16 questions from different angles, answered with sources by Exa's /answer endpoint, plus Brave news.
+// For each: ~16 questions from different angles, answered with sources by Exa's /answer endpoint, plus Serper news.
 // Raw evidence goes to data/dossiers/<slug>.json; a synthesis step (done by a person or by Claude) writes
 // data/dossiers/<slug>.md, which the account brief shows. Only public company names are sent out.
 //   node scripts/deep-dossier.js [--limit 10] [--only company/key,...] [--redo]

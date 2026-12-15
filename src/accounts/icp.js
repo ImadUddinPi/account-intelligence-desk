@@ -5,6 +5,7 @@
 //   score(icp, prof)       -> { score, tier, parts, reasons, missing }   weights and thresholds in config/icp.json
 //   tierCandidates(key, names) -> runs the above for a list and writes data/dossiers/<slug>.icp.json
 // "Unknown" is never turned into "no": it scores low-neutral, is listed under `missing`, and caps the tier at B.
+import { exaPost } from '../exa.js';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../settings.js';
@@ -107,12 +108,11 @@ export async function profile(name, icp, { redo = false } = {}) {
   const geoKey = (icp.geo.countries.join('+') || 'any') + (icp.geo.global ? '+global' : '');
   const id = `${name}|${geoKey}`;
   if (cache[id] && !redo) return cache[id];
-  const key = J('data/secrets.json').exa;
   const where = icp.geo.global ? 'its target markets' : icp.geo.countries.join(' and ') || 'the account\'s home market';
   const q = `About the company "${name}": answer in short labelled lines, only from public sources, writing UNKNOWN where a source does not say. HQ: country and city. SIZE: employees (a number) and revenue. SECTOR: what it does. GEO: does it have offices, plants, customers, distribution or a sales team in ${where}? Start the line with Yes, No or UNKNOWN, then the evidence. EVENTS: does it sponsor or exhibit at conferences or trade shows in ${where} or North America? Start with Yes, No or UNKNOWN, then name some.`;
   let r;
   for (let t = 0; t < 2 && !r?.answer; t++) {
-    r = await fetch('https://api.exa.ai/answer', { method: 'POST', headers: { 'x-api-key': key, 'content-type': 'application/json' }, body: JSON.stringify({ query: q, text: false }), signal: AbortSignal.timeout(90000) }).then((x) => x.json()).catch(() => null);
+    r = await exaPost('answer', { query: q, text: false }, { timeout: 90000 }).then((x) => x.json()).catch(() => null);
     if (!r?.answer) await sleep(2500);
   }
   const text = String(r?.answer ?? '').replace(/\s*\[\d+\]/g, '').trim();

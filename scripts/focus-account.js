@@ -1,4 +1,4 @@
-// One account, every lane, now: technology and email set-up, page snapshot, news and edition dates from the web (Brave/Exa),
+// One account, every lane, now: technology and email set-up, page snapshot, news and edition dates from the web (Serper/Exa),
 // and a LinkedIn pass (About, Posts, Jobs) queued ahead of the routine batches. Deliberately ignores tier and freshness.
 // Deep research (scripts/deep-dossier.js), rival sponsors (competitor-sponsors.js) and people sheets (person-facts.js) are run separately.
 //   node scripts/focus-account.js company/<key>

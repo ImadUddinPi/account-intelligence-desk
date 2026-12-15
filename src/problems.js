@@ -45,26 +45,33 @@ export async function problems({ hours = 24 } = {}) {
   const since = Date.now() - hours * 3600e3;
 
   // search lanes: failures in the control log, grouped by provider and HTTP status
+  // a failure only counts if no search has worked since it (the lane retries every 15 minutes)
   const fails = new Map();
-  let lastOk = null;
+  const all = [];
+  let lastOk = 0;
   for (const l of tailLines(data('control.log'))) {
     const t = stampOf(l);
     if (t == null || t < since) continue;
-    const m = l.match(/search failed for (.+?): (Brave|Exa|Companies House)[ :]*(\d{3})?/i);
-    if (m) {
-      const k = `${m[2]} ${m[3] ?? 'error'}`;
-      const e = fails.get(k) ?? { n: 0, last: 0, names: new Set() };
-      e.n++;
-      e.last = Math.max(e.last, t);
-      e.names.add(m[1]);
-      fails.set(k, e);
-    } else if (/search (ok|done)|searched /i.test(l)) lastOk = t;
+    const m = l.match(/search failed for (.+?): (Serper|Brave|Exa|Companies House)[ :]*(\d{3})?/i);
+    if (m) all.push({ t, name: m[1], k: `${m[2]} ${m[3] ?? 'error'}` });
+    else if (/ search: (focus|watch)/i.test(l)) lastOk = Math.max(lastOk, t);
+  }
+  for (const f of all.filter((x) => x.t > lastOk)) {
+    const e = fails.get(f.k) ?? { n: 0, last: 0, names: new Set() };
+    e.n++;
+    e.last = Math.max(e.last, f.t);
+    e.names.add(f.name);
+    fails.set(f.k, e);
   }
   for (const [k, e] of fails) {
     const code = Number(k.split(' ')[1]);
     const at = new Date(e.last).toTimeString().slice(0, 5);
     out.push({ level: 'bad', text: `${k}: ${e.n} failed search(es) in ${hours} h across ${e.names.size} account(s), last at ${at}${HINT[code] ? ` (${HINT[code]})` : ''}` });
   }
+
+  try {
+    out.push(...(await fresh('config-check.js')).configProblems());
+  } catch {}
 
   // the conductor is the only starter of browser work
   if (!alive('conductor.lock')) out.push({ level: 'bad', text: 'the conductor is not running: nothing will start (node scripts/conductor.js)' });

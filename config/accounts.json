@@ -250,7 +250,7 @@
       "weight": 0.4,
       "halfLifeDays": 90,
       "sources": [
-        "brave"
+        "search"
       ],
       "phrases": [
         "raises",
@@ -273,7 +273,7 @@
       "weight": 0.3,
       "halfLifeDays": 60,
       "sources": [
-        "brave"
+        "search"
       ],
       "phrases": [
         "launches new",
@@ -294,7 +294,7 @@
       "weight": -0.4,
       "halfLifeDays": 90,
       "sources": [
-        "brave"
+        "search"
       ],
       "phrases": [
         "cancelled",
@@ -347,10 +347,12 @@
       52
     ]
   },
-  "brave": {
-    "_about": "Brave Search lane (src/accounts/brave.js): news and web snippets for the Focus and Watch accounts become signals, editions and a news list. Key in data/secrets.json. No LinkedIn pages.",
+  "search": {
+    "_about": "Search lane (src/accounts/searchlane.js, provider Serper = Google news and web, plus Exa for page content): news and web snippets for the Focus and Watch accounts become signals, editions and a news list. Key in data/secrets.json. No LinkedIn pages.",
     "enabled": true,
     "monthlyCap": 1800,
+    "exaMonthlyCap": 600,
+    "firecrawlMonthlyCap": 300,
     "perRun": 8,
     "everyMinutes": 15,
     "ttlDays": {

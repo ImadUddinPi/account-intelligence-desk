@@ -4,6 +4,7 @@
 // link text), become dated signals with the evidence. First visit stores a baseline only: a change needs two looks.
 // Plain HTTP fetch (no login, no LinkedIn); respects robots.txt disallow rules; a few pages per site, pauses between.
 //   changes signals: change.sponsor_added, change.sponsor_removed, change.pricing, change.team, change.page
+import { scrapeHtml } from '../firecrawl.js';
 import { createHash } from 'node:crypto';
 import { as_db } from './_db.js';
 
@@ -85,16 +86,18 @@ export async function check(companyKey, site) {
   const changes = [];
   let baseline = true;
   for (const url of list) {
-    let html;
+    let html = null;
     try {
       const r = await fetch(url, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(15000) });
-      if (!r.ok) continue;
-      html = (await r.text()).slice(0, 600000);
-    } catch {
-      continue;
+      if (r.ok) html = (await r.text()).slice(0, 600000);
+    } catch {}
+    let ls = html ? lines(html) : [];
+    if (ls.length < 3) {
+      // nothing readable (blocked, or the page is built by JavaScript): let Firecrawl render it, within its monthly cap
+      html = (await scrapeHtml(url))?.slice(0, 600000) ?? null;
+      ls = html ? lines(html) : [];
+      if (ls.length < 3) continue;
     }
-    const ls = lines(html);
-    if (ls.length < 3) continue;
     const nm = names(html);
     const hash = createHash('sha1').update(ls.join('\n')).digest('hex');
     const prev = db.prepare('SELECT * FROM page_snapshots WHERE company_key = ? AND url = ? ORDER BY at DESC LIMIT 1').get(companyKey, url);

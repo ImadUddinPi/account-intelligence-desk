@@ -1,0 +1,36 @@
+// Nightly backup: a consistent copy of every database in data/ (SQLite VACUUM INTO, safe while the system runs and
+// WAL files are in use) plus the written copy (data/copy). Secrets are never copied. One folder per day under
+// data/backups/, the newest 14 kept. Restore: stop the conductor and bridge, copy the files from a day's folder back
+// into data/ (drop the matching *-wal / *-shm files first). Run by hand with:  npm run backup
+import { existsSync, mkdirSync, readdirSync, rmSync, cpSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { root } from './settings.js';
+
+const KEEP = 14;
+export function backup() {
+  const data = path.join(root, 'data');
+  const day = new Date().toLocaleDateString('sv-SE');
+  const dir = path.join(data, 'backups', day);
+  mkdirSync(dir, { recursive: true });
+  let files = 0;
+  for (const f of readdirSync(data).filter((n) => n.endsWith('.db'))) {
+    const out = path.join(dir, f);
+    if (existsSync(out)) rmSync(out); // VACUUM INTO needs a new file; a second run the same day replaces it
+    const db = new DatabaseSync(path.join(data, f), { readOnly: true });
+    try {
+      db.exec(`VACUUM INTO '${out.replace(/'/g, "''")}'`);
+      files++;
+    } finally {
+      db.close();
+    }
+  }
+  if (existsSync(path.join(data, 'copy'))) {
+    cpSync(path.join(data, 'copy'), path.join(dir, 'copy'), { recursive: true });
+    files++;
+  }
+  const days = readdirSync(path.join(data, 'backups')).filter((n) => /^\d{4}-\d\d-\d\d$/.test(n)).sort();
+  const old = days.slice(0, Math.max(0, days.length - KEEP));
+  for (const d of old) rmSync(path.join(data, 'backups', d), { recursive: true, force: true });
+  return { day, files, pruned: old.length };
+}

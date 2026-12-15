@@ -1,4 +1,4 @@
-// Checks each claim in config/dossier-claims.json against independent sources: Brave web search for the claim plus an
+// Checks each claim in config/dossier-claims.json against independent sources: Serper (Google) web search for the claim plus an
 // Exa answer asked to confirm or contradict it. Output data/dossiers/verified.json: per claim a verdict
 // (confirmed / contradicted / unclear), the evidence sentence and sources. A person decides on anything not "confirmed".
 //   node scripts/verify-claims.js [--redo]

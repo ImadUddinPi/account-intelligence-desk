@@ -1,10 +1,10 @@
-// Internet signals for the accounts that matter (Focus first, then Watch): Brave Search (news + web snippets) and
+// Internet signals for the accounts that matter (Focus first, then Watch): Serper (Google news + web snippets) and
 // Exa (the content of the pages that answer "next edition / sponsorship / exhibit"). No LinkedIn pages, no browser.
 // Findings go through the same store as the other collectors (research.save): signals with a date and the sentence
 // that proves them, future editions, scale facts (attendees, exhibitors), and a short news list for the brief.
 //   run({say, max})  one round: the next `max` accounts whose search is due. Called by the conductor.
 //   usage()          calls this month per provider.
-// Keys are in data/secrets.json ({brave, exa}); settings in config/accounts.json "brave". Only public company and
+// Keys are in data/secrets.json ({serper, exa}); settings in config/accounts.json "search". Only public company and
 // event names are ever sent out.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,7 @@ import { root } from '../settings.js';
 import { db as cdb } from '../company-store.js';
 import * as as from './store.js';
 import * as rs from './research.js';
+import { exaPost, hasExa } from '../exa.js';
 import { phraseSignals, datesIn, slugOf } from './extract.js';
 
 as.db.exec(`CREATE TABLE IF NOT EXISTS search_usage (month TEXT, provider TEXT, n INTEGER, PRIMARY KEY (month, provider))`);
@@ -36,37 +37,47 @@ async function retry(fn) {
     return fn();
   }
 }
-async function brave(kind, q, { count: n = 10, fresh = null } = {}) {
-  const key = json('data/secrets.json').brave;
-  if (!key) throw new Error('no Brave key');
-  const u = new URL(`https://api.search.brave.com/res/v1/${kind}/search`);
-  u.searchParams.set('q', q);
-  u.searchParams.set('count', String(n));
-  if (fresh) u.searchParams.set('freshness', fresh);
-  u.searchParams.set('extra_snippets', 'true');
-  const r = await fetch(u, { headers: { 'X-Subscription-Token': key, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
-  count('brave');
-  if (!r.ok) throw new Error(`Brave ${r.status}`);
+/** Google-style relative or absolute dates from Serper ("3 days ago", "Dec 1, 2026") to ISO, or null */
+function serperDate(d) {
+  if (!d) return null;
+  const rel = String(d).match(/^(\d+)\s+(minute|hour|day|week|month|year)s?\s+ago$/i);
+  if (rel) {
+    const unit = { minute: 6e4, hour: 36e5, day: 864e5, week: 6048e5, month: 2592e6, year: 31536e6 }[rel[2].toLowerCase()];
+    return new Date(Date.now() - Number(rel[1]) * unit).toISOString();
+  }
+  const t = Date.parse(d);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}
+// Serper: one POST per query, the key in X-API-KEY. Exact-name queries with autocorrect off (event names are not
+// typos), results limited to the past year by tbs, and the credits each request cost are summed (the balance is on the Serper dashboard).
+let creditsUsed = 0;
+export const credits = () => creditsUsed;
+async function serper(kind, q, { count: n = 10, fresh = null } = {}) {
+  const key = json('data/secrets.json').serper;
+  if (!key) throw new Error('no Serper key');
+  const r = await fetch(`https://google.serper.dev/${kind === 'news' ? 'news' : 'search'}`, {
+    method: 'POST',
+    headers: { 'X-API-KEY': key, 'content-type': 'application/json' },
+    body: JSON.stringify({ q, num: n, autocorrect: false, ...(fresh ? { tbs: `qdr:${fresh}` } : {}) }),
+    signal: AbortSignal.timeout(20000),
+  });
+  count('serper');
+  if (!r.ok) throw new Error(`Serper ${r.status}`);
   const j = await r.json();
-  const list = kind === 'news' ? j.results : j.web?.results;
+  if (typeof j.credits === 'number') creditsUsed += j.credits; // credits this request cost (not the balance)
+  const list = kind === 'news' ? j.news : j.organic;
   return (list ?? []).map((x) => ({
     title: x.title ?? '',
-    url: x.url,
-    source: x.profile?.name ?? x.meta_url?.hostname ?? '',
-    date: x.page_age ? new Date(x.page_age).toISOString() : null,
-    text: [x.title, x.description, ...(x.extra_snippets ?? [])].filter(Boolean).join('. '),
+    url: x.link,
+    source: x.source ?? (() => { try { return new URL(x.link).hostname.replace(/^www\./, ''); } catch { return ''; } })(),
+    date: serperDate(x.date),
+    text: [x.title, x.snippet, ...(x.sitelinks ?? []).map((l) => l.title)].filter(Boolean).join('. '),
   }));
 }
 
 async function exa(q, { n = 5 } = {}) {
-  const key = json('data/secrets.json').exa;
-  if (!key) return [];
-  const r = await fetch('https://api.exa.ai/search', {
-    method: 'POST',
-    headers: { 'x-api-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ query: q, numResults: n, contents: { highlights: { numSentences: 3, highlightsPerUrl: 3 } } }),
-    signal: AbortSignal.timeout(30000),
-  });
+  if (!hasExa()) return [];
+  const r = await exaPost('search', { query: q, type: 'auto', numResults: n, contents: { highlights: { query: 'next edition dates, sponsorship, exhibit, attendee numbers', numSentences: 3, highlightsPerUrl: 3 } } });
   count('exa');
   if (!r.ok) throw new Error(`Exa ${r.status}`);
   const j = await r.json();
@@ -102,7 +113,7 @@ function findings(company, results, cfg, { fromQuery }) {
     // Plain 'book a stand' / 'register now' text is website boilerplate (the website lane reads it from the source).
     const SKIP = new Set(['urgency.selling', 'urgency.delegates', 'event.launch']);
     const fresh = at && Date.now() - new Date(at).getTime() < 120 * 86400000;
-    for (const s of [...phraseSignals(r.text, acfg, 'brave'), ...phraseSignals(r.text, acfg, null)]) {
+    for (const s of [...phraseSignals(r.text, acfg, 'search'), ...phraseSignals(r.text, acfg, null)]) {
       if (SKIP.has(s.type) || !mentions(s.evidence, company.name)) continue;
       if (!s.type.startsWith('news.') && fromQuery !== 'selling' && !fresh) continue; // evergreen page text is not a signal
       out.signals.push({ ...s, at: fromQuery === 'selling' ? null : at, url: r.url });
@@ -129,13 +140,13 @@ async function one(company, tier, cfg) {
   };
   const cap = cfg.monthlyCap ?? 1800;
   const u = usage();
-  if (qs.includes('news') && (u.brave ?? 0) < cap) {
-    merge(findings(company, await retry(() => brave('news', `"${name}"`, { count: 10, fresh: 'py' })), cfg, { fromQuery: 'news' }));
-    await sleep(1100);
+  if (qs.includes('news') && (u.serper ?? 0) < cap) {
+    merge(findings(company, await retry(() => serper('news', `"${name}"`, { count: 10, fresh: 'y' })), cfg, { fromQuery: 'news' }));
+    await sleep(300);
   }
-  if (qs.includes('edition') && (u.brave ?? 0) < cap) {
-    merge(findings(company, await retry(() => brave('web', `"${name}" next edition dates exhibitors sponsors`, { count: 10 })), cfg, { fromQuery: 'edition' }));
-    await sleep(1100);
+  if (qs.includes('edition') && (u.serper ?? 0) < cap) {
+    merge(findings(company, await retry(() => serper('web', `"${name}" next edition dates exhibitors sponsors`, { count: 10, fresh: 'y' })), cfg, { fromQuery: 'edition' }));
+    await sleep(300);
   }
   if (qs.includes('selling') && (u.exa ?? 0) < (cfg.exaMonthlyCap ?? 600)) {
     merge(findings(company, await retry(() => exa(`${name} sponsorship exhibit opportunities next edition`)), cfg, { fromQuery: 'selling' }));
@@ -146,20 +157,20 @@ async function one(company, tier, cfg) {
   if (news.length) facts.search_news = news;
   if (all.pages.length) facts.search_pages = all.pages.slice(0, 4);
   if (all.scale.length) facts.search_scale = uniq(all.scale).slice(0, 8);
-  rs.save(company.company_key, 'brave', { signals: all.signals, editions, facts });
-  rs.recordRun(company.company_key, 'brave', { ok: true, pages: 0, summary: `${news.length} news, ${all.signals.length} signals, ${editions.length} dates` });
+  rs.save(company.company_key, 'search', { signals: all.signals, editions, facts });
+  rs.recordRun(company.company_key, 'search', { ok: true, pages: 0, summary: `${news.length} news, ${all.signals.length} signals, ${editions.length} dates` });
   return `${name}: ${news.length} news, ${all.signals.length} signals, ${editions.length} edition dates`;
 }
 
 /** one round: the next accounts whose search is due (Focus by rank, then Watch by rank) */
 export async function run({ say = () => {}, max, only = null } = {}) {
-  const cfg = json('config/accounts.json').brave ?? {};
+  const cfg = (json('config/accounts.json').search ?? json('config/accounts.json').brave ?? {});
   if (!cfg.enabled) return { done: 0 };
   const rows = only ? only.map((k) => ({ company_key: k, tier: 'focus' })) : as.db.prepare(`SELECT company_key, tier, rank FROM accounts WHERE tier IN ('focus','watch') AND status = 'active' ORDER BY CASE tier WHEN 'focus' THEN 0 ELSE 1 END, coalesce(rank, 9999)`).all();
   const todo = [];
   for (const a of rows) {
     const ttl = cfg.ttlDays?.[a.tier] ?? 14;
-    if (only || !rs.fresh(a.company_key, 'brave', ttl)) todo.push(a);
+    if (only || !rs.fresh(a.company_key, 'search', ttl)) todo.push(a);
     if (todo.length >= (max ?? cfg.perRun ?? 8)) break;
   }
   let done = 0;
@@ -171,7 +182,7 @@ export async function run({ say = () => {}, max, only = null } = {}) {
       done++;
     } catch (e) {
       say(`search failed for ${c.name}: ${e.message.split('\n')[0]}`);
-      rs.recordRun(c.company_key, 'brave', { ok: false, error: e.message.slice(0, 200) });
+      rs.recordRun(c.company_key, 'search', { ok: false, error: e.message.slice(0, 200) });
       if (/ 429| 401| 402| 403/.test(e.message)) break;
     }
     await sleep(1500);
