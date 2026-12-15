@@ -96,6 +96,16 @@ export async function can(kind, args = {}) {
     if (h) return { ok: false, reason: h };
   }
   if (LINKEDIN.has(kind)) {
+    // the browser is shared with the deal-flow-desk project: its conductor names itself in this lock file while it runs
+    try {
+      const lf = path.join(process.env.USERPROFILE ?? '', '.linkedin-browser.lock');
+      if (existsSync(lf)) {
+        const l = JSON.parse(readFileSync(lf, 'utf8'));
+        let live = false;
+        try { process.kill(l.pid, 0); live = true; } catch (e) { live = e.code === 'EPERM'; }
+        if (live && l.owner && l.owner !== 'account-intelligence-desk') return { ok: false, reason: `browser locked by ${l.owner}` };
+      }
+    } catch { /* an unreadable lock never blocks */ }
     const cd = pace.cooldown();
     if (cd) return { ok: false, reason: `LinkedIn cooldown (${cd.reason})`, until: cd.until };
   }

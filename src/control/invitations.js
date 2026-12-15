@@ -7,6 +7,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../settings.js';
+import { SHARED_WEEK, peerSent7d, peerMarker } from './shared-account.js';
 
 /** invitations that went out from us (count towards the caps, the spacing and the acceptance check) */
 export const SENT = ['sent', 'accepted', 'left_sent', 'closed'];
@@ -79,13 +80,15 @@ export const lastSentAt = (db) => db.prepare(`SELECT max(done_at) t FROM connect
 
 /** LinkedIn said the weekly invitation limit is reached: no more tries until this time */
 export function connectLimit() {
-  if (!existsSync(limitFile)) return null;
+  // the limit is the account's: a marker written by the other system holds this one back too
+  let own = null;
   try {
-    const l = JSON.parse(readFileSync(limitFile, 'utf8'));
-    return new Date(l.until) > new Date() ? l : null;
-  } catch {
-    return null;
-  }
+    if (existsSync(limitFile)) {
+      const l = JSON.parse(readFileSync(limitFile, 'utf8'));
+      own = new Date(l.until) > new Date() ? l : null;
+    }
+  } catch {}
+  return own ?? peerMarker('connect-limit.json');
 }
 
 /** minimum gap since the last invitation of any kind: { ok, waitMs, lastAt }. gapMinutes: the allowance pacer's
@@ -104,6 +107,8 @@ export function blocked(db, cooldown = null) {
   if (cooldown) return `LinkedIn cooldown until ${new Date(cooldown.until ?? cooldown).toLocaleString()}`;
   const n = counts(db);
   const cap = caps();
+  const peer = peerSent7d();
+  if (peer.total + n.week >= SHARED_WEEK) return `shared LinkedIn account: ${peer.by.map((x) => `${x.sent} from ${x.name}`).join(', ')} + ${n.week} from this one in 7 days (limit ${SHARED_WEEK})`;
   if (n.today >= cap.day) return `daily cap reached (${n.today}/${cap.day})`;
   if (n.week >= cap.week) return `weekly cap reached (${n.week}/${cap.week})`;
   return null;

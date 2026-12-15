@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './settings.js';
+import { peerMarker } from './control/shared-account.js';
 
 const cooldownFile = path.join(root, 'data', 'cooldown.json');
 
@@ -91,17 +92,15 @@ export function paused(kind) {
 // (data/people-limit.json; delete it to try earlier). Other work is not affected.
 const limitFile = path.join(root, 'data', 'people-limit.json');
 export function peopleLimit() {
+  // the monthly limit belongs to the LinkedIn account: a marker written by the other system holds this one back too
   try {
-    if (!existsSync(limitFile)) return null;
-    const l = JSON.parse(readFileSync(limitFile, 'utf8'));
-    if (new Date(l.until) <= new Date()) {
-      rmSync(limitFile);
-      return null;
+    if (existsSync(limitFile)) {
+      const l = JSON.parse(readFileSync(limitFile, 'utf8'));
+      if (new Date(l.until) <= new Date()) rmSync(limitFile);
+      else return l;
     }
-    return l;
-  } catch {
-    return null;
-  }
+  } catch {}
+  return peerMarker('people-limit.json');
 }
 export function startPeopleLimit(reason) {
   const n = new Date();
