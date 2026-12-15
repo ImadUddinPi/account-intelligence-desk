@@ -84,6 +84,7 @@ export async function opsState() {
   return {
     at: new Date().toISOString(),
     hold: json(data('pause.json')),
+    problems: await safe(async () => (await fresh('problems.js')).problems(), []),
     quiet: q ? { label: q.label, until: q.until } : null,
     minutesToQuiet: Number.isFinite(toQuiet) ? toQuiet : null,
     cooldown: pace.cooldown(),

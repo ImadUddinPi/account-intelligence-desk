@@ -58,6 +58,7 @@
     <span id="pFill" class="pill"><span class="dot"></span><span>…</span></span>
   </section>
   <div id="note" class="wide mute"></div>
+  <div id="problems" class="wide"></div>
 
   <section class="card">
     <h2>Step in</h2>
@@ -172,6 +173,7 @@ async function refreshOps() {
     : O.quiet ? ['warn', `quiet (${O.quiet.label}) until ${hm(O.quiet.until)}`]
     : ['ok', `running${O.minutesToQuiet != null ? ` · quiet in ${O.minutesToQuiet < 90 ? O.minutesToQuiet + ' min' : Math.round(O.minutesToQuiet / 60) + ' h'}` : ''}`];
   pill('pBg', ...bg);
+  $('problems').innerHTML = (Array.isArray(O.problems) ? O.problems : []).map((p) => `<div style="margin:4px 0;padding:6px 10px;border-radius:6px;border:1px solid var(--${p.level === 'bad' ? 'bad' : 'warn'});color:var(--${p.level === 'bad' ? 'bad' : 'warn'})">${p.level === 'bad' ? '✖' : '●'} ${esc(p.text)}</div>`).join('');
   pill('pRunner', O.runner.pid ? 'ok' : 'bad', O.runner.pid ? 'conductor on' : 'conductor off');
   pill('pFill', O.fill.pid && O.fill.cfg.enabled !== false ? 'ok' : 'warn', O.fill.pid && O.fill.cfg.enabled !== false ? 'daily fill on' : 'daily fill off');
   $('hold').disabled = !!held; $('resume').disabled = !O.hold;

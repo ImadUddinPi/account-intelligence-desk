@@ -172,7 +172,7 @@ export async function run({ say = () => {}, max, only = null } = {}) {
     } catch (e) {
       say(`search failed for ${c.name}: ${e.message.split('\n')[0]}`);
       rs.recordRun(c.company_key, 'brave', { ok: false, error: e.message.slice(0, 200) });
-      if (/ 429| 401| 403/.test(e.message)) break;
+      if (/ 429| 401| 402| 403/.test(e.message)) break;
     }
     await sleep(1500);
   }

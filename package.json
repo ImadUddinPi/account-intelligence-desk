@@ -5,6 +5,8 @@
   "scripts": {
     "bridge": "node src/bridge.js",
     "check": "node scripts/check-connection.js",
+    "status": "node scripts/status.js",
+    "report": "node scripts/outreach-report.js",
     "walkthrough": "node scripts/run.js src/tasks/walkthrough.js",
     "search": "node scripts/run.js src/tasks/run-searches.js",
     "dashboard": "powershell -NoProfile -Command Start-Process http://127.0.0.1:9340/",

@@ -1,0 +1,63 @@
+// One-screen status of the events system:  npm run status
+// Reads the live dashboard API when it is up, otherwise the files directly. Starts and changes nothing.
+import path from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { root } from '../src/settings.js';
+
+const base = 'http://127.0.0.1:9340';
+const get = async (p) => {
+  try {
+    const r = await fetch(base + p, { signal: AbortSignal.timeout(20000) });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+};
+const line = (k, v) => console.log(`${k.padEnd(14)} ${v}`);
+const hm = (iso) => (iso ? new Date(iso).toTimeString().slice(0, 5) : '—');
+
+const ops = await get('/api/ops');
+const state = await get('/api/state');
+console.log(`Events system · ${new Date().toLocaleString()}\n`);
+
+if (!ops) {
+  line('Dashboard', 'DOWN (nothing on 9340): start it with  node scripts/conductor.js');
+  const { problems } = await import('../src/problems.js');
+  for (const p of await problems()) line(p.level === 'bad' ? '✖ problem' : '● warning', p.text);
+  process.exit(1);
+}
+
+const held = ops.hold && (ops.hold.kinds ?? ['all']).includes('all');
+line('State', ops.cooldown ? `LinkedIn cooldown until ${hm(ops.cooldown.until ?? ops.cooldown)}` : held ? 'ON HOLD' : ops.hold ? `paused: ${(ops.hold.kinds ?? []).join(', ')}` : ops.quiet ? `quiet (${ops.quiet.label}) until ${hm(ops.quiet.until)}` : 'running');
+line('Conductor', ops.runner?.pid ? 'on' : 'OFF');
+line('Edge', state ? (state.connected ? 'attached' : `NOT attached${state.attachNote ? ': ' + state.attachNote : ''}`) : 'unknown');
+
+const lock = path.join(homedir(), '.linkedin-browser.lock');
+let owner = 'free';
+if (existsSync(lock)) owner = readFileSync(lock, 'utf8').trim().slice(0, 80) || 'held';
+line('Browser lock', owner);
+
+const q = ops.queue ?? {};
+line('Running', q.running ? `#${q.running.id} ${q.running.kind} ${q.running.task ?? ''}` : 'nothing');
+line('Queued', `${q.queued?.length ?? 0}${q.queued?.[0]?.waiting ? ` (first waits: ${q.queued[0].waiting})` : ''}`);
+
+const I = ops.invitations ?? {};
+line('Invitations', `${I.today ?? 0} today · ${I.week ?? 0}/${I.caps?.week ?? '—'} this week · ${I.planned?.length ?? 0} planned`);
+try {
+  const sa = await import('../src/control/shared-account.js');
+  const L = sa.ledger(I.week ?? 0);
+  line('Shared week', `${L.combined7d}/${L.weekCeiling} used · ${L.left} left (${L.peers.map((p) => `${p.name} ${p.sent}`).join(', ') || 'no peer'})`);
+} catch {}
+if (ops.acceptance && !ops.acceptance.error) line('Acceptance', `${ops.acceptance.accepted} accepted · ${ops.acceptance.pending} pending · ${ops.acceptance.notAccepted} not${ops.acceptance.rate != null ? ` · ${ops.acceptance.rate}%` : ''}`);
+
+const o = ops.outreach;
+if (o && !o.error) line('Outreach desk', JSON.stringify(o.funnel ?? o).slice(0, 110));
+const pend = ops.runner?.pending;
+if (pend && !pend.error) line('Research left', `${pend.companySearches} company searches · ${pend.aboutPages} about pages · ${pend.peopleCompanies} people lookups`);
+if (ops.quota && !ops.quota.error) line('Allowances', JSON.stringify(ops.quota).slice(0, 110));
+
+console.log('');
+const P = ops.problems ?? [];
+if (!P.length) console.log('No problems found.');
+for (const p of P) console.log(`${p.level === 'bad' ? '✖' : '●'} ${p.text}`);
