@@ -226,6 +226,17 @@ h1 { font-size:22px; } h2 { font-size:12px; text-transform:uppercase; letter-spa
     const F = (await fresh('accounts/pool.js')).config().focus ?? {};
     return sendJson(200, { ...a, research, timeline: tl.slice(0, 80), stages: r.stages, team: { owners: F.owners ?? [], rejectReasons: Object.keys(F.rejectReasons ?? {}), cap: F.cap } });
   }
+  // the Focus 50 campaign: list, research hook and written copy per account (src/outreach/campaign.js)
+  if (url.pathname === '/campaign') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(await (await fresh('outreach/campaign.js')).html());
+    return true;
+  }
+  if (url.pathname === '/campaign.csv') {
+    res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="focus-50-copy-${new Date().toLocaleDateString('sv-SE')}.csv"`, 'cache-control': 'no-store' });
+    res.end(await (await fresh('outreach/campaign.js')).csv());
+    return true;
+  }
   // outreach desk (docs/design/outreach-desk.md): drafts and tracking only, you send every message yourself
   if (url.pathname === '/outreach') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });

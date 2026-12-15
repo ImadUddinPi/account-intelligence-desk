@@ -152,6 +152,7 @@ function personBlock(c) {
       ${c.invited?.source ? `<span class="chip g">invited: ${esc(c.invited.source)}</span>` : ''}
     </div>
     ${p.angle ? `<div class="mute" title="What to lead with">${esc(p.angle)}</div>` : ''}
+    ${c.why ? `<div class="mute" title="${esc(c.why.url ?? 'freshest dated signal for this account')}">Why now: ${esc(c.why.text || c.why.type)} <span class="chip ${c.why.age_days <= 14 ? 'g' : ''}">${c.why.age_days} days ago</span></div>` : '<div class="mute">Why now: no dated signal on file</div>'}
     ${c.account ? `<div class="mute">Account: <a href="/accounts/brief?key=${encodeURIComponent(c.account.key)}" target="_blank" rel="noopener">${esc(c.account.name)} brief</a> · ${esc(c.account.tier)} · ${esc(c.account.stage)}${c.account.owner ? ` · owner ${esc(c.account.owner)}` : ''} · ${esc(c.account.slot)}</div>` : ''}
     ${c.hold ? `<div style="color:var(--warn,#b26a00);font-size:12px;margin-top:4px">⏸ Wait: ${esc(c.hold)}</div>` : ''}
   </div>`;
@@ -175,6 +176,7 @@ function cardMsg(c, i) {
         ${d ? `<span>wording ${d.variant + 1}/${d.variants} (${esc(d.template)})</span>` : ''}<span class="sp"></span><span class="cnt"></span></div>
       <textarea data-text="${esc(c.key)}" spellcheck="true">${esc(text)}</textarea>
       <div class="meta checks"></div>
+      ${d?.reason ? `<div class="mute" style="font-size:11px">Reason: ${esc(d.reason)}</div>` : ''}
       <div class="act">
         <button class="b primary" data-a="open" title="Copy the message and open the LinkedIn chat (o)">Copy &amp; open chat</button>
         <button class="b sent" data-a="sent" title="I sent it (s)">Mark sent</button>
@@ -182,7 +184,9 @@ function cardMsg(c, i) {
         <span class="sp"></span>
         <button class="b" data-a="replied">Replied</button>
         <button class="b" data-a="snooze" title="Back in 3 business days">Snooze</button>
-        <button class="b" data-a="notnow">Not now</button>
+        <button class="b" data-a="notnow" title="They said not now: closed, look again in a couple of months">Not now</button>
+        <button class="b" data-a="wrongperson" title="Wrong person: closed; the account's other contacts carry on">Wrong person</button>
+        <button class="b" data-a="dnc" title="Asked not to be contacted: suppressed for good">Do not contact</button>
         <button class="b" data-a="skip" title="Not a fit">Skip</button>
       </div>
     </div>
@@ -194,11 +198,11 @@ function rowOther(c) {
   let line = '';
   if (c.stage === 'waiting') line = `${STEP[c.step] ?? 'message ' + c.step} sent ${ago(c.last_sent_at)} · ${c.step >= 3 ? 'closes' : 'follow-up'} ${ago(c.next_due_at)}`;
   else if (c.snoozed) line = `snoozed until ${day(c.snoozed_until)}`;
-  else if (c.stage === 'closed') line = `closed: ${c.closed_reason ?? ''} · ${day(c.stage_at)}`;
+  else if (c.stage === 'closed') line = `closed: ${c.closed_reason ?? ''} · ${day(c.stage_at)}${c.revisit_at ? ` · look again ${day(c.revisit_at)}${c.revisit_due ? ' (due now)' : ''}` : ''}`;
   else line = `${c.stage} · ${day(c.stage_at)}`;
   const btns = {
-    waiting: [['replied', 'Replied'], ['notnow', 'Not now']],
-    replied: [['meeting', 'Meeting booked'], ['notnow', 'Not now']],
+    waiting: [['replied', 'Replied'], ['notnow', 'Not now'], ['wrongperson', 'Wrong person'], ['dnc', 'Do not contact']],
+    replied: [['meeting', 'Meeting booked'], ['notnow', 'Not now'], ['wrongperson', 'Wrong person'], ['dnc', 'Do not contact']],
     meeting: [['client', 'Client'], ['notnow', 'Not now']],
     client: [],
     closed: [['reopen', 'Reopen']],
@@ -217,7 +221,8 @@ function renderStats() {
   const f = s.funnel;
   const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '–');
   const w = [...s.wording].sort((a, b) => String(a.template).localeCompare(String(b.template)) || a.variant - b.variant);
-  $('#view').innerHTML = `
+  const cap = data.cap ? `<div class="mute" style="margin:0 0 10px">Monthly cap: ${data.cap.opened} of ${data.cap.cap} Focus accounts opened this month (${data.cap.pct}% of ${data.cap.focus}; the number is a starting guess)${s.suppressed ? ` · ${s.suppressed} suppressed` : ''}</div>` : '';
+  $('#view').innerHTML = cap + `
     <div class="grid">
       <div class="stat"><div class="mute">On the desk</div><div class="v">${f.on_desk}</div></div>
       <div class="stat"><div class="mute">Messaged</div><div class="v">${f.messaged}</div><div class="mute">${pct(f.messaged, f.on_desk)} of desk</div></div>
@@ -260,7 +265,7 @@ function check(el) {
   if (step === 1 && t && !/\?\s*$/.test(t)) out.push(['warn', 'end with one easy question']);
   $('.cnt', el).textContent = `${t.length} chars`;
   $('.checks', el).innerHTML = out.length ? out.map(([l, m]) => `<span class="chk ${l}">● ${esc(m)}</span>`).join('') : '<span class="chk okc">● looks good</span>';
-  $('[data-a="open"]', el).disabled = out.some(([l]) => l === 'bad');
+  $('[data-a="open"]', el).disabled = !t; // a leftover {placeholder} is flagged above but never blocks the copy
 }
 
 async function post(key, action, extra = {}) {
@@ -279,15 +284,27 @@ async function doAction(el, a) {
   const ta = $('textarea', el);
   if (a === 'open') {
     const text = ta.value.trim();
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      ta.select();
-      document.execCommand('copy');
+    if (!text) return toast('Nothing to copy: the message is empty');
+    // copy first and synchronously (inside the click, before the new tab takes focus), then open the chat
+    ta.focus();
+    ta.select();
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch {}
+    ta.setSelectionRange(0, 0);
+    if (!copied) {
+      try { await navigator.clipboard.writeText(text); copied = true; } catch {}
     }
-    if (c.person.message_url) window.open(c.person.message_url, '_blank', 'noopener');
-    else toast('No LinkedIn link for this person');
-    toast('Copied. Paste it in the chat, send it, then click Mark sent.');
+    const url = c.person.message_url || c.person.profile_url;
+    if (url) {
+      const a2 = document.createElement('a');
+      a2.href = url; a2.target = '_blank'; a2.rel = 'noopener';
+      document.body.appendChild(a2); a2.click(); a2.remove();
+    }
+    const left = [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
+    toast(!copied ? 'Could not copy: select the text and press Ctrl+C'
+      : left.length ? `Copied, but fill in ${left.join(', ')} before you send it`
+      : !url ? 'Copied. No LinkedIn link for this person'
+      : 'Copied. Paste it in the chat, send it, then click Mark sent.');
     const s = $('[data-a="sent"]', el);
     s.classList.remove('pulse');
     void s.offsetWidth;
@@ -303,7 +320,7 @@ async function doAction(el, a) {
     const text = ta?.value.trim() ?? '';
     const edited = c.draft && text !== c.draft.text;
     // an edited message still counts towards its wording, flagged in the text log only
-    if (!(await post(key, 'sent', { text, template: c.draft?.template ?? null, variant: c.draft?.variant ?? null, edited }))) return;
+    if (!(await post(key, 'sent', { text, template: c.draft?.template ?? null, variant: c.draft?.variant ?? null, reason: c.draft?.reason ?? null, edited }))) return;
     edits.delete(key);
     toast(`Recorded. ${c.next_step < 3 ? 'Follow-up comes back when due.' : 'Last message in the sequence.'}`);
     return load();
@@ -312,7 +329,7 @@ async function doAction(el, a) {
     if (await post(key, 'snooze', { days: 3 })) toast('Snoozed for 3 business days');
     return load();
   }
-  const labels = { replied: 'Marked as replied', meeting: 'Meeting booked 🎉', client: 'Client! 🎉', notnow: 'Closed: not now', skip: 'Skipped', reopen: 'Back on the desk' };
+  const labels = { replied: 'Marked as replied', meeting: 'Meeting booked 🎉', client: 'Client! 🎉', notnow: 'Closed: not now, we will flag it for another look', wrongperson: 'Closed: wrong person', dnc: 'Suppressed: do not contact', skip: 'Skipped', reopen: 'Back on the desk' };
   if (await post(key, a)) toast(labels[a] ?? 'Saved');
   load();
 }

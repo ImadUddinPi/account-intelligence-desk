@@ -1,6 +1,6 @@
 // Shared top bar for every page (served at /nav.js): page links, a live busy/held pill, and a light/dark toggle.
 (() => {
-  const pages = [['/', 'Operations'], ['/accounts', 'Accounts'], ['/outreach', 'Outreach'], ['/people', 'People'], ['/companies', 'Companies'], ['/posts', 'Posts'], ['/jobs', 'Jobs']];
+  const pages = [['/', 'Operations'], ['/accounts', 'Accounts'], ['/campaign', 'Campaign'], ['/outreach', 'Outreach'], ['/people', 'People'], ['/companies', 'Companies'], ['/posts', 'Posts'], ['/jobs', 'Jobs']];
   const here = location.pathname.replace(/\/$/, '') || '/';
   try {
     const t = localStorage.getItem('theme');

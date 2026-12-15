@@ -2,7 +2,7 @@
 // concrete for THIS events company — their events and timing, who already buys from them (sponsors, exhibitors,
 // partners: the lookalike seed for prospecting), signals of need with evidence, their commercial team, where the
 // relationship stands, pitch angles derived from the facts, and what we still don't know.
-// Facts and angles only: message wording is deferred (docs/design/outreach-desk.md). No LinkedIn pages.
+// Message copy, when written, comes from data/copy/<slug>.json (docs/outreach/copy-playbook.md). No LinkedIn pages.
 //   GET /accounts/brief?key=company/slug  (src/web.js)
 import path from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
@@ -189,6 +189,33 @@ function lookalikeHtml(key) {
     (by('C').length ? `<p class="mute"><b>C: not now (${by('C').length}):</b> ${by('C').map((x) => esc(x.name)).join(' · ')}</p>` : '');
 }
 
+/** Message copy (data/copy/<slug>.json): the hook, the facts each line rests on, and the sequences per role.
+ *  Written for a person to send by hand; the system never sends messages. */
+function copyHtml(key) {
+  const f = path.join(root, 'data', 'copy', key.replace(/^company\//, '').replace(/[^a-z0-9]+/gi, '-') + '.json');
+  if (!existsSync(f)) return '';
+  let j;
+  try { j = JSON.parse(readFileSync(f, 'utf8')); } catch { return ''; }
+  const facts = new Map((j.facts_used ?? []).map((x) => [x.id, x]));
+  const src = (u) => (/^https?:/.test(String(u ?? '')) ? `<a href="${esc(u)}" target="_blank" rel="noopener">source</a>` : esc(u ?? ''));
+  const uses = (ids) => (ids ?? []).filter((i) => facts.has(i)).map((i) => `<sup title="${esc(facts.get(i).fact)}">[${esc(i)}]</sup>`).join('');
+  const msg = (s) => `<div class="msg"><div class="mh">Message ${s.step}${s.purpose ? ` · <span class="mute">${esc(s.purpose)}</span>` : ''} <span class="mute">· ${String(s.text).length} characters</span>${uses(s.uses)}</div><div class="mt">${esc(s.text)}</div>${s.voice ? `<div class="mute" style="margin-top:6px;font-size:13px"><b>Optional voice note (20–30 s):</b> ${esc(s.voice)}</div>` : ''}</div>`;
+  const seq = (k, label) => {
+    const s = j.sequences?.[k];
+    if (!s?.steps?.length) return '';
+    return `<h3>${esc(label)}: ${esc(s.who ?? '')}</h3>${s.steps.map(msg).join('')}`;
+  };
+  const ppl = (j.people ?? []).filter((p) => p.step1);
+  return `${j.hold ? `<p style="color:#b26a00;font-weight:600">On hold: ${esc(j.hold)}</p>` : ''}${j.hook ? `<div class="angle"><b>${esc(j.hook.angle ?? '')}</b><div class="w">${esc(j.hook.summary ?? '')}</div></div>` : ''}
+${j.asset ? `<p><b>What we offer first:</b> ${esc(j.asset.what ?? '')}${j.asset.status ? ` <span class="mute">(${esc(j.asset.status)})</span>` : ''}</p>` : ''}
+${seq('champion', 'Champion')}${seq('dm', 'Decision-maker')}${seq('route', 'Someone else on the team')}
+${ppl.length ? `<h3>Written for named people (first message)</h3>${ppl.map((p) => `<div class="msg"><div class="mh">${esc(p.name)} <span class="mute">· ${esc(p.role ?? p.sequence ?? '')} · ${String(p.step1).length} characters</span>${uses(p.uses)}</div><div class="mt">${esc(p.step1)}</div></div>`).join('')}` : ''}
+${j.email ? `<h3>Email version</h3><div class="msg"><div class="mh">Subject: ${esc(j.email.subject ?? '')}</div><div class="mt">${esc(j.email.body ?? '')}</div></div>` : ''}
+${facts.size ? `<h3>What each line rests on</h3><table><tr><th></th><th>Fact</th><th>Seen</th><th>Source</th></tr>${[...facts.values()].map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.fact)}${x.verified === false ? ' <b>(unverified: check before sending)</b>' : ''}</td><td class="mute">${esc(x.seen ?? '')}</td><td class="mute">${src(x.source)}</td></tr>`).join('')}</table>` : ''}
+${(j.check_before_sending ?? []).length ? `<p><b>Check before sending:</b></p><ul>${j.check_before_sending.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+<p class="mute">Written ${esc(j.written_at ?? '')}. Sent by hand only; mark each one sent on the outreach desk.</p>`;
+}
+
 /** Edge card: dated, sourced facts from outside LinkedIn (technology set-up, page changes, company registers). Each line says how it was read. */
 function edgeHtml(d) {
   const F = d.facts ?? {};
@@ -232,6 +259,7 @@ section { border-top:1px solid var(--line); padding:14px 0; } a { color:var(--ac
 .angle { border-left:3px solid var(--accent); padding:4px 0 4px 12px; margin:0 0 12px; } .angle b { font-size:15px; } .angle .w { color:var(--mute); font-size:13px; }
 table { width:100%; border-collapse:collapse; font-size:13px; } td, th { text-align:left; padding:5px 6px; border-top:1px solid var(--line); vertical-align:top; } th { color:var(--mute); font-weight:600; border-top:0; }
 ul { margin:0; padding-left:18px; } .bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+h3 { font-size:14px; margin:14px 0 6px; } .msg { background:var(--soft); border-radius:10px; padding:10px 12px; margin:0 0 8px; } .msg .mh { font-size:12px; font-weight:600; margin-bottom:4px; } .msg .mt { white-space:pre-wrap; font-size:14px; } sup { color:var(--accent); margin-left:2px; }
 @media print { .noprint { display:none; } body { font-size:12px; } section { break-inside:avoid; } }
 </style></head><body><main>
 <div class="bar noprint"><a href="/accounts">← Accounts</a><span style="flex:1"></span><button onclick="print()">Print / save as PDF</button></div>
@@ -245,7 +273,8 @@ ul { margin:0; padding-left:18px; } .bar { display:flex; gap:10px; align-items:c
   ${events[0] ? `<div><b>${weeksTo(events[0].starts_on)} weeks</b>to ${esc(events[0].name)}</div>` : ''}
 </div>
 ${(a.warnings ?? []).length ? `<p style="color:#c0362c">⚠ ${a.warnings.map(esc).join(' · ')}</p>` : ''}
-${sec('Pitch angles (from the facts; wording comes later)', b.angles.length ? b.angles.map((x) => `<div class="angle"><b>${esc(x.angle)}</b><div class="w">Why: ${esc(x.why)}</div><div>${esc(x.offer)}</div></div>`).join('') : '<span class="mute">No strong angle yet: research is thin.</span>')}
+${sec('Message copy', copyHtml(a.company_key ?? key))}
+${sec(copyHtml(a.company_key ?? key) ? 'Pitch angles (from the facts)' : 'Pitch angles (from the facts; wording comes later)',b.angles.length ? b.angles.map((x) => `<div class="angle"><b>${esc(x.angle)}</b><div class="w">Why: ${esc(x.why)}</div><div>${esc(x.offer)}</div></div>`).join('') : '<span class="mute">No strong angle yet: research is thin.</span>')}
 ${sec('Their events', events.length ? `<table><tr><th>Event</th><th>Starts</th><th>Weeks away</th><th>Source</th></tr>${events.map((e) => `<tr><td>${esc(e.name)}</td><td>${esc(e.starts_on)}${e.precision === 'month' ? ' (month)' : ''}</td><td>${weeksTo(e.starts_on)}</td><td class="mute">${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.source)}</a>` : esc(e.source)}</td></tr>`).join('')}</table>` : '')}
 ${sec('Who already buys from them', d.orgs.length ? `${role('sponsor').length ? `<p><b>Sponsors (${role('sponsor').length}):</b> ${list(role('sponsor'))}</p>` : ''}${role('partner').length ? `<p><b>Partners (${role('partner').length}):</b> ${list(role('partner'))}</p>` : ''}${role('exhibitor').length ? `<p><b>Exhibitors (${role('exhibitor').length}):</b> ${list(role('exhibitor'), 60)}</p>` : ''}${role('mentioned').length ? `<p class="mute"><b>Mentioned in posts:</b> ${list(role('mentioned'), 25)}</p>` : ''}${d.facts.prospectus_urls ? `<p>Prospectus: ${d.facts.prospectus_urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">PDF</a>`).join(' · ')}</p>` : ''}${(d.facts.prices ?? []).length ? `<p class="mute">Prices seen: ${[...new Set(d.facts.prices.map((p) => money(p) + (p.perSqm ? ' per m²' : '')))].slice(0, 8).join(' · ')}</p>` : ''}` : '')}
 ${sec('Also at other events we track (the market map)', overlaps.length ? `<ul>${overlaps.slice(0, 15).map((o) => `<li><b>${esc(o.name)}</b> <span class="mute">also at ${esc(o.at.slice(0, 4).join(', '))}</span></li>`).join('')}</ul>` : '')}

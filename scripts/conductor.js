@@ -161,13 +161,15 @@ function notify(text, force = false, title = 'LinkedIn work paused') {
     `Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(20000, '${ti}', '${t}', 'Info'); Start-Sleep 25; $n.Dispose()`],
     { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
+const EDGE_STABLE_EXE = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean).map((d) => path.join(d, 'Microsoft', 'Edge', 'Application', 'msedge.exe')).find((p) => existsSync(p)) ?? 'msedge.exe';
 let disconnectedSince = null;
 async function handleDisconnected() {
   disconnectedSince ??= Date.now();
   if ((Date.now() - disconnectedSince) / 60000 < 2) return;
   if (!(await edgeRunning())) {
     say('Edge is not running: starting it');
-    spawn('cmd.exe', ['/c', 'start', '', 'msedge'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // launch STABLE Edge by full path on the main profile (never `start msedge`: that resolves through App Paths, which can point at Edge Beta)
+    spawn(EDGE_STABLE_EXE, [`--profile-directory=${settings.browser.profileDirectory ?? 'Default'}`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     disconnectedSince = Date.now();
     return;
   }

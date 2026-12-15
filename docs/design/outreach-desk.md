@@ -45,6 +45,12 @@ sent → `contacted`, replied → `replied`, meeting → `meeting`, not now → 
 
 ## Drafting
 
+**Account copy first (2026-12-03).** When the contact's company has written copy in `data/copy/<slug>.json`
+(Focus 50; rules in `docs/outreach/copy-playbook.md`, checked by `node scripts/copy-check.js`), the draft comes from it:
+a message written for that person, else the account's `dm` / `champion` / `route` sequence for the step. "Other
+wording" falls back to the templates below. An account with `hold` shows a blocking check. The whole campaign is at
+`/campaign` (and `/campaign.csv`); each account's copy also shows on its brief.
+
 `src/outreach/drafts.js` provides a pluggable drafter (`template` now; an LLM drafter can be added behind the same
 `draft(ctx, step)` call).
 
@@ -88,3 +94,14 @@ sent → `contacted`, replied → `replied`, meeting → `meeting`, not now → 
 - Email: Clay enrichment, then a sequencer CSV with events of `channel = 'email'`.
 - Timing signals from event dates, as a priority boost in the sort.
 - An LLM drafter as a second `drafter`, if one is enabled in the config.
+
+## Signal-led desk (2026-12-03; modelled on Ramp's rebuilt outbound, see docs/outreach/frontier-outreach-research.md)
+
+Four parts, all local to the desk; nothing is ever sent by the system.
+
+1. **Why now.** Each card shows the account's freshest dated signal (what happened, how many days ago, where it was read). Within a state, contacts at accounts with a signal in the last 14 days come first, then 45 days, then the rest.
+2. **Draft with a reason.** Every draft carries `reason`: where the words came from (written account copy and the fact ids it uses, or the generic template) plus the signal behind the timing. Mark sent stores it in `outreach_events.reason`.
+3. **Reply triage.** Replied (interested) · Not now (closed, `revisit_at` = +60 days, flagged "look again", never auto-messaged) · Wrong person (closed; the account's other contacts carry on) · Do not contact (row in `outreach_suppress`, person or whole company; never re-enters the desk, cannot be reopened). Each is logged with `reply_class`.
+4. **Suppression and a monthly cap.** The one-conversation-per-account hand-off stays. New: `cadence.monthlyAccountCapPct` (starting guess 40) limits how many Focus accounts get a first message in a calendar month; beyond it, first messages show a "monthly cap" hold.
+
+Not built yet (by decision): one-variable tests, and the "messaging that worked" feedback file; both wait for real logged replies.
