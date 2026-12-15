@@ -10,3 +10,6 @@ docs/offer/
 config/named-targets.json
 config/dossier-claims.json
 config/registry.json
+
+# generated reports
+exports/

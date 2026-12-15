@@ -331,7 +331,7 @@ document.addEventListener('click', async (e) => {
     return render();
   }
   const tr = e.target.closest('tr.r');
-  if (tr && !e.target.closest('a')) openDetail(tr.dataset.key);
+  if (tr && !e.target.closest('a')) window.open(`/accounts/brief?key=${encodeURIComponent(tr.dataset.key)}`, '_blank', 'noopener');
 });
 $('q').addEventListener('input', render);
 $('sort').addEventListener('change', render);
