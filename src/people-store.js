@@ -4,8 +4,10 @@
 //   people_links    person <-> company, how they were found (all members / keyword), when
 //   people_runs     per company: when its People tab was read, members on LinkedIn, visible / hidden cards
 // Role, seniority, fit and outreach angle are computed on read (src/people-classify.js).
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, writeFileSync, renameSync, readFileSync } from 'node:fs';
+import { open, version, q, tx } from './db.js';
+import { memo, tagOf } from './memo.js';
+import { state } from './state.js';
+import { mkdirSync, writeFileSync, renameSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './settings.js';
@@ -14,9 +16,8 @@ import { codeStamp } from './stamp.js';
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
-export const db = new DatabaseSync(path.join(root, 'data', 'people.db'));
+export const db = open('people.db');
 db.exec(`
-PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS people (
   person_key TEXT PRIMARY KEY,
   name TEXT, profile_url TEXT, headline TEXT, location TEXT, degree TEXT, mutual TEXT,
@@ -90,10 +91,10 @@ export function queueConnect(key, meta = {}) {
 }
 /** queued invitations: your Connect clicks first, then approved network candidates by score */
 export const connectQueued = (limit = 50, { source = null } = {}) =>
-  db.prepare(`SELECT q.*, p.name, p.profile_url, coalesce(q.company_key, (SELECT company_key FROM people_links l WHERE l.person_key = q.person_key LIMIT 1)) AS company
+  q(db, `SELECT q.*, p.name, p.profile_url, coalesce(q.company_key, (SELECT company_key FROM people_links l WHERE l.person_key = q.person_key LIMIT 1)) AS company
     FROM connect_queue q JOIN people p USING (person_key) WHERE q.state = 'queued' AND (? IS NULL OR q.source = ?)
-      AND (q.not_before IS NULL OR q.not_before <= '${new Date().toISOString()}')
-    ORDER BY (q.source = 'button') DESC, q.score DESC, q.requested_at LIMIT ?`).all(source, source, limit);
+      AND (q.not_before IS NULL OR q.not_before <= ?)
+    ORDER BY (q.source = 'button') DESC, q.score DESC, q.requested_at LIMIT ?`).all(source, source, new Date().toISOString(), limit);
 /** network invitations sent today (for the daily plan) and companies already invited today */
 export const sentToday = () => inv.sentToday(db);
 
@@ -116,18 +117,24 @@ CREATE TABLE IF NOT EXISTS my_connections (
 CREATE TABLE IF NOT EXISTS cohort_reads (company_key TEXT, day INTEGER, obs_id INTEGER, at TEXT, PRIMARY KEY (company_key, day));
 `);
 export function logVisObs(companyKey, o, cohort = 0) {
+  return tx(db, () => logVisObs1(companyKey, o, cohort));
+}
+function logVisObs1(companyKey, o, cohort) {
   const d = o.deg ?? {};
-  const r = db.prepare(`INSERT INTO vis_obs (company_key, at, run_kind, method, depth, members, seen, hidden, deg1, deg2, deg3, deg3p, deg_unknown, cohort)
+  const r = q(db, `INSERT INTO vis_obs (company_key, at, run_kind, method, depth, members, seen, hidden, deg1, deg2, deg3, deg3p, deg_unknown, cohort)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(companyKey, new Date().toISOString(), o.run_kind, o.method, o.depth ?? 0, o.members ?? null, o.seen ?? 0, o.hidden ?? 0,
     d['1st'] ?? 0, d['2nd'] ?? 0, d['3rd'] ?? 0, d['3rd+'] ?? 0, d.unknown ?? 0, cohort);
   const id = Number(r.lastInsertRowid);
-  const ins = db.prepare('INSERT INTO vis_hidden (obs_id, headline) VALUES (?,?)');
+  const ins = q(db, 'INSERT INTO vis_hidden (obs_id, headline) VALUES (?,?)');
   for (const hd of o.hiddenHeads ?? []) ins.run(id, hd);
   return id;
 }
 export function saveSeen(cards, companyKey) {
+  return tx(db, () => saveSeen1(cards, companyKey));
+}
+function saveSeen1(cards, companyKey) {
   const now = new Date().toISOString();
-  const st = db.prepare(`INSERT INTO seen_cards (person_key, company_key, name, headline, location, degree, mutual, member_id, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?)
+  const st = q(db, `INSERT INTO seen_cards (person_key, company_key, name, headline, location, degree, mutual, member_id, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(person_key, company_key) DO UPDATE SET last_seen = excluded.last_seen, name = coalesce(excluded.name, name), headline = coalesce(excluded.headline, headline),
       location = coalesce(excluded.location, location), degree = coalesce(excluded.degree, degree), mutual = coalesce(excluded.mutual, mutual), member_id = coalesce(excluded.member_id, member_id)`);
   let n = 0;
@@ -183,16 +190,16 @@ export function savePerson(p, companyKey, source, keyword, rank) {
   const k = canonPerson(p.url);
   if (!k) return null;
   const now = new Date().toISOString();
-  const old = db.prepare('SELECT person_key FROM people WHERE person_key = ?').get(k.key);
+  const old = q(db, 'SELECT person_key FROM people WHERE person_key = ?').get(k.key);
   if (!old) {
-    db.prepare(`INSERT INTO people (person_key, name, profile_url, headline, location, degree, mutual, member_id, current_role, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+    q(db, `INSERT INTO people (person_key, name, profile_url, headline, location, degree, mutual, member_id, current_role, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
       k.key, p.name ?? null, k.url, p.headline ?? null, p.location ?? null, p.degree ?? null, p.mutual ?? null, p.memberId ?? null, p.current ?? null, now, now);
   } else {
-    db.prepare(`UPDATE people SET last_seen = ?, name = coalesce(?, name), headline = coalesce(?, headline), location = coalesce(?, location),
+    q(db, `UPDATE people SET last_seen = ?, name = coalesce(?, name), headline = coalesce(?, headline), location = coalesce(?, location),
       degree = coalesce(?, degree), mutual = coalesce(?, mutual), member_id = coalesce(?, member_id), current_role = coalesce(?, current_role) WHERE person_key = ?`).run(
       now, p.name ?? null, p.headline ?? null, p.location ?? null, p.degree ?? null, p.mutual ?? null, p.memberId ?? null, p.current ?? null, k.key);
   }
-  db.prepare(`INSERT INTO people_links (person_key, company_key, source, keyword, rank, seen_at) VALUES (?,?,?,?,?,?)
+  q(db, `INSERT INTO people_links (person_key, company_key, source, keyword, rank, seen_at) VALUES (?,?,?,?,?,?)
     ON CONFLICT(person_key, company_key) DO UPDATE SET seen_at = excluded.seen_at`).run(k.key, companyKey, source, keyword ?? null, rank ?? null, now);
   return { key: k.key, isNew: !old };
 }
@@ -243,7 +250,7 @@ export async function toVisit(cfg = {}, limit = 10) {
 export async function fillFocusFromSeen(focusKeys, cfg = {}) {
   const { classifyPerson, FIT_ORDER } = await fresh('people-classify.js');
   const cs = await fresh('company-store.js');
-  const byKey = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
+  const byKey = await cs.companiesByKey();
   const max = cfg.focus?.maxPerCompany ?? 15;
   let added = 0;
   for (const co of focusKeys) {
@@ -313,9 +320,9 @@ export async function focusToVisit(cfg = {}, done = runs(), retryAfter = Date.no
     return []; // accounts not set up: plain order
   }
   const cs = await fresh('company-store.js');
-  const byKey = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
+  const byKey = await cs.companiesByKey();
   const out = [];
-  for (const a of rows.sort((x, y) => (x.rank ?? 9999) - (y.rank ?? 9999))) {
+  for (const a of [...rows].sort((x, y) => (x.rank ?? 9999) - (y.rank ?? 9999))) {
     const m = meta.get(a.company_key) ?? {};
     if (['paused', 'disqualified'].includes(m.status)) continue;
     const c = byKey.get(a.company_key);
@@ -346,13 +353,19 @@ export async function focusToVisit(cfg = {}, done = runs(), retryAfter = Date.no
   return out;
 }
 
-/** every person, with their company (or companies) and classification; rank = position within the company */
+/** every person, with their company (or companies) and classification; rank = position within the company.
+ *  Memoized on the people data and the company map: the result is shared, copy before changing. */
 export async function allPeople(companiesByKey) {
-  const { classifyPerson, FIT_ORDER } = await fresh('people-classify.js');
   if (!companiesByKey) {
     const cs = await fresh('company-store.js');
-    companiesByKey = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
+    companiesByKey = await cs.companiesByKey();
   }
+  const tag = tagOf(companiesByKey);
+  if (!tag) return buildAllPeople(companiesByKey);
+  return memo('allPeople', `${codeStamp()}|${version(db)}|${tag}`, () => buildAllPeople(companiesByKey));
+}
+async function buildAllPeople(companiesByKey) {
+  const { classifyPerson, FIT_ORDER } = await fresh('people-classify.js');
   const links = db.prepare('SELECT * FROM people_links').all();
   const byPerson = new Map();
   for (const l of links) {
@@ -440,6 +453,7 @@ export async function prune(max = 5) {
     byCo.get(p.company_key).push(p);
   }
   let removed = 0;
+  tx(db, () => {
   for (const [co, ps] of byCo) {
     ps.sort((a, b) => a.rank_in_company - b.rank_in_company);
     for (const p of ps.slice(focusKeys.has(co) ? Math.max(max, focusMax) : max)) {
@@ -453,6 +467,7 @@ export async function prune(max = 5) {
   const keep = ['SELECT person_key FROM connect_queue'];
   for (const t of ['outreach', 'my_connections']) if (db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(t)) keep.push(t === 'outreach' ? 'SELECT person_key FROM outreach' : `SELECT CASE WHEN slug LIKE 'in/%' THEN slug ELSE 'in/' || slug END FROM my_connections`);
   db.exec(`DELETE FROM people WHERE person_key NOT IN (SELECT person_key FROM people_links) AND person_key NOT IN (${keep.join(' UNION ')})`);
+  });
   return removed;
 }
 
@@ -469,6 +484,15 @@ export function toCsv(list) {
 }
 
 export async function exportPeople() {
+  // skip the rewrite when neither the people nor the companies moved since the last export (state outlives hot reloads)
+  const cs = await fresh('company-store.js');
+  const sig = `${version(db)}|${tagOf(await cs.companiesByKey())}`;
+  if (state.exportedPeople?.sig === sig && existsSync(path.join(root, 'data', 'people.json'))) return state.exportedPeople.out;
+  const out = await exportPeople1();
+  state.exportedPeople = { sig, out };
+  return out;
+}
+async function exportPeople1() {
   const list = await allPeople();
   const file = path.join(root, 'data', 'people.json');
   writeFileSync(file + '.tmp', JSON.stringify({ generated_at: new Date().toISOString(), count: list.length, people: list }, null, 2));

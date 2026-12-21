@@ -214,7 +214,7 @@ for (;;) {
     }
     const cs = await fresh('company-store.js');
     const pool = await poolM.build();
-    const byKey = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
+    const byKey = await cs.companiesByKey();
     const todo = pool.map((p) => byKey.get(p.company.company_key)).filter((c) => c?.website && !rs.fresh(c.company_key, 'web', cfg.collect.ttlDays.web) && !(rs.lastRun(c.company_key, 'web')?.ok === 0 && Date.now() - new Date(rs.lastRun(c.company_key, 'web').at).getTime() < 3 * 86400000));
     if (todo.length) {
       b ??= await chromium.launch({ channel: 'msedge', headless: true });

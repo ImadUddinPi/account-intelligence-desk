@@ -1,16 +1,15 @@
 // Job store: SQLite at data/jobs.db (Node's built-in node:sqlite, no dependency).
 // Identity = LinkedIn's numeric job id. A job is stored once; every later appearance only adds a sighting.
 // Reposts (same company + identical description under a new id) are linked via duplicate_of.
-import { DatabaseSync } from 'node:sqlite';
+import { open } from './db.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './settings.js';
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
-export const db = new DatabaseSync(path.join(root, 'data', 'jobs.db'));
+export const db = open('jobs.db');
 db.exec(`
-  PRAGMA journal_mode = WAL;
   CREATE TABLE IF NOT EXISTS jobs (
     job_id TEXT PRIMARY KEY,
     title TEXT, company TEXT, company_url TEXT, location TEXT,

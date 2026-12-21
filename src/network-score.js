@@ -60,7 +60,7 @@ export async function candidates({ limit = 80, includeBelow = true } = {}) {
   const regions = vcfg.regions ?? ['NA', 'EU', 'AU'];
   const W = vcfg.weights ?? { relevance: 0.3, bridge: 0.25, acceptance: 0.2, diversity: 0.15, longterm: 0.1 };
   const P = vcfg.portfolio ?? { maxPerCompany: 3, maxCountryShare: 0.4, maxArchetypeShare: 0.5 };
-  const companies = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
+  const companies = await cs.companiesByKey();
   const queue = ps.connectStates();
   const mine = new Set(ps.db.prepare('SELECT slug FROM my_connections').all().map((r) => r.slug));
   const mutuals = ps.mutualNames();
@@ -206,7 +206,7 @@ export async function kpis() {
   const accepted = counts.accepted ?? 0;
 
   // coverage from the latest snapshot per company
-  const companies = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
+  const companies = await cs.companiesByKey();
   const latest = ps.db.prepare(`SELECT o.* FROM vis_obs o JOIN (SELECT company_key, max(at) at FROM vis_obs GROUP BY company_key) m USING (company_key, at)`).all();
   const cov = {};
   for (const o of latest) {
@@ -244,7 +244,7 @@ export async function pickCohort(size) {
   const { ps, cs, rg, vcfg } = await load();
   size ??= vcfg.experiment?.cohortSize ?? 25;
   const regions = vcfg.regions ?? ['NA', 'EU', 'AU'];
-  const companies = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
+  const companies = await cs.companiesByKey();
   const latest = ps.db.prepare(`SELECT o.* FROM vis_obs o JOIN (SELECT company_key, max(at) at FROM vis_obs GROUP BY company_key) m USING (company_key, at)`).all();
   // companies read before capture existed: people_runs has hidden counts too
   const runs = ps.db.prepare('SELECT company_key, members, hidden FROM people_runs WHERE error IS NULL').all();

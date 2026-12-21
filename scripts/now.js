@@ -34,12 +34,11 @@ export function resume() {
   return readPause();
 }
 
-const KIND = [[/run-searches/, 'jobs'], [/connect-people/, 'invite'], [/invite-tracker|network-inventory|accept-check/, 'network'], [/visibility-recheck|search-people/, 'people'],
-  [/search-companies/, 'companies'], [/search-posts/, 'posts'], [/collect-assets/, 'assets']];
 export function runNow(file, args = {}, { keepHold = false } = {}) {
-  const kind = KIND.find(([re]) => re.test(file))?.[1] ?? 'adhoc';
+  const kind = Q.kindOf(file);
   const r = Q.enqueue({ kind, task: file, args: { ignoreQuiet: true, ...args }, priority: Q.PRIORITY.now, source: 'now' });
   if (keepHold) hold();
+  Q.wake?.();
   return { ...r, kind };
 }
 

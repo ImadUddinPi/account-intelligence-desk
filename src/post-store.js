@@ -1,15 +1,14 @@
 // SQLite store for LinkedIn posts collected by src/tasks/search-posts.js (data/posts.db).
 // A post is keyed by sha1(author_url + first 300 chars of text), since post ids are not in the page.
-import { DatabaseSync } from 'node:sqlite';
+import { open } from './db.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, renameSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './settings.js';
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
-export const db = new DatabaseSync(path.join(root, 'data', 'posts.db'));
+export const db = open('posts.db');
 db.exec(`
-PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS posts (
   post_key TEXT PRIMARY KEY,
   author TEXT, author_url TEXT, headline TEXT,

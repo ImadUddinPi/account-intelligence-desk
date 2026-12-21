@@ -20,7 +20,7 @@ export default async ({ page, h, log, args = {} }) => {
   if (dueDay == null) return { summary: `re-check: nothing due (day ${day})` };
   const have = done(dueDay);
   const todo = ex.cohort.filter((k) => !have.has(k)).sort(() => Math.random() - 0.5).slice(0, args.max ?? 5);
-  const companies = new Map((await b.cs.allCompanies()).map((c) => [c.company_key, c]));
+  const companies = await b.cs.companiesByKey();
   const rounds = ex.cohortDepthRounds ?? 3;
   let read = 0;
   let stopped = null;

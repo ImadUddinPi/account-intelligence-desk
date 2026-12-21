@@ -45,6 +45,21 @@ export async function handle({ req, res, url, sendJson }) {
     return sendJson(200, { held: !!p, reason: p?.reason ?? null });
   }
   if (url.pathname === '/api/ops') return sendJson(200, await (await fresh('ops.js')).opsState());
+  if (url.pathname === '/api/diag') {
+    // live counters of this process (npm run diag); ?reset=1 starts the timings again
+    const { snapshot, reset } = await import('../diag.js');
+    const out = snapshot();
+    if (url.searchParams.get('reset')) reset();
+    try {
+      const objs = (await import('playwright-core')).chromium?._connection?._objects;
+      if (objs) {
+        out.playwright = {};
+        for (const o of objs.values()) out.playwright[o?._type ?? '?'] = (out.playwright[o?._type ?? '?'] ?? 0) + 1;
+      }
+    } catch {}
+    out.conductor = (await queueMod()).kvGet('diag:conductor');
+    return sendJson(200, out);
+  }
   if (url.pathname === '/api/ops/hold' && req.method === 'POST') {
     (await nowMod()).hold();
     return sendJson(200, { ok: true, note: 'holding: running work stops at its next safe step; Do now still runs' });
@@ -60,6 +75,7 @@ export async function handle({ req, res, url, sendJson }) {
     const Q = await queueMod();
     const w = b.id ? Q.get(b.id) : Q.running();
     if (w && Q.cancel(w.id)) {
+      Q.wake?.();
       const id = w.id;
       setTimeout(async () => {
         if (Q.get(id)?.state === 'running') await forceStop();
@@ -75,6 +91,7 @@ export async function handle({ req, res, url, sendJson }) {
     const kind = /run-searches/.test(b.task) ? 'jobs' : 'adhoc';
     const Q = await queueMod();
     const r = Q.enqueue({ kind, task: b.task, args: { ignoreQuiet: true, ...(b.args ?? {}) }, priority: kind === 'jobs' ? Q.PRIORITY.jobs : Q.PRIORITY.schedule, source: 'dashboard' });
+    Q.wake?.();
     return sendJson(202, { ok: true, id: r.id });
   }
   if (url.pathname === '/api/queue') {

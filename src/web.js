@@ -11,12 +11,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './settings.js';
 import { fresh } from './routes/util.js';
+import { record } from './diag.js';
 
-const ROUTES = ['ops', 'accounts', 'outreach', 'jobs', 'posts', 'companies', 'people', 'export'];
+const ROUTES = ['ops', 'findings', 'accounts', 'outreach', 'jobs', 'posts', 'companies', 'people', 'export'];
 
 export async function handle(req, res, url) {
   const sendJson = (code, obj) => {
-    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.writeHead(code, { 'content-type': 'application/json', ...(res.hasHeader('etag') ? {} : { 'cache-control': 'no-store' }) });
     res.end(JSON.stringify(obj));
     return true;
   };
@@ -25,8 +26,12 @@ export async function handle(req, res, url) {
     res.end(readFileSync(path.join(root, 'src', 'nav.js')));
     return true;
   }
+  const t0 = performance.now();
   for (const name of ROUTES) {
-    if (await (await fresh(`routes/${name}.js`)).handle({ req, res, url, sendJson })) return true;
+    if (await (await fresh(`routes/${name}.js`)).handle({ req, res, url, sendJson })) {
+      record(`${req.method} ${url.pathname}`, performance.now() - t0); // includes loading the route module after an edit
+      return true;
+    }
   }
   return false;
 }

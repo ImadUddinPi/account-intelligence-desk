@@ -8,7 +8,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
+import { open } from '../db.js';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
 
@@ -35,8 +35,8 @@ async function load() {
 // own read connections (one each per policy instance) for counters
 let peopleDb = null;
 let companiesDb = null;
-const pdb = () => (peopleDb ??= new DatabaseSync(path.join(root, 'data', 'people.db')));
-const cdb = () => (companiesDb ??= new DatabaseSync(path.join(root, 'data', 'companies.db')));
+const pdb = () => (peopleDb ??= open('people.db'));
+const cdb = () => (companiesDb ??= open('companies.db'));
 const viewsToday = () => {
   try {
     return cdb().prepare('SELECT n FROM page_views WHERE day = ?').get(new Date().toLocaleDateString('sv-SE'))?.n ?? 0;

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
+import { tx } from '../db.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 export const config = () => JSON.parse(readFileSync(path.join(root, 'config', 'outreach.json'), 'utf8'));
@@ -106,6 +107,9 @@ function reasonFor(draft, copy, signal) {
 
 /** pull new contacts in from connect_queue / my_connections and move contacts whose follow-up came due */
 export function sync(cfg = config()) {
+  return tx(db, () => syncBody(cfg));
+}
+function syncBody(cfg) {
   const c = cfg.cadence ?? {};
   const have = new Map(db.prepare('SELECT person_key, entered_via FROM outreach').all().map((r) => [r.person_key, r.entered_via]));
   const add = (key, via, at) => {

@@ -16,7 +16,7 @@ const WEEK = 7 * 86400000;
 export async function market() {
   const [rs, as, cs, poolM] = await Promise.all([fresh('accounts/research.js'), fresh('accounts/store.js'), fresh('company-store.js'), fresh('accounts/pool.js')]);
   const meta = as.all();
-  const companies = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
+  const companies = await cs.companiesByKey();
   const sweet = poolM.config().timing?.sweetWeeks ?? [12, 40];
   const today = new Date().toISOString().slice(0, 10);
   const events = rs.db.prepare('SELECT * FROM editions WHERE starts_on >= ? ORDER BY starts_on').all(today)

@@ -22,12 +22,13 @@ const VERTICALS = {
   education: /education|edtech|school|universit|student/i,
   retail: /retail|ecommerce|e-commerce|consumer goods|fashion|beauty/i,
 };
+const GLOBAL = new Map(); // each vertical's pattern, compiled once with the g flag
 export function verticalOf(c) {
   const t = `${c.name ?? ''} ${c.tagline ?? ''} ${c.description ?? ''} ${c.specialties ?? ''}`;
   let best = 'general';
   let n = 0;
   for (const [v, re] of Object.entries(VERTICALS)) {
-    const k = (t.match(new RegExp(re.source, 'gi')) ?? []).length;
+    const k = (t.match(re.global ? re : (GLOBAL.get(re) ?? GLOBAL.set(re, new RegExp(re.source, 'gi')).get(re))) ?? []).length;
     if (k > n) [best, n] = [v, k];
   }
   return best;

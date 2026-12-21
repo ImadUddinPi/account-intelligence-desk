@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { root } from './settings.js';
 import { codeStamp } from './stamp.js';
+import { memo } from './memo.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const data = (f) => path.join(root, 'data', f);
@@ -51,7 +52,8 @@ export async function opsState() {
   const toQuiet = pace.minutesToQuiet();
 
   // background runner: what each kind still has to do
-  const pending = await safe(async () => {
+  // what is left to do changes slowly and costs a full scan of companies and people: reuse it for 30 s
+  const pending = await safe(() => memo('ops.pending', codeStamp(), async () => {
     const names = (json(path.join(root, 'config', 'post-searches.json'))?.queries ?? []).map((x) => x.name);
     let done = new Set();
     try {
@@ -67,7 +69,7 @@ export async function opsState() {
       aboutPages: (await cs.toEnrich(ccfg.defaults?.enrichMinScore ?? 30, 100000)).length,
       peopleCompanies: (await ps.toVisit(pcfg, 100000)).length,
     };
-  });
+  }, { maxAgeMs: 30000 }));
 
   // invitations today: sent + planned
   const day = new Date();
@@ -84,7 +86,7 @@ export async function opsState() {
   return {
     at: new Date().toISOString(),
     hold: json(data('pause.json')),
-    problems: await safe(async () => (await fresh('problems.js')).problems(), []),
+    problems: await safe(() => memo('ops.problems', codeStamp(), async () => (await fresh('problems.js')).problems(), { maxAgeMs: 15000 }), []),
     quiet: q ? { label: q.label, until: q.until } : null,
     minutesToQuiet: Number.isFinite(toQuiet) ? toQuiet : null,
     cooldown: pace.cooldown(),

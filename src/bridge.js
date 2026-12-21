@@ -86,6 +86,8 @@ function startJob(file, args = {}, trigger = 'manual') {
       j.done = true;
       j.finished = stamp();
       busy = false;
+      // tell the conductor the bridge is free, so the next queued item starts at once (it keeps its normal cadence otherwise)
+      try { fetch(`http://127.0.0.1:${settings.ports.spare}/wake`, { method: 'POST', signal: AbortSignal.timeout(500) }).catch(() => {}); } catch {}
       const rec = { id: j.id, file, args, trigger, started: j.started, finished: j.finished, ok: j.ok, error: j.error, summary: j.result?.summary ?? null };
       history.push(rec);
       if (history.length > 30) history.shift();
@@ -120,17 +122,18 @@ const body = (req) =>
     });
   });
 
-// web.js is re-imported whenever its file changes, so pages/routes can be edited without restarting the bridge
-let web = { mtime: 0, mod: null };
+// web.js is re-imported whenever any source file changes (codeStamp; data/deploy.hold freezes it), so pages/routes
+// can be edited without restarting the bridge
+let web = { stamp: 0, mod: null };
 async function loadWeb() {
-  const file = path.join(root, 'src', 'web.js');
-  const mtime = statSync(file).mtimeMs;
-  if (mtime !== web.mtime) web = { mtime, mod: await import(pathToFileURL(file).href + `?t=${mtime}`) };
+  const stamp = codeStamp();
+  if (stamp !== web.stamp) web = { stamp, mod: await import(pathToFileURL(path.join(root, 'src', 'web.js')).href + `?t=${stamp}`) };
   return web.mod;
 }
 
 const handler = async (req, res) => {
   const send = (code, obj) => {
+    if (res.headersSent) return res.end(); // a route already answered and then failed: finish, never crash the bridge
     res.writeHead(code, { 'content-type': 'application/json' });
     res.end(JSON.stringify(obj));
   };
@@ -181,6 +184,9 @@ const handler = async (req, res) => {
   }
 };
 
-for (const [name, port] of [['api', settings.ports.api], ['dashboard', settings.ports.dashboard]]) {
+// the dashboard port belongs to scripts/web-server.js once data/web.enabled exists (the bridge then serves only the API)
+const ports = [['api', settings.ports.api]];
+if (!existsSync(path.join(root, 'data', 'web.enabled'))) ports.push(['dashboard', settings.ports.dashboard]);
+for (const [name, port] of ports) {
   http.createServer(handler).listen(port, '127.0.0.1', () => say(`${name} on http://127.0.0.1:${port}`));
 }

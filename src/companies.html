@@ -455,7 +455,7 @@ function render() {
 
 async function load() {
   try {
-    const d = await (await fetch('/api/companies', { cache: 'no-store' })).json();
+    const d = await (await fetch('/api/companies')).json();
     DATA = d;
     render();
   } catch (e) { $('#status').textContent = 'could not load: ' + e.message; }
@@ -536,7 +536,7 @@ document.addEventListener('keydown', (e) => {
 
 loadHash();
 load();
-setInterval(load, 60000);
+setInterval(() => { if (!document.hidden) load(); }, 60000);
 </script>
 <script src="/nav.js" defer></script>
 </body>

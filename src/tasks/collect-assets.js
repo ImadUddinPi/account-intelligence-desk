@@ -55,7 +55,7 @@ export default async ({ page, h, log, args = {} }) => {
   const tiersNow = (await fresh('accounts/store.js')).all();
   const ttlOf = ttlFor(cfg.collect, (k) => tiersNow.get(k)?.decision === 'approved');
   const b = await browser('assets');
-  const all = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
+  const all = await cs.companiesByKey();
   const todo = args.companies ? args.companies.map((k) => all.get(k)).filter(Boolean) : (await due(args.max ?? cfg.collect.perRun)).map((p) => all.get(p.company.company_key));
   if (!todo.length) return { summary: 'assets: nothing due' };
   const done = [];

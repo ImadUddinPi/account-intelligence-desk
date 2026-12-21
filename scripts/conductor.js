@@ -20,6 +20,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { root, settings, expandEnv } from '../src/settings.js';
 import { codeStamp } from '../src/stamp.js';
+import { timed, snapshot } from '../src/diag.js';
+import { rotate } from '../src/upkeep.js';
+let lastDiag = 0;
 
 const SHADOW = process.argv.includes('--shadow');
 const base = `http://127.0.0.1:${settings.ports.api}`;
@@ -27,6 +30,19 @@ const dataDir = path.join(root, 'data');
 const lockFile = path.join(dataDir, SHADOW ? 'conductor-shadow.lock' : 'conductor.lock');
 const stopFile = path.join(dataDir, 'conductor.stop');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// POST /wake on the spare port ends the conductor's wait at once (Connect clicks, "Do now", a finished job); the loop keeps its normal cadence otherwise
+let wakeNow = null;
+const sleepOrWake = (ms) => new Promise((r) => {
+  const t = setTimeout(done, ms);
+  wakeNow = done;
+  function done() { clearTimeout(t); wakeNow = null; r(); }
+});
+try {
+  const { createServer } = await import('node:http');
+  const srv = createServer((req, res) => { wakeNow?.(); res.writeHead(204); res.end(); });
+  srv.on('error', () => {});
+  srv.listen(settings.ports?.spare, '127.0.0.1');
+} catch {}
 const rand = (a, b) => a + Math.random() * (b - a);
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 
@@ -110,11 +126,7 @@ const BATCH = {
   people: { task: 'src/tasks/search-people.js', args: () => ({ pending: true }), priority: Q.PRIORITY.batch },
   assets: { task: 'src/tasks/collect-assets.js', args: () => ({}), priority: Q.PRIORITY.batch },
 };
-const KIND_OF_TASK = [
-  [/run-searches/, 'jobs'], [/connect-people/, 'invite'], [/invite-tracker|network-inventory|accept-check/, 'network'],
-  [/visibility-recheck|search-people/, 'people'], [/search-companies/, 'companies'], [/search-posts/, 'posts'], [/collect-assets/, 'assets'],
-];
-const kindOf = (task) => KIND_OF_TASK.find(([re]) => re.test(task))?.[1] ?? 'adhoc';
+const kindOf = Q.kindOf;
 
 // ---------------------------------------------------------------- bridge / Edge (kept from the old runner)
 async function status() {
@@ -128,6 +140,7 @@ let bridgeStartedAt = 0;
 function startBridge() {
   if (Date.now() - bridgeStartedAt < 3 * 60000) return;
   bridgeStartedAt = Date.now();
+  rotate(path.join(dataDir, 'bridge.log'));
   const out = openSync(path.join(dataDir, 'bridge.log'), 'a');
   spawn(process.execPath, [path.join(root, 'src', 'bridge.js')], { cwd: root, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
   say('bridge was not running: started it');
@@ -371,20 +384,26 @@ for (;;) {
     break;
   }
   try {
-    const st = await status();
-    if (!st) {
-      if (!SHADOW) startBridge();
-    } else if (!st.connected) {
-      if (!SHADOW) await handleDisconnected();
-    } else {
-      disconnectedSince = null;
-      if (!SHADOW) await followRunning();
-      await materialise();
-      if (!st.busy && !Q.running()) await dispatch(st);
-      else if (SHADOW && st.busy) say(`bridge busy (${(await fetch(`${base}/api/state`).then((r) => r.json()).catch(() => ({})))?.job?.file ?? '?'})`);
-    }
+    await timed('tick', async () => {
+      const st = await status();
+      if (!st) {
+        if (!SHADOW) startBridge();
+      } else if (!st.connected) {
+        if (!SHADOW) await handleDisconnected();
+      } else {
+        disconnectedSince = null;
+        if (!SHADOW) await followRunning();
+        await materialise();
+        if (!st.busy && !Q.running()) await dispatch(st);
+        else if (SHADOW && st.busy) say(`bridge busy (${(await fetch(`${base}/api/state`).then((r) => r.json()).catch(() => ({})))?.job?.file ?? '?'})`);
+      }
+    });
   } catch (e) {
     say(`error: ${e.stack?.split('\n').slice(0, 2).join(' | ') ?? e.message}`);
   }
-  await sleep(SHADOW ? 60000 : rand(15000, 25000));
+  if (Date.now() - lastDiag > 300000) {
+    lastDiag = Date.now();
+    try { Q.kvSet('diag:conductor', snapshot()); } catch {}
+  }
+  await sleepOrWake(SHADOW ? 60000 : rand(15000, 25000));
 }

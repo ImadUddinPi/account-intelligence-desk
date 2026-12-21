@@ -3,7 +3,7 @@
 // backup. Split out of scripts/conductor.js and loaded fresh every pass, so a lane can be edited without restarting
 // the conductor. Each lane keeps its own clock in the control kv (Q.kvGet / Q.kvSet) and respects Hold and policy.
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
@@ -12,6 +12,7 @@ import { codeStamp } from '../stamp.js';
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const dataDir = path.join(root, 'data');
 let lastWebCheck = 0;
+let lastWebServerCheck = 0;
 
 /** ctx: { Q (control queue), say, notify, mods, SHADOW } */
 export async function runLanes({ Q, say, notify, mods, SHADOW }) {
@@ -92,12 +93,30 @@ export async function runLanes({ Q, say, notify, mods, SHADOW }) {
       say('web research lane started');
     }
   }
+  // the dashboard process (scripts/web-server.js) once data/web.enabled exists; its log is data/web.log
+  if (!SHADOW && existsSync(path.join(dataDir, 'web.enabled')) && Date.now() - lastWebServerCheck > 60000) {
+    lastWebServerCheck = Date.now();
+    let alive = false;
+    try {
+      process.kill(Number(readFileSync(path.join(dataDir, 'web.lock'), 'utf8')), 0);
+      alive = true;
+    } catch {}
+    if (!alive) {
+      const log = path.join(dataDir, 'web.log');
+      (await fresh('upkeep.js')).rotate(log);
+      const out = openSync(log, 'a');
+      spawn(process.execPath, [path.join(root, 'scripts', 'web-server.js')], { cwd: root, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
+      say('dashboard process started');
+    }
+  }
   // nightly backup of the databases and the written copy, 14 days kept (src/backup.js)
   if (!SHADOW && Q.kvGet('backupDay') !== today && new Date().getHours() >= 2) {
     Q.kvSet('backupDay', today);
     try {
       const r = (await fresh('backup.js')).backup();
       say(`backup: ${r.files} files to data/backups/${r.day}${r.pruned ? `, ${r.pruned} old day(s) removed` : ''}`);
+      const u = (await fresh('upkeep.js')).upkeep();
+      say(`upkeep: ${u.indexes} indexes, ${u.checkpointed} databases checkpointed${u.workDeleted ? `, ${u.workDeleted} old queue rows removed` : ''}${u.rotated.length ? `, rotated ${u.rotated.join(', ')}` : ''}`);
     } catch (e) {
       say(`backup failed: ${e.message.split('\n')[0]}`);
     }

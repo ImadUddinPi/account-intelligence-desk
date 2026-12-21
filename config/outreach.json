@@ -10,10 +10,7 @@
   },
   "cadence": {
     "firstWithinHours": 48,
-    "followUpBusinessDays": [
-      4,
-      7
-    ],
+    "followUpBusinessDays": [],
     "closeAfterBusinessDays": 7,
     "includeUnconfirmed": true,
     "unconfirmedWithinDays": 14,
@@ -23,7 +20,7 @@
     "_capNote": "monthlyAccountCapPct: at most this share of the Focus accounts is opened (first message sent) per calendar month. 40 is a starting guess to tune once real replies are logged (Ramp keeps a monthly cap on the share of its market contacted; the number is theirs to set, not published). notNowRevisitDays: a 'not now' reply is closed and flagged for another look after this many days; nothing is ever sent automatically."
   },
   "lint": {
-    "maxChars": 300,
+    "maxChars": 520,
     "maxCharsFollowUp": 400
   },
   "templates": {

@@ -7,6 +7,9 @@
 //   jobs            open roles seen on the Jobs tab
 //   facts           single values (followers, employees, posts cadence, prospectus url, ...)
 import { db } from './store.js';
+import { version, q, tx } from '../db.js';
+import { memo } from '../memo.js';
+import { codeStamp } from '../stamp.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS collector_runs (company_key TEXT, collector TEXT, at TEXT, ok INTEGER, error TEXT, pages INTEGER, summary TEXT, PRIMARY KEY (company_key, collector));
@@ -22,62 +25,60 @@ const now = () => new Date().toISOString();
 export { db };
 
 export function lastRun(company, collector) {
-  return db.prepare('SELECT * FROM collector_runs WHERE company_key = ? AND collector = ?').get(company, collector) ?? null;
+  return q(db, 'SELECT * FROM collector_runs WHERE company_key = ? AND collector = ?').get(company, collector) ?? null;
 }
 export function fresh(company, collector, ttlDays) {
   const r = lastRun(company, collector);
   return !!r && r.ok === 1 && Date.now() - new Date(r.at).getTime() < ttlDays * 86400000;
 }
 export function recordRun(company, collector, { ok = true, error = null, pages = 0, summary = null } = {}) {
-  db.prepare(`INSERT INTO collector_runs (company_key, collector, at, ok, error, pages, summary) VALUES (?,?,?,?,?,?,?)
+  q(db, `INSERT INTO collector_runs (company_key, collector, at, ok, error, pages, summary) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(company_key, collector) DO UPDATE SET at = excluded.at, ok = excluded.ok, error = excluded.error, pages = excluded.pages, summary = excluded.summary`).run(company, collector, now(), ok ? 1 : 0, error, pages, summary);
 }
 
 /** write one collector's findings in one transaction */
 export function save(company, source, { signals = [], editions = [], orgs = [], jobs = [], facts = {} } = {}) {
-  db.exec('BEGIN');
-  try {
+  tx(db, () => {
     for (const s of signals) {
-      db.prepare(`INSERT INTO signals (company_key, type, at, seen_at, weight, evidence, source, url) VALUES (?,?,?,?,?,?,?,?)
+      q(db, `INSERT INTO signals (company_key, type, at, seen_at, weight, evidence, source, url) VALUES (?,?,?,?,?,?,?,?)
         ON CONFLICT(company_key, type, evidence) DO UPDATE SET seen_at = excluded.seen_at, weight = excluded.weight`).run(company, s.type, s.at ?? now(), now(), s.weight ?? 0, String(s.evidence ?? '').slice(0, 400), source, s.url ?? null);
     }
     for (const e of editions) {
-      db.prepare(`INSERT INTO editions (company_key, slug, name, starts_on, precision, city, url, source, seen_at) VALUES (?,?,?,?,?,?,?,?,?)
+      q(db, `INSERT INTO editions (company_key, slug, name, starts_on, precision, city, url, source, seen_at) VALUES (?,?,?,?,?,?,?,?,?)
         ON CONFLICT(company_key, slug) DO UPDATE SET name = excluded.name, starts_on = coalesce(excluded.starts_on, starts_on), precision = coalesce(excluded.precision, precision),
           city = coalesce(excluded.city, city), url = coalesce(excluded.url, url), seen_at = excluded.seen_at`).run(company, e.slug, e.name, e.starts_on ?? null, e.precision ?? null, e.city ?? null, e.url ?? null, source, now());
     }
     for (const o of orgs) {
-      db.prepare(`INSERT INTO orgs (company_key, org_key, org_name, role, source, url, seen_at) VALUES (?,?,?,?,?,?,?)
+      q(db, `INSERT INTO orgs (company_key, org_key, org_name, role, source, url, seen_at) VALUES (?,?,?,?,?,?,?)
         ON CONFLICT(company_key, org_key, role) DO UPDATE SET seen_at = excluded.seen_at, org_name = coalesce(excluded.org_name, org_name)`).run(company, o.org_key, o.org_name ?? null, o.role ?? 'mentioned', source, o.url ?? null, now());
     }
     for (const j of jobs) {
-      db.prepare(`INSERT INTO jobs (company_key, title, func, posted, seen_at) VALUES (?,?,?,?,?)
+      q(db, `INSERT INTO jobs (company_key, title, func, posted, seen_at) VALUES (?,?,?,?,?)
         ON CONFLICT(company_key, title) DO UPDATE SET seen_at = excluded.seen_at, posted = excluded.posted, func = excluded.func`).run(company, j.title, j.func ?? null, j.posted ?? null, now());
     }
     for (const [k, v] of Object.entries(facts)) {
       if (v == null) continue;
-      db.prepare(`INSERT INTO facts (company_key, k, v, at) VALUES (?,?,?,?) ON CONFLICT(company_key, k) DO UPDATE SET v = excluded.v, at = excluded.at`).run(company, k, typeof v === 'string' ? v : JSON.stringify(v), now());
+      q(db, `INSERT INTO facts (company_key, k, v, at) VALUES (?,?,?,?) ON CONFLICT(company_key, k) DO UPDATE SET v = excluded.v, at = excluded.at`).run(company, k, typeof v === 'string' ? v : JSON.stringify(v), now());
     }
-    db.exec('COMMIT');
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
+  });
 }
 
 /** everything known about a company */
 export function dossier(company) {
   return {
-    runs: db.prepare('SELECT * FROM collector_runs WHERE company_key = ?').all(company),
-    signals: db.prepare('SELECT * FROM signals WHERE company_key = ? ORDER BY at DESC').all(company),
-    editions: db.prepare('SELECT * FROM editions WHERE company_key = ? ORDER BY starts_on').all(company),
-    orgs: db.prepare('SELECT * FROM orgs WHERE company_key = ? ORDER BY role, org_name').all(company),
-    jobs: db.prepare('SELECT * FROM jobs WHERE company_key = ? ORDER BY seen_at DESC').all(company),
-    facts: Object.fromEntries(db.prepare('SELECT k, v FROM facts WHERE company_key = ?').all(company).map((r) => [r.k, (() => { try { return JSON.parse(r.v); } catch { return r.v; } })()])),
+    runs: q(db, 'SELECT * FROM collector_runs WHERE company_key = ?').all(company),
+    signals: q(db, 'SELECT * FROM signals WHERE company_key = ? ORDER BY at DESC').all(company),
+    editions: q(db, 'SELECT * FROM editions WHERE company_key = ? ORDER BY starts_on').all(company),
+    orgs: q(db, 'SELECT * FROM orgs WHERE company_key = ? ORDER BY role, org_name').all(company),
+    jobs: q(db, 'SELECT * FROM jobs WHERE company_key = ? ORDER BY seen_at DESC').all(company),
+    facts: Object.fromEntries(q(db, 'SELECT k, v FROM facts WHERE company_key = ?').all(company).map((r) => [r.k, (() => { try { return JSON.parse(r.v); } catch { return r.v; } })()])),
   };
 }
 /** all of it at once, keyed by company (for the list and the need score) */
 export function everything() {
+  return memo('research.everything', `${codeStamp()}|${version(db)}`, buildEverything);
+}
+function buildEverything() {
   const by = new Map();
   const get = (k) => {
     if (!by.has(k)) by.set(k, { runs: [], signals: [], editions: [], orgs: [], jobs: [], facts: {} });

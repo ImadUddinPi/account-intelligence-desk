@@ -8,6 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../src/settings.js';
 import { codeStamp } from '../src/stamp.js';
+import { tx } from '../src/db.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const max = Number(process.argv[2] ?? 40);
@@ -89,6 +90,7 @@ for (const c of todo) {
   // a page listing dozens of "people" is usually a speaker or client list, not the team
   const list = found.size > 40 ? [] : [...found.values()];
   const now = new Date().toISOString();
+  tx(ps.db, () => {
   for (const p of list) {
     const domain = new URL(c.website).hostname.replace(/^www\./, '');
     const key = `web/${domain}/${slug(p.name)}`;
@@ -96,6 +98,7 @@ for (const c of todo) {
     if (!old) ps.db.prepare('INSERT INTO people (person_key, name, profile_url, headline, first_seen, last_seen) VALUES (?,?,?,?,?,?)').run(key, p.name, p.url, p.role, now, now);
     ps.db.prepare(`INSERT INTO people_links (person_key, company_key, source, keyword, rank, seen_at) VALUES (?,?,?,?,?,?) ON CONFLICT(person_key, company_key) DO UPDATE SET seen_at = excluded.seen_at`).run(key, c.company_key, 'website', null, null, now);
   }
+  });
   ps.db.prepare('INSERT OR REPLACE INTO website_runs (company_key, at, pages, found, error) VALUES (?,?,?,?,?)').run(c.company_key, now, JSON.stringify(pages), list.length, error);
   console.log(`${c.name}: ${list.length} people${found.size > 40 ? ` (ignored ${found.size}: looks like a speaker/client list)` : ''}${error ? ` — ${error}` : ''}${pages.length ? ` · ${pages.join(', ')}` : ''}`);
 }

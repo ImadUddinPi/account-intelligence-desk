@@ -11,7 +11,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
+import { open, version } from '../db.js';
+import { memo } from '../memo.js';
+import { state } from '../state.js';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
 
@@ -57,16 +59,18 @@ async function load() {
 }
 let pdb = null;
 let cdb = null;
-const peopleDb = () => (pdb ??= new DatabaseSync(path.join(root, 'data', 'people.db')));
-const companiesDb = () => (cdb ??= new DatabaseSync(path.join(root, 'data', 'companies.db')));
+const peopleDb = () => (pdb ??= open('people.db'));
+const companiesDb = () => (cdb ??= open('companies.db'));
 
-/** minutes between a and b that are outside quiet windows (5-minute steps) */
+/** minutes between a and b that are outside quiet windows (by interval arithmetic) */
 export async function activeMinutes(a, b) {
   const { pace } = await load();
-  const p = pace.loadPacing();
-  let n = 0;
-  for (let t = a.getTime(); t < b.getTime(); t += 5 * 60000) if (!pace.quietNow(new Date(t), p)) n += 5;
-  return n;
+  const lo = a.getTime();
+  const hi = b.getTime();
+  if (hi <= lo) return 0;
+  let quiet = 0;
+  for (const [f, t] of pace.quietIntervals(a, b, pace.loadPacing())) quiet += Math.min(t, hi) - Math.max(f, lo);
+  return Math.round((hi - lo - quiet) / 60000);
 }
 /** share of today's active minutes already behind us (0..1) */
 async function dayProgress(now = new Date()) {
@@ -86,16 +90,21 @@ const hash01 = (s) => {
   for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   return (h >>> 0) / 4294967296;
 };
-export function stretch(now = new Date()) {
+const minute = () => Math.floor(Date.now() / 60000);
+/** the stretch-day answer, reused for 5 minutes (it only changes with the day and the hours worked) */
+export function stretch(now) {
+  if (now) return stretchBuild(now);
+  return memo('alw.stretch', `${codeStamp()}|${ymd(new Date())}|${Math.floor(Date.now() / 300000)}`, () => stretchBuild(new Date()));
+}
+function stretchBuild(now) {
   const cfg = settings().stretch;
   const day = ymd(now);
   const none = { active: false, day, hours: 0, picked: false, invitesExtra: 0, pagesFactor: 1, weekExtra: 0 };
   if (!cfg.enabled) return none;
   let hours = 0;
   try {
-    const cdb2 = new DatabaseSync(path.join(root, 'data', 'control.db'), { readOnly: true });
+    const cdb2 = open('control.db');
     const rows = cdb2.prepare("SELECT started_at FROM work WHERE started_at >= ? AND kind IN ('invite','people','companies','assets','network','jobs','posts')").all(startOf(now).toISOString());
-    cdb2.close();
     hours = new Set(rows.map((r) => new Date(r.started_at).getHours())).size;
   } catch {}
   const picked = (cfg.force ?? []).includes(day) || hash01(day + 'stretch') < cfg.chance; // force: dates the team chose by hand
@@ -109,15 +118,19 @@ export function stretch(now = new Date()) {
     pagesFactor: Math.round(lerp(cfg.pagesFactor, hash01(day + 'pg')) * 100) / 100,
     weekExtra: cfg.weekExtra,
   };
-  if (day === ymd(new Date())) try {
+  // data/stretch.json is read by invitations.caps(); write it only when something in it changed
+  const sig = JSON.stringify([out.active, out.day, out.invitesExtra, out.pagesFactor, out.weekExtra]);
+  if (day === ymd(new Date()) && state.stretchWritten !== sig) try {
     writeFileSync(path.join(root, 'data', 'stretch.json'), JSON.stringify({ ...out, at: new Date().toISOString() }));
+    state.stretchWritten = sig;
   } catch {}
   return out;
 }
 
 // ---------------------------------------------------------------- invitations
 /** today's invitation target with catch-up, and how far apart they may go to make it */
-export async function invites(now = new Date()) {
+export const invites = (now) => (now ? invitesBuild(now) : memo('alw.invites', `${codeStamp()}|${version(peopleDb())}|${minute()}`, () => invitesBuild(new Date())));
+async function invitesBuild(now) {
   const { inv } = await load();
   const cfg = settings().invites;
   const ps = json('config/people-searches.json');
@@ -135,7 +148,7 @@ export async function invites(now = new Date()) {
     carry += Math.max(0, perDay - n);
   }
   const c = inv.counts(db);
-  const st = stretch(now);
+  const st = Math.abs(now - Date.now()) < 60000 ? stretch() : stretch(now);
   const weekRoom = Math.max(0, weekCap + (st.active ? st.weekExtra : 0) - c.week);
   const extra = st.active ? st.invitesExtra : 0;
   const target = Math.min(hardDay, Math.floor(perDay * cfg.maxFactor) + extra, perDay + carry + extra, c.today + weekRoom);
@@ -149,14 +162,15 @@ export async function invites(now = new Date()) {
 }
 
 // ---------------------------------------------------------------- daily page views
-export async function pages(now = new Date()) {
+export const pages = (now) => (now ? pagesBuild(now) : memo('alw.pages', `${codeStamp()}|${version(companiesDb())}|${minute()}`, () => pagesBuild(new Date())));
+async function pagesBuild(now) {
   const cfg = settings().pages;
   const base = json('config/people-searches.json').dailyPageBudget ?? 260;
   const db = companiesDb();
   const usedOn = (d) => db.prepare('SELECT n FROM page_views WHERE day = ?').get(ymd(d))?.n ?? 0;
   let carry = 0;
   for (let i = 1; i <= cfg.carryDays; i++) carry += Math.max(0, base - usedOn(new Date(startOf(now).getTime() - i * DAY + 3600000)));
-  const st = stretch(now);
+  const st = Math.abs(now - Date.now()) < 60000 ? stretch() : stretch(now);
   const cap = Math.round(Math.min(base * cfg.maxFactor, base + carry) * (st.active ? st.pagesFactor : 1));
   const used = usedOn(now);
   const progress = await dayProgress(now);
@@ -181,8 +195,12 @@ export async function pageCapFor(kind) {
 }
 
 // ---------------------------------------------------------------- monthly commercial-use shares
-export async function monthly(now = new Date()) {
+export async function monthly(now) {
   const { qt } = await load();
+  if (now) return monthlyBuild(now, qt);
+  return memo('alw.monthly', `${codeStamp()}|${version(qt.db)}|${minute()}`, () => monthlyBuild(new Date(), qt));
+}
+function monthlyBuild(now, qt) {
   const s = qt.summary();
   const tz = json('config/visibility.json').quota?.monthTimeZone ?? 'America/Los_Angeles';
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(now).map((x) => [x.type, Number(x.value)]));

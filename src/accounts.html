@@ -189,10 +189,10 @@ function needCell(a) {
 
 async function load() {
   try {
-    data = await (await fetch(`/api/accounts?include=${$('include').value}`, { cache: 'no-store' })).json();
+    data = await (await fetch(`/api/accounts?include=${$('include').value}`)).json();
     if (data.cfg) team = { owners: data.cfg.owners, rejectReasons: data.cfg.rejectReasons, cap: data.cfg.cap };
     else if (!team.owners.length) {
-      const q = await (await fetch('/api/accounts?include=queue', { cache: 'no-store' })).json();
+      const q = await (await fetch('/api/accounts?include=queue')).json();
       team = { owners: q.cfg.owners, rejectReasons: q.cfg.rejectReasons, cap: q.cfg.cap };
     }
     for (const [id, first] of [['me', '—'], ['ownerF', 'All owners']]) {
@@ -256,7 +256,7 @@ async function openDetail(key, scroll = true) {
   sel = key;
   try { sessionStorage.setItem('accounts.sel', key); } catch {}
   render();
-  const a = await (await fetch(`/api/accounts/one?key=${encodeURIComponent(key)}`, { cache: 'no-store' })).json();
+  const a = await (await fetch(`/api/accounts/one?key=${encodeURIComponent(key)}`)).json();
   if (a.error) return;
   const bySlot = { DM: [], CH: [], IN: [], CO: [] };
   for (const p of a.people) bySlot[p.slot].push(p);
@@ -344,7 +344,7 @@ $('attn').addEventListener('change', render);
 $('me').addEventListener('change', () => store('accounts.me', $('me').value));
 const savedView = store('accounts.view');
 if (savedView && [...$('include').options].some((o) => o.value === savedView)) $('include').value = savedView;
-setInterval(() => { if (!document.activeElement?.matches('input')) load(); }, 120000);
+setInterval(() => { if (!document.hidden && !document.activeElement?.matches('input')) load(); }, 120000);
 load();
 </script>
 <script src="/nav.js" defer></script>

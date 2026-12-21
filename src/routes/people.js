@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../settings.js';
 import { fresh, readBody, queueMod } from './util.js';
+import { unchanged } from './etag.js';
 
 export async function handle({ req, res, url, sendJson }) {
   if (url.pathname === '/people') {
@@ -11,17 +12,18 @@ export async function handle({ req, res, url, sendJson }) {
     return true;
   }
   if (url.pathname === '/api/people') {
+    if (await unchanged(req, res, url)) return true;
     const cs = await fresh('company-store.js');
     const pst = await fresh('people-store.js');
     const companies = await cs.allCompanies();
-    const people = await pst.allPeople(new Map(companies.map((c) => [c.company_key, c])));
+    const people = await pst.allPeople(await cs.companiesByKey());
     const pcfg = JSON.parse(readFileSync(path.join(root, 'config', 'people-searches.json'), 'utf8'));
     const left = (await pst.toVisit(pcfg, 100000)).length;
     const pc = await fresh('pacing.js');
     const pause = pc.paused('people');
     const q = pc.quietNow();
     const qt = await fresh('quota.js');
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
       at: new Date().toISOString(),
       people,
@@ -67,6 +69,7 @@ export async function handle({ req, res, url, sendJson }) {
     if (!blocked) {
       const Q = await queueMod();
       const r = Q.enqueue({ kind: 'invite', task: 'src/tasks/connect-people.js', args: { max: 8, source: 'button', ignoreQuiet: true }, priority: Q.PRIORITY.button, source: 'button', dedupe: 'invite-button' });
+      Q.wake?.();
       note = Q.running() ? 'queued — goes out when the running work reaches a safe step' : `sending shortly (#${r.id})`;
     }
     return reply(200, { ...q, note }), true;

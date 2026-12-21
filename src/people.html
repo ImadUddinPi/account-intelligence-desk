@@ -378,7 +378,7 @@ function render() {
   saveHash();
 }
 async function load() {
-  try { D = await (await fetch('/api/people', { cache: 'no-store' })).json(); render(); if (D.people.some((p) => ['queued', 'sending'].includes(p.connect?.state))) watchConnects(); }
+  try { D = await (await fetch('/api/people')).json(); render(); if (D.people.some((p) => ['queued', 'sending'].includes(p.connect?.state))) watchConnects(); }
   catch (e) { $('#status').textContent = 'could not load: ' + e.message; }
 }
 async function setStatus(id, status, note) {

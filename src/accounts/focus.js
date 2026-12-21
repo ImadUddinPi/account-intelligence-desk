@@ -11,6 +11,7 @@
 // is ranked "as an average researched one" rather than as zero. The less we know, the closer it sits to the middle.
 // Stability: a provisional Focus account only gives up its place to a challenger at least swapMargin points better,
 // so the list doesn't churn as research arrives. Approved accounts are never swapped out without a person.
+import { tx } from '../db.js';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
@@ -75,7 +76,7 @@ export async function refresh({ say = () => {} } = {}) {
   // fit warnings lower the rank score (dormant, student, out-of-region, consumer)
   const [rsW, csW] = await Promise.all([fresh('accounts/research.js'), fresh('company-store.js')]);
   const researchAll = rsW.everything();
-  const cos = new Map((await csW.allCompanies()).map((c) => [c.company_key, c]));
+  const cos = await csW.companiesByKey();
   for (const [k, s] of scores) {
     const w = fitWarnings(cos.get(k), researchAll.get(k));
     if (w.length) {
@@ -124,6 +125,7 @@ export async function refresh({ say = () => {} } = {}) {
   let into = 0;
   let outof = 0;
   const keys = new Set([...scores.keys(), ...meta.keys()]);
+  tx(as.db, () => { // one transaction for every account's tier, rank and event (nothing awaits inside)
   for (const k of keys) {
     const m = meta.get(k);
     const tier = focus.has(k) ? 'focus' : watch.has(k) ? 'watch' : 'explore';
@@ -138,6 +140,7 @@ export async function refresh({ say = () => {} } = {}) {
       else outof++;
     } else as.update(k, { ...fields, __quiet: true });
   }
+  });
 
   // 4. owners: every Focus account gets one, shared round-robin by load; an automatic owner leaves with the account
   const owners = F.owners ?? [];
@@ -145,6 +148,7 @@ export async function refresh({ say = () => {} } = {}) {
   const load = Object.fromEntries(owners.map((o) => [o, 0]));
   for (const m of fresh2.values()) if (m.tier === 'focus' && m.owner && load[m.owner] != null) load[m.owner]++;
   let assigned = 0;
+  tx(as.db, () => {
   for (const k of [...focus].sort((a, b) => rankOf.get(a) - rankOf.get(b))) {
     const m = fresh2.get(k);
     if (m?.owner || !owners.length) continue;
@@ -155,6 +159,7 @@ export async function refresh({ say = () => {} } = {}) {
     assigned++;
   }
   for (const [k, m] of fresh2) if (m.tier !== 'focus' && m.owner && m.owner_by === 'auto') as.update(k, { owner: null, owner_by: null, __quiet: true });
+  });
 
   // Phase D, free: people seen earlier at Focus accounts but not kept are added (empty slots first)
   let refilled = 0;

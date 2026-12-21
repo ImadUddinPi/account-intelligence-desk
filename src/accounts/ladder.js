@@ -8,6 +8,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
+import { version, q, tx } from '../db.js';
+import { memo } from '../memo.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const DAY = 86400000;
@@ -34,6 +36,8 @@ export async function attribute(ps, companies) {
   let network = 0;
   const rows = ps.db.prepare(`SELECT q.person_key, q.company_key, q.scope, p.headline, p.current_role FROM connect_queue q LEFT JOIN people p USING (person_key)
     WHERE q.scope IS NULL OR (q.company_key IS NULL AND q.scope <> 'network')`).all();
+  const upd = q(ps.db, 'UPDATE connect_queue SET company_key = coalesce(company_key, ?), scope = ? WHERE person_key = ?');
+  tx(ps.db, () => {
   for (const r of rows) {
     let co = r.company_key ?? ps.db.prepare('SELECT company_key FROM people_links WHERE person_key = ? AND company_key IS NOT NULL ORDER BY seen_at DESC LIMIT 1').get(r.person_key)?.company_key ?? null;
     if (!co) {
@@ -41,34 +45,51 @@ export async function attribute(ps, companies) {
       if (m) co = byName.get(norm(m[1])) ?? null;
     }
     const scope = co && companies.has(co) ? 'account' : 'network';
-    ps.db.prepare('UPDATE connect_queue SET company_key = coalesce(company_key, ?), scope = ? WHERE person_key = ?').run(co, scope, r.person_key);
+    upd.run(co, scope, r.person_key);
     if (scope === 'account') linked++;
     else network++;
   }
+  });
   return { linked, network };
 }
 
-/** every account with people or invitations, with its stage, funnel, slots and next action */
+/** every account with people or invitations, with its stage, funnel, slots and next action.
+ *  The ladder is built once for every view ('all') and the asked-for view is cut from it. The result is shared between
+ *  callers: the account rows must not be changed in place (copy them first). nocache forces a rebuild. */
 export async function compute({ include = 'touched', nocache = false } = {}) {
-  if (nocache) return computeFresh({ include });
-  // a short shared cache (modules are re-imported fresh, so it lives on globalThis): a page load asks for the ladder
-  // several times; any account change (accounts/store.js update/event) clears it
-  const C = (globalThis.__ladderCache ??= new Map());
-  const hit = C.get(include);
-  if (hit && Date.now() - hit.at < 20000) return structuredClone(hit.r);
-  const r = await computeFresh({ include });
-  C.set(include, { at: Date.now(), r });
-  return structuredClone(r);
+  const [ps, cs, as] = await Promise.all([fresh('people-store.js'), fresh('company-store.js'), fresh('accounts/store.js')]);
+  const attributed = await attribute(ps, await cs.companiesByKey()); // writes (rarely); outside the cache
+  // the clock matters ("unanswered after 21 days", need score decay), so the cache is also keyed by a 5-minute bucket
+  const key = `${codeStamp()}|${version(ps.db)}|${version(cs.db)}|${version(as.db)}|${Math.floor(Date.now() / 300000)}`;
+  const all = nocache ? await computeFresh(attributed) : await memo('ladder', key, () => computeFresh(attributed));
+  return viewOf(all, include);
 }
-async function computeFresh({ include = 'touched' } = {}) {
+
+const VIEWS = {
+  all: () => true,
+  touched: (a) => a.counts.invited || a.counts.queued || a.counts.accepted,
+  pool: (a) => a.pool !== null,
+  focus: (a) => a.tier === 'focus',
+  watch: (a) => a.tier === 'watch',
+};
+function viewOf(all, include) {
+  const keep = VIEWS[include] ?? VIEWS.touched;
+  const byRank = ['focus', 'watch'].includes(include);
+  const accounts = all.accounts.filter(keep);
+  if (include !== 'all') accounts.sort((a, b) => (byRank ? (a.rank ?? 9999) - (b.rank ?? 9999) : 0) || (include === 'pool' ? b.need.score - a.need.score : 0) || b.stage - a.stage || String(b.last_touch ?? '').localeCompare(String(a.last_touch ?? '')));
+  return { at: all.at, attributed: all.attributed, accounts, stages: all.stages };
+}
+
+async function computeFresh(attributed) {
+  const include = 'all';
   const [ps, cs, as, rsM, needM, poolM] = await Promise.all([fresh('people-store.js'), fresh('company-store.js'), fresh('accounts/store.js'), fresh('accounts/research.js'), fresh('accounts/need.js'), fresh('accounts/pool.js')]);
   const research = rsM.everything();
   const acfg = poolM.config();
   const pool = new Map((await poolM.build()).map((p, i) => [p.company.company_key, { rank: i + 1, vertical: p.vertical }]));
   const inv = ps.inv;
-  const companies = new Map((await cs.allCompanies()).map((c) => [c.company_key, c]));
-  const attributed = await attribute(ps, companies);
+  const companies = await cs.companiesByKey();
   const people = await ps.allPeople(companies);
+  const personByKey = new Map(people.map((x) => [x.person_key, x]));
   const cq = new Map(ps.db.prepare(`SELECT * FROM connect_queue WHERE scope = 'account'`).all().map((r) => [r.person_key, r]));
   let outreach = new Map();
   try {
@@ -88,7 +109,7 @@ async function computeFresh({ include = 'touched' } = {}) {
   for (const p of people) add(p.company_key, p);
   for (const q of cq.values()) {
     if (byCo.get(q.company_key)?.has(q.person_key)) continue;
-    const p = people.find((x) => x.person_key === q.person_key) ?? { person_key: q.person_key, name: q.person_key, fit: null };
+    const p = personByKey.get(q.person_key) ?? { person_key: q.person_key, name: q.person_key, fit: null };
     add(q.company_key, { ...p, company_key: q.company_key });
   }
 

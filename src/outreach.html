@@ -104,7 +104,7 @@ function inTab(c, t) {
 
 async function load() {
   try {
-    data = await (await fetch('/api/outreach', { cache: 'no-store' })).json();
+    data = await (await fetch('/api/outreach')).json();
   } catch (e) {
     $('#view').innerHTML = `<div class="empty">Could not load the desk (${esc(e.message)}).</div>`;
     return;
@@ -300,11 +300,14 @@ async function doAction(el, a) {
       a2.href = url; a2.target = '_blank'; a2.rel = 'noopener';
       document.body.appendChild(a2); a2.click(); a2.remove();
     }
+    let pasted = null;
+    if (url) pasted = fetch('/api/outreach/fill', { method: 'POST', body: JSON.stringify({ url, text }) }).then((r) => r.json()).catch(() => null);
     const left = [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
     toast(!copied ? 'Could not copy: select the text and press Ctrl+C'
       : left.length ? `Copied, but fill in ${left.join(', ')} before you send it`
       : !url ? 'Copied. No LinkedIn link for this person'
-      : 'Copied. Paste it in the chat, send it, then click Mark sent.');
+      : 'Copied. Pasting it into the chat for you...');
+    if (pasted && copied && !left.length) pasted.then((r) => toast(r?.pasted ? 'Pasted into the chat. Check it, send it, then click Mark sent.' : `Copied (could not paste: ${r?.reason ?? 'no answer'}). Press Ctrl+V in the chat, send it, then click Mark sent.`));
     const s = $('[data-a="sent"]', el);
     s.classList.remove('pulse');
     void s.offsetWidth;
@@ -375,7 +378,7 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 // refresh every 2 minutes unless you're typing
-setInterval(() => { if (!document.activeElement?.matches('textarea, input')) load(); }, 120000);
+setInterval(() => { if (!document.hidden && !document.activeElement?.matches('textarea, input')) load(); }, 120000);
 load();
 </script>
 <script src="/nav.js" defer></script>

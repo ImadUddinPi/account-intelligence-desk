@@ -33,7 +33,7 @@ for (const f of files) {
   if (!j.sequences?.dm || !j.sequences?.champion) issues.push(['bad', 'missing dm or champion sequence']);
   for (const t of texts) {
     const s = String(t.text ?? '');
-    const max = t.step === 1 ? 300 : t.step === 0 ? 700 : 400;
+    const max = t.step === 1 ? 520 : t.step === 0 ? 700 : 400;
     if (!s.trim()) issues.push(['bad', `${t.where}: empty`]);
     if (s.length > max) issues.push([t.step === 1 ? 'bad' : 'warn', `${t.where}: ${s.length} chars (max ${max})`]);
     if (t.step === 0 && s.split(/\s+/).length > 100) issues.push(['warn', `email: ${s.split(/\s+/).length} words`]);

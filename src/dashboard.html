@@ -42,6 +42,8 @@
   .tl .plan { color:var(--mute); }
   .tag { font-size:11px; padding:0 6px; border-radius:6px; background:var(--soft); color:var(--accent); }
   .tag.fill { background:transparent; border:1px solid var(--line); color:var(--mute); }
+  .scan { display:grid; grid-template-columns: 1fr repeat(5, 62px); gap:2px 8px; padding:6px 0; border-top:1px solid var(--line); font-size:13px; align-items:center; }
+  .scan.h { color:var(--mute); font-size:11px; border-top:0; } .scan .n { text-align:right; font-variant-numeric:tabular-nums; } .scan .top { font-weight:600; color:var(--accent); }
   .act { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   details > summary { cursor:pointer; color:var(--mute); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
   code { font:12px Consolas, monospace; }
@@ -84,7 +86,17 @@
 
   <section class="card">
     <h2>Now running <span id="jobHead" class="r mute"></span></h2>
+    <div class="act" style="margin-bottom:8px">
+      <select id="logSort" aria-label="Order the results">
+        <option value="live">Live log (latest first)</option>
+        <option value="found">Most found (all results, kept)</option>
+        <option value="signals">Most signals</option><option value="events">Most event dates</option><option value="orgs">Most organisations</option>
+        <option value="posts">Most posts</option><option value="jobs">Most open jobs</option><option value="newest">Newest scan</option>
+      </select>
+      <span class="mute" id="scanNote"></span>
+    </div>
     <pre id="log">—</pre>
+    <div id="scans" hidden></div>
   </section>
 
   <section class="card">
@@ -140,7 +152,21 @@ async function refreshState() {
 }
 
 // ---------------------------------------------------------------- live job log, fetched incrementally
+// "Most found": the latest scan result per company from the database (kept across refresh, restart, hold and resume); the live log pauses while it is shown
+const scanMode = () => $('logSort').value !== 'live';
+async function refreshScans() {
+  const sort = $('logSort').value;
+  try {
+    const j = await (await fetch('/api/scans?sort=' + sort)).json();
+    const col = { signals: 'signals', events: 'events', orgs: 'orgs', posts: 'posts', jobs: 'jobs' }[sort];
+    $('scanNote').textContent = j.total + ' companies scanned; live log paused';
+    $('scans').innerHTML = '<div class="scan h"><span>Company</span><span class="n">Posts</span><span class="n">Signals</span><span class="n">Event dates</span><span class="n">Orgs</span><span class="n">Jobs</span></div>' +
+      j.rows.map((r) => `<div class="scan"><span title="scanned ${esc(r.at.slice(0, 16).replace('T', ' '))} UTC">${esc(r.name)}</span>${['posts', 'signals', 'events', 'orgs', 'jobs'].map((k) => `<span class="n ${k === col ? 'top' : ''}">${r[k]}</span>`).join('')}</div>`).join('');
+  } catch {}
+}
+$('logSort').onchange = () => { const on = scanMode(); $('log').hidden = on; $('scans').hidden = !on; $('scanNote').textContent = ''; if (on) refreshScans(); else { from = 0; jobId = null; refreshLog(); } };
 async function refreshLog() {
+  if (scanMode()) return refreshScans();
   try {
     const j = await (await fetch(`/job?from=${from}`, { cache: 'no-store' })).json();
     const pre = $('log');
@@ -247,7 +273,9 @@ document.addEventListener('click', async (e) => {
   }
 });
 refreshState(); refreshLog(); refreshOps();
-setInterval(refreshState, 6000); setInterval(refreshLog, 3000); setInterval(refreshOps, 12000);
+const visible = (fn) => () => { if (!document.hidden) fn(); };
+setInterval(visible(refreshState), 6000); setInterval(visible(refreshLog), 3000); setInterval(visible(refreshOps), 12000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshState(); refreshLog(); refreshOps(); } });
 </script>
 <script src="/nav.js" defer></script>
 </body>

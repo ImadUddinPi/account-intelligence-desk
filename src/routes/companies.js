@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../settings.js';
 import { fresh } from './util.js';
+import { unchanged } from './etag.js';
 
 export async function handle({ req, res, url, sendJson }) {
   if (url.pathname === '/companies') {
@@ -11,6 +12,7 @@ export async function handle({ req, res, url, sendJson }) {
     return true;
   }
   if (url.pathname === '/api/companies') {
+    if (await unchanged(req, res, url)) return true;
     // every stored company (classified) + the generated search plan with per-search results
     const cs = await fresh('company-store.js');
     const cp = await fresh('company-plan.js');
@@ -34,23 +36,23 @@ export async function handle({ req, res, url, sendJson }) {
     const estimate = { pendingQueries: pendingQ, pendingAbout, batches, batchesPerDay: perDay, days: +(batches / perDay).toFixed(1), cooldown: cd, quiet: quiet ? { label: quiet.label, until: quiet.until } : null };
     // people at each company (compact), for the hover card and the detail panel
     const people = {};
+    let rows = companies; // allCompanies() is shared: rows are copied before they are changed
     try {
       const pst = await fresh('people-store.js');
-      const all = await pst.allPeople(new Map(companies.map((c) => [c.company_key, c])));
+      const all = await pst.allPeople(await cs.companiesByKey());
       for (const p of all) {
         if (!p.company_key) continue;
         (people[p.company_key] ??= []).push({ key: p.person_key, name: p.name, title: p.title || p.headline, headline: p.headline, fit: p.fit, standing: p.standing, seniority: p.seniority_label, fn: p.function_label, angle: p.angle, score: p.score, rank: p.rank_in_company, url: p.profile_url, degree: p.degree, status: p.status, note: p.note, source: p.source, msg: p.message_url, direct: !!p.member_id });
       }
       for (const list of Object.values(people)) list.sort((a, b) => a.rank - b.rank);
       const runs = pst.runs();
-      for (const c of companies) {
+      rows = companies.map((c) => {
         const r = runs.get(c.company_key);
-        c.people_read = r ? (r.error ? `failed: ${r.error}` : r.at) : null;
-        c.people_hidden = r?.hidden ?? null;
-      }
+        return { ...c, people_read: r ? (r.error ? `failed: ${r.error}` : r.at) : null, people_hidden: r?.hidden ?? null };
+      });
     } catch {}
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ at: new Date().toISOString(), campaign: cfg.campaign, viewsToday: cs.viewsToday(), budget: d.dailyPageBudget ?? null, estimate, companies, queries, people }));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ at: new Date().toISOString(), campaign: cfg.campaign, viewsToday: cs.viewsToday(), budget: d.dailyPageBudget ?? null, estimate, companies: rows, queries, people }));
     return true;
   }
   return false;

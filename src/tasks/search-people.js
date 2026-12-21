@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
+import { tx } from '../db.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -142,12 +143,14 @@ function keep(c, r) {
     .sort((a, b) => pc.FIT_ORDER.indexOf(a.cl.fit) - pc.FIT_ORDER.indexOf(b.cl.fit) || b.cl.score - a.cl.score)
     .slice(0, c.focusPass ? Math.max(cfg.focus?.maxPerCompany ?? 15, cfg.maxPerCompany ?? 5) : cfg.maxPerCompany ?? 5);
   r.saved = [];
-  for (const x of ranked) {
-    const st = ps.savePerson(x.p, c.company_key, x.keyword ? 'keyword' : 'people-tab', x.keyword, x.order);
-    if (!st) continue;
-    if (st.isNew) r.fresh++;
-    r.saved.push(`${x.p.name} (${x.cl.fit}, ${x.cl.title || x.p.headline})`);
-  }
+  tx(ps.db, () => {
+    for (const x of ranked) {
+      const st = ps.savePerson(x.p, c.company_key, x.keyword ? 'keyword' : 'people-tab', x.keyword, x.order);
+      if (!st) continue;
+      if (st.isNew) r.fresh++;
+      r.saved.push(`${x.p.name} (${x.cl.fit}, ${x.cl.title || x.p.headline})`);
+    }
+  });
 }
 const hasDecisionMaker = (c, r) => r.cands.some((x) => pc.classifyPerson(x.p, c).fit === 'Decision-maker');
 const SLOT_FIT = { DM: 'Decision-maker', CH: 'Champion' };

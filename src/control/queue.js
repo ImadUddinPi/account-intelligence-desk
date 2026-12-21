@@ -6,16 +6,14 @@
 //   state     queued → running → done | failed | cancelled
 // A running item can be asked to stop at its next safe step: preempt (something more urgent is due) or cancel
 // (Stop button); tasks see it through control/policy.js check().
-import { DatabaseSync } from 'node:sqlite';
+import { open, q } from '../db.js';
 import { mkdirSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
-import { root } from '../settings.js';
+import { root, settings } from '../settings.js';
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
-export const db = new DatabaseSync(path.join(root, 'data', 'control.db'));
+export const db = open('control.db');
 db.exec(`
-PRAGMA journal_mode = WAL;
-PRAGMA busy_timeout = 4000;
 CREATE TABLE IF NOT EXISTS work (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL, task TEXT NOT NULL, args TEXT, priority INTEGER NOT NULL DEFAULT 50,
@@ -41,47 +39,63 @@ const row = (r) => (r ? { ...r, args: r.args ? JSON.parse(r.args) : {} } : null)
 /** add work; with `dedupe`, nothing is added while an item with the same key is queued or running */
 export function enqueue({ kind, task, args = {}, priority = 50, source = 'dashboard', dedupe = null, notBefore = null }) {
   if (dedupe) {
-    const dup = db.prepare(`SELECT id FROM work WHERE dedupe = ? AND state IN ('queued','running')`).get(dedupe);
+    const dup = q(db, `SELECT id FROM work WHERE dedupe = ? AND state IN ('queued','running')`).get(dedupe);
     if (dup) return { id: dup.id, duplicate: true };
   }
-  const r = db.prepare(`INSERT INTO work (kind, task, args, priority, source, dedupe, not_before, requested_at) VALUES (?,?,?,?,?,?,?,?)`).run(
+  const r = q(db, `INSERT INTO work (kind, task, args, priority, source, dedupe, not_before, requested_at) VALUES (?,?,?,?,?,?,?,?)`).run(
     kind, task, JSON.stringify(args), priority, source, dedupe, notBefore, now());
   return { id: Number(r.lastInsertRowid) };
 }
 
-export const get = (id) => row(db.prepare('SELECT * FROM work WHERE id = ?').get(id));
-export const running = () => row(db.prepare(`SELECT * FROM work WHERE state = 'running' ORDER BY started_at DESC LIMIT 1`).get());
-export const queued = () => db.prepare(`SELECT * FROM work WHERE state = 'queued' ORDER BY priority, requested_at`).all().map(row);
-export const hasOpen = (kind) => !!db.prepare(`SELECT 1 FROM work WHERE kind = ? AND state IN ('queued','running')`).get(kind);
+export const get = (id) => row(q(db, 'SELECT * FROM work WHERE id = ?').get(id));
+export const running = () => row(q(db, `SELECT * FROM work WHERE state = 'running' ORDER BY started_at DESC LIMIT 1`).get());
+export const queued = () => q(db, `SELECT * FROM work WHERE state = 'queued' ORDER BY priority, requested_at`).all().map(row);
+export const hasOpen = (kind) => !!q(db, `SELECT 1 FROM work WHERE kind = ? AND state IN ('queued','running')`).get(kind);
 /** an open background batch of this kind (scheduled or manual items of the same kind do not count) */
-export const hasOpenBatch = (kind) => !!db.prepare(`SELECT 1 FROM work WHERE dedupe = ? AND state IN ('queued','running')`).get(`batch:${kind}`);
-export const recent = (n = 15) => db.prepare(`SELECT * FROM work WHERE state NOT IN ('queued','running') ORDER BY finished_at DESC LIMIT ?`).all(n).map(row);
+export const hasOpenBatch = (kind) => !!q(db, `SELECT 1 FROM work WHERE dedupe = ? AND state IN ('queued','running')`).get(`batch:${kind}`);
+export const recent = (n = 15) => q(db, `SELECT * FROM work WHERE state NOT IN ('queued','running') ORDER BY finished_at DESC LIMIT ?`).all(n).map(row);
 
 export function start(id, bridgeJob) {
-  db.prepare(`UPDATE work SET state = 'running', started_at = ?, bridge_job = ?, waiting = NULL WHERE id = ?`).run(now(), bridgeJob ?? null, id);
+  q(db, `UPDATE work SET state = 'running', started_at = ?, bridge_job = ?, waiting = NULL WHERE id = ?`).run(now(), bridgeJob ?? null, id);
 }
 export function finish(id, { ok, summary = null, error = null, cancelled = false }) {
-  db.prepare(`UPDATE work SET state = ?, finished_at = ?, summary = ?, error = ? WHERE id = ?`).run(cancelled ? 'cancelled' : ok ? 'done' : 'failed', now(), summary, error, id);
+  q(db, `UPDATE work SET state = ?, finished_at = ?, summary = ?, error = ? WHERE id = ?`).run(cancelled ? 'cancelled' : ok ? 'done' : 'failed', now(), summary, error, id);
 }
-export const setWaiting = (id, why) => db.prepare('UPDATE work SET waiting = ? WHERE id = ?').run(why, id);
-export const requestPreempt = (id, why) => db.prepare(`UPDATE work SET preempt = ? WHERE id = ? AND state = 'running' AND preempt IS NULL`).run(why, id).changes > 0;
+/** why a queued item waits; writes only when the reason changed, so idle passes leave the database alone */
+export const setWaiting = (id, why) => q(db, 'UPDATE work SET waiting = ? WHERE id = ? AND waiting IS NOT ?').run(why, id, why);
+
+/** the kind of work a task file belongs to */
+const KIND_OF_TASK = [
+  [/run-searches/, 'jobs'], [/connect-people/, 'invite'], [/invite-tracker|network-inventory|accept-check/, 'network'],
+  [/visibility-recheck|search-people/, 'people'], [/search-companies/, 'companies'], [/search-posts/, 'posts'], [/collect-assets/, 'assets'],
+];
+export const kindOf = (task) => KIND_OF_TASK.find(([re]) => re.test(task))?.[1] ?? 'adhoc';
+
+/** ask the conductor to look at the queue now instead of at its next pass (fire and forget; it keeps its normal cadence) */
+export function wake() {
+  try {
+    const port = settings.ports?.spare;
+    if (port) fetch(`http://127.0.0.1:${port}/wake`, { method: 'POST', signal: AbortSignal.timeout(500) }).catch(() => {});
+  } catch {}
+}
+export const requestPreempt = (id, why) => q(db, `UPDATE work SET preempt = ? WHERE id = ? AND state = 'running' AND preempt IS NULL`).run(why, id).changes > 0;
 /** Stop: a queued item is cancelled at once, a running one stops at its next safe step */
 export function cancel(id, why = 'stopped by you') {
   const w = get(id);
   if (!w) return false;
   if (w.state === 'queued') return finish(id, { ok: false, error: why, cancelled: true }), true;
-  if (w.state === 'running') return db.prepare('UPDATE work SET cancel = ? WHERE id = ?').run(why, id).changes > 0;
+  if (w.state === 'running') return q(db, 'UPDATE work SET cancel = ? WHERE id = ?').run(why, id).changes > 0;
   return false;
 }
 /** why a running item should stop now (null = carry on) */
 export function stopFlag(id) {
-  const r = db.prepare('SELECT preempt, cancel, state FROM work WHERE id = ?').get(id);
+  const r = q(db, 'SELECT preempt, cancel, state FROM work WHERE id = ?').get(id);
   if (!r) return null;
   return r.cancel ? r.cancel : r.preempt ? `preempted: ${r.preempt}` : null;
 }
 
 export const kvGet = (k, d = null) => {
-  const r = db.prepare('SELECT v FROM kv WHERE k = ?').get(k);
+  const r = q(db, 'SELECT v FROM kv WHERE k = ?').get(k);
   return r ? JSON.parse(r.v) : d;
 };
-export const kvSet = (k, v) => db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, JSON.stringify(v));
+export const kvSet = (k, v) => q(db, 'INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, JSON.stringify(v));

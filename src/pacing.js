@@ -43,29 +43,63 @@ export function skipQuiet(hours = 3) {
   return until;
 }
 
+/** one quiet window on a calendar day, with that day's random shift: { label, from, to } (Dates) */
+function windowOn(day, w) {
+  const key = day.toLocaleDateString('sv-SE');
+  const j = w.jitterMin ?? 0;
+  const from = at(day, w.from, (unit(key + w.label + 'f') * 2 - 1) * j);
+  let to = at(day, w.to, (unit(key + w.label + 't') * 2 - 1) * j);
+  if (to <= from) to = new Date(to.getTime() + 86400000);
+  return { label: w.label, from, to };
+}
+
 /** { label, until: Date } if now is inside a quiet window, else null */
 export function quietNow(now = new Date(), p = loadPacing()) {
   for (const back of [1, 0]) {
     // windows that started yesterday may run into today
     const day = new Date(now);
     day.setDate(day.getDate() - back);
-    const key = day.toLocaleDateString('sv-SE');
     for (const w of p.quietWindows ?? []) {
-      const j = w.jitterMin ?? 0;
-      const from = at(day, w.from, (unit(key + w.label + 'f') * 2 - 1) * j);
-      let to = at(day, w.to, (unit(key + w.label + 't') * 2 - 1) * j);
-      if (to <= from) to = new Date(to.getTime() + 86400000);
+      const { label, from, to } = windowOn(day, w);
       // data/quiet-skip.json { until }: windows ending by then are skipped (resume now, by hand)
-      if (now >= from && now < to && !(skipUntil() >= to)) return { label: w.label, until: to };
+      if (now >= from && now < to && !(skipUntil() >= to)) return { label, until: to };
     }
   }
   return null;
 }
 
-/** minutes until the next quiet window starts (Infinity if none in the next 24h) */
+/** quiet intervals [fromMs, toMs, label] that overlap [a, b], merged and in order: the same windows, per-day shifts and
+ *  "resumed by hand" skip that quietNow() uses */
+export function quietIntervals(a, b, p = loadPacing()) {
+  const skip = skipUntil();
+  const lo = new Date(a).getTime();
+  const hi = new Date(b).getTime();
+  const out = [];
+  const day = new Date(lo);
+  day.setDate(day.getDate() - 1); // a window that started the day before may run into [a, b]
+  for (; day.getTime() <= hi; day.setDate(day.getDate() + 1)) {
+    for (const w of p.quietWindows ?? []) {
+      const x = windowOn(new Date(day), w);
+      if (skip >= x.to) continue;
+      if (x.to.getTime() > lo && x.from.getTime() < hi) out.push([x.from.getTime(), x.to.getTime(), x.label]);
+    }
+  }
+  out.sort((m, n) => m[0] - n[0]);
+  const merged = [];
+  for (const iv of out) {
+    const last = merged.at(-1);
+    if (last && iv[0] <= last[1]) last[1] = Math.max(last[1], iv[1]);
+    else merged.push([...iv]);
+  }
+  return merged;
+}
+
+/** minutes until the next quiet window starts (0 inside one; Infinity if none in the next 24h) */
 export function minutesToQuiet(now = new Date(), p = loadPacing()) {
-  for (let m = 0; m <= 24 * 60; m += 5) if (quietNow(new Date(now.getTime() + m * 60000), p)) return m;
-  return Infinity;
+  if (quietNow(now, p)) return 0;
+  const t = now.getTime();
+  const next = quietIntervals(now, new Date(t + 24 * 3600000), p).find((iv) => iv[0] > t);
+  return next ? Math.ceil((next[0] - t) / 60000) : Infinity;
 }
 
 // pause switch (data/pause.json): { kinds: ["posts","companies",...] or ["all"], since, reason }.

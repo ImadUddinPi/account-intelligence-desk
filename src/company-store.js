@@ -2,8 +2,10 @@
 // One row per LinkedIn company page (keyed by its /company/<slug> id), however many searches find it;
 // company_hits keeps every query/page/rank that surfaced it. Classification is computed on read
 // (src/company-classify.js), so rule changes apply to everything already stored.
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, writeFileSync, renameSync, readFileSync } from 'node:fs';
+import { open, version } from './db.js';
+import { state } from './state.js';
+import { memo, tagOf } from './memo.js';
+import { mkdirSync, writeFileSync, renameSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './settings.js';
@@ -12,9 +14,8 @@ import { codeStamp } from './stamp.js';
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
-export const db = new DatabaseSync(path.join(root, 'data', 'companies.db'));
+export const db = open('companies.db');
 db.exec(`
-PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS companies (
   company_key TEXT PRIMARY KEY,
   name TEXT, linkedin_url TEXT, website TEXT,
@@ -93,8 +94,25 @@ export function queryStats() {
   return m;
 }
 
+// classify() is pure in these inputs, so its answer is kept per company until one of them (or the rules) changes
+function classifyCached(classify, c, opts = {}) {
+  const store = (state.classify ??= { stamp: 0, rows: new Map() });
+  if (store.stamp !== codeStamp()) { store.rows.clear(); store.stamp = codeStamp(); }
+  const k = `${c.company_key}|${opts.minScore ?? ''}`; // views with different minScore values alternate
+  const h = store.rows.get(k);
+  if (h && h.name === c.name && h.tagline === c.tagline && h.industry === c.industry &&
+      h.description === c.description && h.specialties === c.specialties && h.enriched === !!c.enriched_at) return h.cl;
+  const cl = classify(c, opts);
+  store.rows.set(k, { name: c.name, tagline: c.tagline, industry: c.industry, description: c.description, specialties: c.specialties, enriched: !!c.enriched_at, cl });
+  return cl;
+}
+
 /** companies whose About page has not been read yet, best provisional score first */
 export async function toEnrich(minScore = 30, limit = 10) {
+  const all = await memo('toEnrich', `${codeStamp()}|${version(db)}|${minScore}`, () => toEnrichAll(minScore));
+  return all.slice(0, limit);
+}
+async function toEnrichAll(minScore) {
   const { classify } = await fresh('company-classify.js');
   const { inTargetRegions } = await fresh('regions.js');
   let regions = null;
@@ -105,14 +123,24 @@ export async function toEnrich(minScore = 30, limit = 10) {
     .prepare('SELECT * FROM companies WHERE enriched_at IS NULL')
     .all()
     .filter((c) => !regions?.length || inTargetRegions(c, regions))
-    .map((c) => ({ c, s: classify(c).score }))
+    .map((c) => ({ c, s: classifyCached(classify, c).score }))
     .filter((x) => x.s >= minScore)
     .sort((a, b) => b.s - a.s)
-    .slice(0, limit)
     .map((x) => x.c);
 }
 
-export async function allCompanies(opts = {}) {
+// the result is shared between callers: nothing may write to it or sort it in place
+export function allCompanies(opts = {}) {
+  return memo(`companies:${opts.minScore ?? ''}`, `${codeStamp()}|${version(db)}`, () => buildAllCompanies(opts));
+}
+/** company_key -> company, built once per allCompanies() result and shared */
+export async function companiesByKey(opts = {}) {
+  const list = await allCompanies(opts);
+  const tag = tagOf(list);
+  const build = () => new Map(list.map((c) => [c.company_key, c]));
+  return tag ? memo(`companiesByKey:${opts.minScore ?? ''}`, tag, build) : build();
+}
+async function buildAllCompanies(opts) {
   const { classify } = await fresh('company-classify.js');
   const { buildQueries } = await fresh('company-plan.js');
   const meta = new Map(buildQueries().map((q) => [q.name, q]));
@@ -128,7 +156,7 @@ export async function allCompanies(opts = {}) {
       const h = hits.get(c.company_key) ?? [];
       const queries = h.map((x) => x.query);
       const qm = queries.map((n) => meta.get(n)).filter(Boolean);
-      const cl = classify(c, opts);
+      const cl = classifyCached(classify, c, opts);
       return {
         ...c,
         ...cl,
@@ -154,6 +182,13 @@ export function toCsv(list) {
 export async function exportCompanies() {
   const { loadConfig } = await fresh('company-plan.js');
   const list = await allCompanies({ minScore: loadConfig().campaign?.minScore });
+  const sig = tagOf(list); // unchanged since the last export: nothing to rewrite
+  if (sig && state.exportedCompanies?.sig === sig && existsSync(path.join(root, 'data', 'companies.json'))) return state.exportedCompanies.out;
+  const out = exportCompanies1(list);
+  if (sig) state.exportedCompanies = { sig, out };
+  return out;
+}
+function exportCompanies1(list) {
   const file = path.join(root, 'data', 'companies.json');
   const tiers = Object.fromEntries(['target', 'secondary', 'review', 'excluded'].map((t) => [t, list.filter((c) => c.tier === t).length]));
   writeFileSync(file + '.tmp', JSON.stringify({ generated_at: new Date().toISOString(), count: list.length, tiers, companies: list }, null, 2));

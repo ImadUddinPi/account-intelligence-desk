@@ -1,5 +1,7 @@
 # Copy playbook: messages to event organisers (Focus 50)
 
+**Changed 2026-12-15: one message per role, no sequence.** Each account has exactly one message each for the decision maker (`dm`), the champion and the influencer (`route`), 300 to 520 characters, built on that account's own signals and gap list, standing alone (no follow-ups; `cadence.followUpBusinessDays` is empty, so a sent contact closes as "no reply" after 7 business days). The old three-step copy is kept in each file as `sequences_v1` and `people_v1`. The three-step table below describes that earlier plan.
+
 Written 2026-12-03 from published outbound research (sources below; most numbers are vendor data on their own users, so they show what goes with more replies, not proof of cause). Each account's copy lives in `data/copy/<slug>.json`, shows on its brief (`/accounts/brief?key=company/<slug>`) and feeds the outreach desk drafts. `node scripts/copy-check.js` checks every file. A person sends every message; nothing is sent by the system.
 
 ## What we are and aren't allowed to say

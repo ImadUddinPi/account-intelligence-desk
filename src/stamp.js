@@ -8,7 +8,7 @@
 // codeStamp() returns the newest modification time of the source, script and config files. While nothing is edited the
 // stamp is the same, Node reuses one copy of each module, and memory stays flat; an edit changes the stamp once and
 // the next call loads the new code. The scan is cached for 1.5 s.
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,8 +39,13 @@ function newest(dir, depth = 0) {
   return m;
 }
 
+const holdFile = path.join(root, 'data', 'deploy.hold');
 export function codeStamp() {
   const now = Date.now();
-  if (now - cache.at > 1500) cache = { at: now, v: Math.floor(DIRS.reduce((m, d) => Math.max(m, newest(path.join(root, d))), 0)) };
+  if (now - cache.at > 1500) {
+    // data/deploy.hold: keep the code we are running; edits go live together when the file is removed
+    if (cache.v && existsSync(holdFile)) cache.at = now;
+    else cache = { at: now, v: Math.floor(DIRS.reduce((m, d) => Math.max(m, newest(path.join(root, d))), 0)) };
+  }
   return cache.v;
 }

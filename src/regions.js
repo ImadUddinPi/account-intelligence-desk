@@ -37,8 +37,23 @@ for (const [r, ws] of [['NA', NA], ['EU', EU], ['AU', AU], ['OTHER', OTHER]]) fo
 // ambiguous short codes only trusted when they're a whole comma part after a city ("Sydney, NSW", "Plano, TX")
 const AMBIG = new Set(['in', 'ca', 'de', 'me', 'or', 'la', 'co', 'id', 'al', 'ma', 'pa', 'wa', 'act', 'vic', 'on', 'georgia']);
 
+// "a known place anywhere inside the text" expressions, built once; answers are remembered per text
+const INSIDE = [...MAP]
+  .filter(([w]) => w.length > 3)
+  .map(([w, r]) => [new RegExp(`(^|[^a-zà-ÿ])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-zà-ÿ]|$)`), r]);
+const known = new Map(); // location text -> region (or null)
+
 export function regionOf(text) {
   if (!text) return null;
+  const key = String(text);
+  if (known.has(key)) return known.get(key);
+  const r = regionOfUncached(key);
+  if (known.size > 50000) known.clear();
+  known.set(key, r);
+  return r;
+}
+
+function regionOfUncached(text) {
   const parts = String(text).toLowerCase().split(/[,;/|·]+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
   // last part first: "Perth, Western Australia" / "Washington, DC"
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -49,7 +64,8 @@ export function regionOf(text) {
     if (MAP.has(p)) return MAP.get(p);
   }
   // a known place anywhere inside the text
-  for (const [w, r] of MAP) if (w.length > 3 && new RegExp(`(^|[^a-zà-ÿ])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-zà-ÿ]|$)`).test(parts.join(' '))) return r;
+  const joined = parts.join(' ');
+  for (const [re, r] of INSIDE) if (re.test(joined)) return r;
   return null;
 }
 

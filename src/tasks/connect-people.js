@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
+import { tx } from '../db.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -275,7 +276,7 @@ export async function planFill(log = () => {}) {
   if (start >= end || !want) {
     // nothing more today: push leftovers to tomorrow's window
     const tmr = atTime(f.from ?? '09:15', new Date(now.getTime() + 86400000));
-    for (const k of old) ps.db.prepare('UPDATE connect_queue SET not_before = ? WHERE person_key = ? AND (not_before IS NULL OR not_before < ?)').run(tmr.toISOString(), k, tmr.toISOString());
+    tx(ps.db, () => { for (const k of old) ps.db.prepare('UPDATE connect_queue SET not_before = ? WHERE person_key = ? AND (not_before IS NULL OR not_before < ?)').run(tmr.toISOString(), k, tmr.toISOString()); });
     return { planned: 0, note: want ? 'outside the sending hours' : `daily allowance used (${n.today} today, ${n.week} this week)` };
   }
   // already planned today and still enough in the queue: leave it
@@ -285,7 +286,7 @@ export async function planFill(log = () => {}) {
     // more planned than today still allows (other invitations went out meanwhile): the latest ones move to tomorrow
     const tmr = atTime(f.from ?? '09:15', new Date(now.getTime() + 86400000));
     const extra = ps.db.prepare(`SELECT person_key FROM connect_queue WHERE state = 'queued' AND source = 'fill' AND not_before <= ? ORDER BY not_before DESC LIMIT ?`).all(end.toISOString(), planned - want);
-    for (const r of extra) ps.db.prepare('UPDATE connect_queue SET not_before = ? WHERE person_key = ?').run(tmr.toISOString(), r.person_key);
+    tx(ps.db, () => { for (const r of extra) ps.db.prepare('UPDATE connect_queue SET not_before = ? WHERE person_key = ?').run(tmr.toISOString(), r.person_key); });
     log(`fill: ${extra.length} moved to tomorrow (today's ${alw?.target ?? f.perDay ?? cap.day} would be exceeded)`);
     return { planned: 0, note: `${want} planned for today, ${extra.length} moved to tomorrow` };
   }
@@ -372,7 +373,7 @@ export async function planFill(log = () => {}) {
     order.length = 0;
     order.push(...all);
   }
-  order.forEach((k, i) => ps.db.prepare('UPDATE connect_queue SET not_before = ? WHERE person_key = ?').run(new Date(times[i]).toISOString(), k));
+  tx(ps.db, () => order.forEach((k, i) => ps.db.prepare('UPDATE connect_queue SET not_before = ? WHERE person_key = ?').run(new Date(times[i]).toISOString(), k)));
   const note = `planned ${all.length} (${fresh_.length} new: allocator + explore) between ${new Date(start).toLocaleTimeString()} and ${end.toLocaleTimeString()}`;
   log(`fill: ${note}`);
   return { planned: all.length, note };
@@ -413,9 +414,9 @@ export async function sendInPlace(page, h, log, companyKey, { dry = false } = {}
   const [cs, ps, pace] = await Promise.all([fresh('company-store.js'), fresh('people-store.js'), fresh('pacing.js')]);
   const qt = await fresh('quota.js');
   const list = ps.db.prepare(`SELECT q.*, p.name FROM connect_queue q JOIN people p USING (person_key)
-    WHERE q.state = 'queued' AND (q.not_before IS NULL OR q.not_before <= '${new Date().toISOString()}') AND (q.company_key = ? OR EXISTS (SELECT 1 FROM people_links l WHERE l.person_key = q.person_key AND l.company_key = ?)
+    WHERE q.state = 'queued' AND (q.not_before IS NULL OR q.not_before <= ?) AND (q.company_key = ? OR EXISTS (SELECT 1 FROM people_links l WHERE l.person_key = q.person_key AND l.company_key = ?)
       OR EXISTS (SELECT 1 FROM seen_cards s WHERE s.person_key = q.person_key AND s.company_key = ?))
-    ORDER BY (q.source = 'button') DESC, q.score DESC`).all(companyKey, companyKey, companyKey);
+    ORDER BY (q.source = 'button') DESC, q.score DESC`).all(new Date().toISOString(), companyKey, companyKey, companyKey);
   let done = 0;
   const policy = await fresh('control/policy.js');
   for (const p of list) {

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../settings.js';
 import { fresh, readBody } from './util.js';
+import { unchanged } from './etag.js';
 
 export async function handle({ req, res, url, sendJson }) {
   // accounts: coverage ladder per events company (docs/design/account-coverage.md), computed on read
@@ -54,11 +55,14 @@ h1 { font-size:22px; } h2 { font-size:12px; text-transform:uppercase; letter-spa
   }
   if (url.pathname === '/api/accounts/refresh' && req.method === 'POST') return sendJson(200, await (await fresh('accounts/focus.js')).refresh());
   if (url.pathname === '/api/accounts') {
+    if (await unchanged(req, res, url)) return true;
     const r = await (await fresh('accounts/ladder.js')).compute({ include: url.searchParams.get('include') ?? 'touched' });
-    if (!url.searchParams.get('people')) for (const a of r.accounts) a.people = a.people.filter((p) => p.state !== 'known').slice(0, 6);
+    // the ladder is shared between callers: copy the rows before trimming their people
+    if (!url.searchParams.get('people')) return sendJson(200, { ...r, accounts: r.accounts.map((a) => ({ ...a, people: a.people.filter((p) => p.state !== 'known').slice(0, 6) })) });
     return sendJson(200, r);
   }
   if (url.pathname === '/api/accounts/one') {
+    if (await unchanged(req, res, url)) return true;
     const key = url.searchParams.get('key');
     const r = await (await fresh('accounts/ladder.js')).compute({ include: 'all' });
     const a = r.accounts.find((x) => x.company_key === key);

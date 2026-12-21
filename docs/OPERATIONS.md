@@ -353,3 +353,11 @@ To skip the quiet window you are in (for example, starting before the night wind
 To switch a kind of work off until further notice, list it in `config/work.json` (`"off": ["posts"]`). It then counts as paused everywhere, and `pause.js off` or `now.js resume` leave it off. The post search is currently off.
 
 `node scripts/pause.js off` resumes. `node scripts/pause.js` shows what is paused and where each kind stands.
+
+## Speed budgets (measured 2026-12-20, plan section 13)
+Read these with `npm run diag` (add `reset` to start a clean window).
+- /api/ops under 150 ms; /api/people under 100 ms; /api/accounts under 50 ms; /api/companies under 300 ms (5.6 MB body); an unchanged page answers 304 in about 2 ms.
+- Conductor pass: average under 100 ms.
+- Bridge event-loop delay: p99 under 50 ms.
+- If a route is over budget, look at its row in `npm run diag`, then at the memo or index behind it (src/memo.js, src/upkeep.js).
+- `npm run upkeep` runs the nightly upkeep by hand (indexes, optimize, WAL checkpoint, log rotation).

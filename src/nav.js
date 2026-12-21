@@ -64,6 +64,8 @@
   }
   poll();
   badge();
-  setInterval(poll, 8000);
-  setInterval(badge, 60000);
+  // a hidden tab does not poll; it catches up the moment it is shown again
+  setInterval(() => !document.hidden && poll(), 8000);
+  setInterval(() => !document.hidden && badge(), 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); badge(); } });
 })();
