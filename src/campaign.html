@@ -188,7 +188,7 @@ function offer() {
   $('#mid').innerHTML = `<h1>Offer and replies</h1><p>${esc(o?.what ?? '')}</p>
     ${o ? `<h3>The order it comes up in</h3><div class="box">${o.steps.map((s, i) => `<div class="quiet"><div><b>${i + 1}. ${esc(s.name)}</b><div>${esc(s.text)}</div><div class="mu">${esc(s.when)}</div></div></div>`).join('')}</div>` : ''}
     <h3>What to send back</h3><div class="box">${REPLY.filter(([k]) => D.replyLines[k]).map(([k, l]) => `<div class="word"><div><div class="mu">${l}</div><div class="msg">${esc(D.replyLines[k])}</div></div><button class="b" data-copy="${k}">Copy</button></div>`).join('')}</div>`;
-  $('#side').innerHTML = `<h3>Still open</h3><p class="mu">${o?.fee == null ? 'The monthly fee and the commission percentage are not filled in, so no reply names a number. ' : ''}Set them under offer in config/outreach.json.</p><h3>Rules for every reply</h3><ul><li>True today: no clients or results are claimed.</li><li>One question at the end.</li><li>Price only when they ask.</li></ul>`;
+  $('#side').innerHTML = `<h3>Fee and percentage</h3><p class="mu">You agree these yourself in the conversation. No reply here names a number.</p><h3>Rules for every reply</h3><ul><li>True today: no clients or results are claimed.</li><li>One question at the end.</li><li>Price only when they ask.</li></ul>`;
 }
 
 function pick(slug) { view = 'accounts'; at = slug; history.replaceState(null, '', '#' + encodeURIComponent(slug)); draw(); $('#mid').scrollTop = 0; $('.acc[aria-current]')?.scrollIntoView({ block: 'nearest' }); }
