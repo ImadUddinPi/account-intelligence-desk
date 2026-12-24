@@ -7,6 +7,7 @@
 //   fit       company classification (type, B2B, score)
 //   access    accepted / pending invitations, people known
 // Weights and word lists: config/accounts.json. Pure function of what the research stored.
+import { clip, notASignal } from './quote.js';
 const DAY = 86400000;
 const decay = (at, halfLife) => (at ? Math.pow(0.5, Math.max(0, (Date.now() - new Date(at).getTime()) / DAY) / (halfLife || 30)) : 1);
 const clamp = (x) => Math.max(0, Math.min(1, x));
@@ -74,7 +75,7 @@ export function score(company, r = {}, team = {}, access = {}, cfg) {
     if (s && def) {
       const v = def.weight * decay(s.at, def.halfLifeDays);
       cap += v;
-      if (Math.abs(v) > 0.03) ev.capacity.push(`news: “${s.evidence.slice(0, 120)}”`);
+      if (Math.abs(v) > 0.03) ev.capacity.push(`news: “${clip(s.evidence)}”`);
     }
   }
   F.capacity = clamp(cap);
@@ -92,11 +93,11 @@ export function score(company, r = {}, team = {}, access = {}, cfg) {
   };
   for (const s of [...(r.signals ?? [])].sort((a, b) => Math.abs(strengthOf(b)) - Math.abs(strengthOf(a)))) {
     const def = cfg.signals[s.type];
-    if (!def || def.factor !== 'inventory' || seenTypes.has(s.type)) continue;
+    if (!def || def.factor !== 'inventory' || seenTypes.has(s.type) || notASignal(s.type, s.evidence)) continue;
     seenTypes.add(s.type);
     const v = strengthOf(s);
     inv += v;
-    if (Math.abs(v) > 0.02) ev.inventory.push(`${s.type.split('.')[1].replace('_', ' ')}: “${s.evidence.slice(0, 120)}”`);
+    if (Math.abs(v) > 0.02) ev.inventory.push(`${s.type.split('.')[1].replace('_', ' ')}: “${clip(s.evidence)}”`);
   }
   F.inventory = clamp(inv);
 
@@ -118,12 +119,12 @@ export function score(company, r = {}, team = {}, access = {}, cfg) {
   const launch = (r.signals ?? []).find((s) => s.type === 'event.launch');
   if (launch) {
     tm += 0.3 * decay(launch.at, cfg.signals['event.launch'].halfLifeDays);
-    ev.timing.push(`new event: “${launch.evidence.slice(0, 100)}”`);
+    ev.timing.push(`new event: “${clip(launch.evidence, 100)}”`);
   }
   const exp = (r.signals ?? []).filter((x) => x.type === 'news.expansion').sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))[0];
   if (exp) {
     tm += cfg.signals['news.expansion'].weight * decay(exp.at, cfg.signals['news.expansion'].halfLifeDays);
-    ev.timing.push(`news: “${exp.evidence.slice(0, 100)}”`);
+    ev.timing.push(`news: “${clip(exp.evidence, 100)}”`);
   }
   F.timing = clamp(tm);
 

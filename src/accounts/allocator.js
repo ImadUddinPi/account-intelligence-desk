@@ -73,12 +73,19 @@ export function learnAccept(rows, cfg = config()) {
 // People tabs list anyone who names the company (speakers, ambassadors, founders of other things): does the headline
 // tie the person to this account? 'match' (names it), 'other' (clearly at another organisation), 'unknown'
 const GENERIC = new Set(['expo', 'summit', 'conference', 'conferences', 'event', 'events', 'the', 'and', 'world', 'international', 'group', 'show', 'festival', 'congress', 'forum', 'exhibition', 'limited', 'ltd', 'inc', 'llc', 'management', 'media', 'global', 'live', 'week', 'awards', 'tech', 'technology']);
+// everyday words that half the headlines in the industry carry: one of them alone does not tie a person to a show
+const COMMON = new Set(['smart', 'city', 'learning', 'digital', 'business', 'retail', 'national', 'cloud', 'marketing', 'data', 'energy', 'health', 'food', 'art', 'community', 'commerce', 'professional', 'production', 'technologies', 'investor', 'private', 'healthcare', 'packaging', 'manufacturing', 'advanced', 'supply', 'chain', 'logistics', 'banking', 'sales', 'b2b', 'life', 'microsoft']);
+const ORGANISERS = config().organisers ?? {}; // the company behind a show, when its name differs (config/accounts.json)
 export function affiliation(p, a) {
   const h = String(p.title ?? '').toLowerCase();
+  const full = String(a.name ?? '').toLowerCase().replace(/[,.]?\s*\b(ltd|limited|inc|llc)\b\.?/g, '').trim();
+  if (full.length >= 8 && h.includes(full)) return 'match';
+  if ((ORGANISERS[a.company_key ?? a.key] ?? []).some((o) => h.includes(o.toLowerCase()))) return 'match';
   const words = String(a.name ?? '').toLowerCase().replace(/[^a-z0-9& ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !GENERIC.has(w));
   const acronym = String(a.name ?? '').split(/\s+/).filter((w) => /^[A-Z]/.test(w)).map((w) => w[0]).join('').toLowerCase();
-  if (words.some((w) => new RegExp(`\\b${w.replace(/[^a-z0-9]/g, '')}\\b`).test(h)) || (acronym.length >= 3 && new RegExp(`\\b${acronym}\\b`).test(h))) return 'match';
-  if (/\b(at|@)\s+[a-z0-9]/i.test(h) || /\b(founder|ceo|owner|partner|director)\b[^|]*,\s*[a-z]/i.test(h)) return 'other';
+  const hits = [...new Set(words)].filter((w) => new RegExp(`\\b${w.replace(/[^a-z0-9]/g, '')}\\b`).test(h));
+  if (hits.length >= 2 || hits.some((w) => !COMMON.has(w)) || (hits.length && words.length === 1) || (acronym.length >= 3 && new RegExp(`\\b${acronym}\\b`).test(h))) return 'match';
+  if (/(?:\bat\s+|@\s*)[a-z0-9]/i.test(h) || /\b(founder|ceo|owner|director)\s+(en|bei|chez)\s+[a-z]/i.test(h) || /\b(founder|ceo|owner|partner|director)\b[^|]*,\s*[a-z]/i.test(h)) return 'other';
   return 'unknown';
 }
 

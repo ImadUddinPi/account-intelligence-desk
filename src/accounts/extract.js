@@ -1,5 +1,6 @@
 // Pure extractors for account research (no browser, no database). Word lists and weights come from
 // config/accounts.json, so tuning needs no code. Every finding keeps the text that proves it.
+import { notASignal } from './quote.js';
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const MON = MONTHS.map((m) => m.slice(0, 3));
 const monthIdx = (s) => {
@@ -37,7 +38,9 @@ export function phraseSignals(text, cfg, source = null) {
     for (const p of s.phrases ?? []) {
       const i = low.indexOf(p);
       if (i >= 0) {
-        out.push({ type, weight: s.weight, factor: s.factor, evidence: around(String(text), i, p.length), phrase: p });
+        const evidence = around(String(text), i, p.length);
+        if (notASignal(type, evidence)) continue;
+        out.push({ type, weight: s.weight, factor: s.factor, evidence, phrase: p });
         break;
       }
     }

@@ -411,6 +411,7 @@ export async function list() {
       shows.set(a.company_key, a.next_event ?? null);
       for (const p of a.people) acc.set(p.person_key, { a, slot: p.slot });
     }
+    const roleNow = db.prepare('SELECT current_role r FROM people WHERE person_key = ?');
     const byCo = new Map();
     for (const row of rows) {
       const x = acc.get(row.key);
@@ -422,7 +423,13 @@ export async function list() {
       const own = (copyFor(row).copy?.employers ?? []).map((e) => e.toLowerCase());
       const byOrganiser = own.some((e) => `${at ?? ''} ${row.person.headline ?? ''}`.toLowerCase().includes(e));
       const byProfile = byOrganiser ? 'match' : at ? affiliation({ title: at }, x.a) : null;
-      row.affiliation = byProfile === 'match' ? 'match' : at ? 'other' : affiliation({ title: row.person.headline ?? row.person.title }, x.a);
+      const word = noteOf(row.key, 'works_here'); // the owner looked: 'yes' or 'no'
+      row.affiliation = word === 'yes' ? 'match' : word === 'no' ? 'other' : byProfile === 'match' ? 'match' : at ? 'other' : affiliation({ title: row.person.headline ?? row.person.title }, x.a);
+      // LinkedIn's own "Current: X at Y" line, kept from the search or People page, when the headline says nothing
+      if (row.affiliation === 'unknown' && !at) {
+        const cur = roleNow.get(row.key)?.r;
+        if (cur && / at /i.test(cur)) row.affiliation = affiliation({ title: cur }, x.a);
+      }
       if (at && byProfile !== 'match') row.employer_seen = at;
       if (!byCo.has(x.a.company_key)) byCo.set(x.a.company_key, []);
       byCo.get(x.a.company_key).push(row);
@@ -502,7 +509,7 @@ export async function list() {
       step: row.step, touches: row.touches ?? 0, readAt,
       event: copy?.event?.starts_on ? copy.event : row.account ? shows.get(row.account.key) : null, momentOk: !!copy?.moment_ok,
       capFull: capText && row.account && !opened.has(row.account.key) ? capText : null,
-      employer: row.audience === 'events' && row.affiliation === 'other' ? (row.employer_seen ? `their profile says they work at ${row.employer_seen}` : 'their headline names another employer') : null,
+      employer: row.audience === 'events' && row.affiliation === 'other' ? (noteOf(row.key, 'works_here') === 'no' ? 'you said they do not work here' : row.employer_seen ? `their profile says they work at ${row.employer_seen}` : 'their headline names another employer') : row.audience === 'events' && row.stage === 'to_message' && row.affiliation === 'unknown' && copy?.version !== 3 ? `nothing read so far shows they work at ${row.account?.name ?? 'this company'}` : null,
       own: row.audience === 'network',
       turn: turns.get(row.key) ?? null,
     }, c);
@@ -794,6 +801,11 @@ export async function act(key, action, b = {}) {
       const r = recordSent(key, b, row);
       if (!r.ok || r.already) return r;
       break;
+    }
+    case 'works_here': { // the owner opened their profile and says whether they work at this company
+      db.exec('CREATE TABLE IF NOT EXISTS person_notes (person_key TEXT, k TEXT, v TEXT, seen_at TEXT, PRIMARY KEY (person_key, k))');
+      db.prepare(`INSERT INTO person_notes (person_key, k, v, seen_at) VALUES (?, 'works_here', ?, ?) ON CONFLICT(person_key, k) DO UPDATE SET v = excluded.v, seen_at = excluded.seen_at`).run(key, b.yes ? 'yes' : 'no', now());
+      return { ok: true };
     }
     case 'unpaste':
       clearPaste(key);

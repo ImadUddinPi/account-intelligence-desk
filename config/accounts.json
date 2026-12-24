@@ -51,6 +51,11 @@
     }
   },
   "allocator": {
+    "organisers": {
+      "company/smartcityexpoworldcongress": ["Fira de Barcelona", "Fira Barcelona"],
+      "company/the-us-banktech-summit": ["Converge Events"],
+      "company/norway-summit": ["Norway Chess"]
+    },
     "_about": "Phase E (docs/design/account-coverage.md §4–5, src/accounts/allocator.js): who gets today's invitations. The daily fill still decides how many and when. enabled false = the old random fill.",
     "enabled": true,
     "shares": {

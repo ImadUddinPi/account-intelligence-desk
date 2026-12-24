@@ -179,7 +179,7 @@ function replyCard(c) {
   </div></div>`;
 }
 const box = (title, html, note = '') => `<h2 style="font-size:14px;margin:18px 0 8px">${title}${note ? ` <span class="mute" style="font-weight:400">${note}</span>` : ''}</h2>${html}`;
-const small = (list, line) => `<div class="card" style="display:block">${list.map((c) => `<div class="row" data-key="${esc(c.key)}"><div><b>${c.person.profile_url ? `<a href="${esc(c.person.profile_url)}" target="_blank" rel="noopener">${esc(c.person.name ?? c.key)}</a>` : esc(c.person.name ?? c.key)}</b><span class="mute"> · ${esc(c.account?.name ?? c.person.company ?? '')}</span><div class="mute">${line(c)}</div></div><div class="act">${c.q === 'pasted' ? '<button class="b sent" data-a="sent">Mark sent</button><button class="b" data-a="unpaste">Not sent, put it back</button>' : ''}</div></div>`).join('')}</div>`;
+const small = (list, line) => `<div class="card" style="display:block">${list.map((c) => `<div class="row" data-key="${esc(c.key)}"><div><b>${c.person.profile_url ? `<a href="${esc(c.person.profile_url)}" target="_blank" rel="noopener">${esc(c.person.name ?? c.key)}</a>` : esc(c.person.name ?? c.key)}</b><span class="mute"> · ${esc(c.account?.name ?? c.person.company ?? '')}</span><div class="mute">${line(c)}</div></div><div class="act">${c.q === 'pasted' ? '<button class="b sent" data-a="sent">Mark sent</button><button class="b" data-a="unpaste">Not sent, put it back</button>' : ''}${c.gate?.code === 'employer' ? '<button class="b" data-works="1" title="Open their profile and look first">They work here</button><button class="b" data-works="0">They don\'t</button>' : ''}</div></div>`).join('')}</div>`;
 const fold = (id, n, label, html) => (n ? `<details data-fold="${id}" ${folds.has(id) ? 'open' : ''} style="margin:12px 0"><summary style="cursor:pointer">${n} ${label}</summary><div style="margin-top:8px">${html}</div></details>` : '');
 const folds = new Set();
 
@@ -451,6 +451,8 @@ document.addEventListener('click', (e) => {
     return render();
   }
   const act = (action, extra) => send('/api/outreach/act', { key: '', action, ...extra });
+  const wk = e.target.closest('[data-works]');
+  if (wk) return act('works_here', { key: wk.closest('[data-key]').dataset.key, yes: wk.dataset.works === '1' });
   if (e.target.id === 'back') return act('away', { until: null });
   if (e.target.id === 'away') return $('#awayDate').value ? act('away', { until: $('#awayDate').value }) : toast('Pick a date first');
   const w = e.target.closest('[data-who]');

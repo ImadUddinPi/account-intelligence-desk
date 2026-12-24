@@ -145,7 +145,7 @@ function quiet(p) {
     : p.stage === 'waiting' ? `${STEP[p.step] ?? 'Message'} sent ${day(p.last_sent_at)}. ${p.step >= 3 ? 'Closes' : 'Follow-up'} ${day(p.next_due_at)}.${p.last_sent ? ` “${esc(p.last_sent.slice(0, 150))}${p.last_sent.length > 150 ? '…' : ''}”` : ''}`
     : ['replied', 'meeting', 'client'].includes(p.stage) ? { replied: 'In conversation', meeting: 'Meeting booked', client: 'Client' }[p.stage]
     : p.gate ? `Not now: ${esc(p.gate.text)}` : esc(p.no_copy ?? '');
-  return `<div class="quiet"><div><b>${link(p)}</b> <span class="mu">${esc(p.person.title)}</span><div class="mu">${line}</div></div>${p.reply_open ? '<a class="b" href="/outreach" style="align-self:center">Answer</a>' : ''}</div>`;
+  return `<div class="quiet"><div><b>${link(p)}</b> <span class="mu">${esc(p.person.title)}</span><div class="mu">${line}</div></div>${p.reply_open ? '<a class="b" href="/outreach" style="align-self:center">Answer</a>' : ''}${p.gate?.code === 'employer' ? `<div class="act" style="align-self:center;flex-wrap:nowrap"><button class="b" data-works="1" data-key="${esc(p.key)}" title="Open their profile and look first">They work here</button><button class="b" data-works="0" data-key="${esc(p.key)}">They don't</button></div>` : ''}</div>`;
 }
 
 function account(a) {
@@ -200,6 +200,8 @@ document.addEventListener('click', async (e) => {
   if (ac) return pick(ac.dataset.acc);
   const cp = e.target.closest('[data-copy]');
   if (cp) return navigator.clipboard.writeText(D.replyLines[cp.dataset.copy]).then(() => toast('Copied'), () => toast('Could not copy'));
+  const wk = e.target.closest('[data-works]');
+  if (wk) { wk.disabled = true; if (await S.post(wk.dataset.key, 'works_here', { yes: wk.dataset.works === '1' }, send)) toast('Saved'); return load(); }
   const ok = e.target.closest('[data-ok], [data-tpl]');
   if (ok) {
     ok.disabled = true;
