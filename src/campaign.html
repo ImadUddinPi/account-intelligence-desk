@@ -120,7 +120,7 @@ function person(p, a) {
   const approve = d?.approvable && checks.some((x) => /not approved th|changed after you approved/.test(x.msg));
   const when = p.q === 'later' ? `planned for ${day(p.planned_for)}` : p.overdue ? `was due ${day(p.due_at)}` : p.due_at ? `due ${day(p.due_at)}` : '';
   return `<article class="who" data-p="${esc(p.key)}">
-    <header><b>${link(p)}</b><span class="mu">${esc(p.person.title)}</span><span class="sp"></span><span class="mu">${STEP[p.next_step] ?? 'Message'}${when ? `, ${when}` : ''}</span></header>
+    <header><b>${link(p)}</b><span class="mu">${esc(p.person.title)}</span><span class="sp"></span><span class="mu">${STEP[p.next_step] ?? 'Message'}${when ? `, ${when}` : ''}${p.send_after ? `. <span title="It is outside their working hours now. Your local time.">Best after ${new Date(p.send_after).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>` : ''}</span></header>
     ${p.why ? `<div class="why mu">Why now: ${p.why.url ? `<a href="${esc(p.why.url)}" target="_blank" rel="noopener">${esc((p.why.text || p.why.type).slice(0, 170))}</a>` : esc((p.why.text || p.why.type).slice(0, 170))} (${p.why.age_days === 0 ? 'today' : p.why.age_days === 1 ? 'yesterday' : `${p.why.age_days} days ago`})</div>` : ''}
     ${!d ? `<p class="mu">No message for them: ${esc(p.no_copy ?? 'check where they work first')}.</p>` : editing
       ? `<textarea aria-label="Message to ${esc(p.first)}">${esc(text)}</textarea>`

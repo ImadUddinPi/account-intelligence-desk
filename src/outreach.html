@@ -236,10 +236,9 @@ function personBlock(c) {
     <div class="chips">
       ${p.fit ? `<span class="chip">${esc(p.fit)}</span>` : ''}
       <span class="chip ${cls}">${esc(via)}</span>
-      ${c.invited?.source ? `<span class="chip g">invited: ${esc(c.invited.source)}</span>` : ''}
     </div>
     ${p.angle ? `<div class="mute" title="What to lead with">${esc(p.angle)}</div>` : ''}
-    ${c.why ? `<div class="mute" title="${esc(c.why.url ?? 'freshest dated signal for this account')}">Why now: ${esc(c.why.text || c.why.type)} <span class="chip ${c.why.age_days <= 14 ? 'g' : ''}">${c.why.age_days} days ago</span></div>` : '<div class="mute">Why now: no dated signal on file</div>'}
+    ${c.why ? `<div class="mute" title="${esc(c.why.url ?? 'freshest dated signal for this account')}">Why now: ${esc(c.why.text || c.why.type)} <span class="chip ${c.why.age_days <= 14 ? 'g' : ''}">${c.why.age_days === 0 ? 'today' : c.why.age_days === 1 ? 'yesterday' : `${c.why.age_days} days ago`}</span></div>` : '<div class="mute">Why now: no dated signal on file</div>'}
     ${c.account ? `<div class="mute">Account: <a href="/accounts/brief?key=${encodeURIComponent(c.account.key)}" target="_blank" rel="noopener">${esc(c.account.name)} brief</a> · ${esc(c.account.tier)} · ${esc(c.account.stage)}${c.account.owner ? ` · owner ${esc(c.account.owner)}` : ''} · ${esc(c.account.slot)}</div>` : ''}
     ${c.affiliation === 'unknown' ? '<div class="mute">Their headline does not name the account.</div>' : ''}
     ${c.hold ? `<div style="color:var(--warn,#b26a00);font-size:12px;margin-top:4px">⏸ Wait: ${esc(c.hold)}</div>` : ''}
@@ -263,7 +262,7 @@ function cardMsg(c, i) {
       <input class="note" placeholder="Note…" value="${esc(c.note ?? '')}" data-note="${esc(c.key)}"></div>
     <div>
       <div class="meta"><b style="color:var(--ink)">${STEP[c.next_step] ?? 'message ' + c.next_step}</b>${due}${c.send_after ? `<span class="chip w" title="Outside their working hours now">send after ${new Date(c.send_after).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>` : ''}
-        ${d ? `<span>wording ${d.variant + 1}/${d.variants} (${esc(d.template)})</span>` : ''}<span class="sp"></span><span class="cnt"></span></div>
+        ${d ? `<span>wording ${d.variant + 1} of ${d.variants}</span>` : ''}<span class="sp"></span><span class="cnt"></span></div>
       ${!d && c.no_copy ? `<div class="mute">No message written: ${esc(c.no_copy)}.</div>` : ''}${!d && c.affiliation === 'other' ? '<div class="mute">No account message is offered until you have checked where they work.</div>' : ''}
       ${d && !writing.has(c.key) && text === d.text ? `<div class="read">${Evidence.html(text, { claims: d.claims ?? [], slug: d.copy_slug, list: d.list && rules.OFFERS_LIST.test(text) ? d.list : null })}</div>` : ''}
       <textarea data-text="${esc(c.key)}" spellcheck="true" aria-label="Message" ${d && !writing.has(c.key) && text === d.text ? 'hidden' : ''}>${esc(text)}</textarea>
