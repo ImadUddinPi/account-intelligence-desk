@@ -12,7 +12,7 @@
 
 ## Unreleased: outbound loop (docs/plans/2026-12-24-1600-feat-frontier-outbound-system-plan.md, 2026-12-24)
 Units U1 to U7 and U12. Email (U8 to U11) is parked by the owner; the tables have a `channel` column, nothing uses it for email.
-Checked on a copy of the data and by a migration of the real data (305 contacts before and after). **The LinkedIn reads have not run yet**: see "Open" below.
+Checked on a copy of the data and by a migration of the real data (305 contacts before and after). See "Open" below for the LinkedIn reads.
 
 - **Acceptance (U1):** one answer per invitation, `pending`, `connected`, `gone` or `unknown` (`derive`, `answers`, `acceptance` in `src/control/invitations.js`), used by the ladder, the desk, the allocator, the send guard, the Operations page and `npm run status`. `gone` needs a complete read of the Connections list. `network-inventory` has `mode: full` (weekly, Sunday 14:30, `config/plan.json`); every read is logged in `inventory_reads`. No acceptance rate is shown before the first complete read, and the allocator uses its starting estimate until then. Profile checks stop while a complete read is less than 8 days old.
 - **Contact record (U2):** `outreach_channel`, a round number and touch count on `outreach`, 17 more columns on `outreach_events` (source, when it happened, fingerprint, signal, hold and more), "do not contact" also matched by name with company. The same message recorded twice is one event.
@@ -25,7 +25,7 @@ Checked on a copy of the data and by a migration of the real data (305 contacts 
 - **Different from the plan:** a person's own signal always comes before the account's, and page-change signals are left out of "why now" (they were mostly page furniture). Reposts do not count as a person's signal. An account hold in a copy file is a gate rule, so it takes no place in the day's 12.
 
 Open:
-1. First full Connections read by hand; show the owner the counts before and after, then set `cadence.includeUnconfirmed` to false so unconfirmed contacts leave the desk.
+1. Done 2026-12-24: 454 of 475 connections read, no further acceptance; 93 of the 94 connections known before were seen again. The read counts as not complete (21 short), so 257 invitations stay "not known". `cadence.includeUnconfirmed` is false: 228 unconfirmed contacts left the desk, 45 confirmed and 3 waiting stayed.
 2. `read-conversations` with `mode: log`, read `data/conversations-log.json` (does the page open a conversation by itself, do unread marks change, are the rows recognised), then set `conversations.enabled` to true. The page selectors have not been seen working.
 3. Until a full conversation read exists, follow-ups are held as "reply check stale".
 4. The owner approves the eight follow-up wordings.

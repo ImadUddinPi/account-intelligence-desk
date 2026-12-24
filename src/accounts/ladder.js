@@ -17,6 +17,7 @@ const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + 
 /** show dates read on the organiser's own page and confirmed there, from the written copy (data/copy, version 3) */
 function confirmedEvents() {
   const out = new Map();
+  const holds = new Map(); // accounts whose copy file waits for the owner's decision
   let files = [];
   try { files = readdirSync(path.join(root, 'data', 'copy')).filter((f) => f.endsWith('.json')); } catch {}
   // dates read by hand on the organiser's page (config/accounts.json timing.confirmed)
@@ -27,11 +28,12 @@ function confirmedEvents() {
   for (const f of files) {
     try {
       const c = JSON.parse(readFileSync(path.join(root, 'data', 'copy', f), 'utf8'));
+      if (c.hold) holds.set(c.company_key, c.hold);
       const claim = c.version === 3 && c.event?.starts_on ? (c.claims ?? []).find((x) => x.id === c.event.claim) : null;
       if (claim?.verified_at) out.set(c.company_key, { company_key: c.company_key, name: c.event.name, starts_on: c.event.starts_on, precision: 'day', city: c.event.city ?? null, url: claim.source, source: 'confirmed', seen_at: claim.verified_at });
     } catch {} // a half-edited copy file: the date stays unknown until it is fixed
   }
-  return out;
+  return { confirmed: out, holds };
 }
 const DAY = 86400000;
 
@@ -106,7 +108,7 @@ async function computeFresh(attributed) {
   const [ps, cs, as, rsM, needM, poolM] = await Promise.all([fresh('people-store.js'), fresh('company-store.js'), fresh('accounts/store.js'), fresh('accounts/research.js'), fresh('accounts/need.js'), fresh('accounts/pool.js')]);
   const research = rsM.everything();
   const acfg = poolM.config();
-  const confirmed = confirmedEvents();
+  const { confirmed, holds } = confirmedEvents();
   const pool = new Map((await poolM.build()).map((p, i) => [p.company.company_key, { rank: i + 1, vertical: p.vertical }]));
   const inv = ps.inv;
   const companies = await cs.companiesByKey();
@@ -115,7 +117,7 @@ async function computeFresh(attributed) {
   const cq = new Map(ps.db.prepare(`SELECT * FROM connect_queue WHERE scope = 'account'`).all().map((r) => [r.person_key, r]));
   let outreach = new Map();
   try {
-    outreach = new Map(ps.db.prepare('SELECT person_key, stage, step, last_sent_at, stage_at FROM outreach').all().map((r) => [r.person_key, r]));
+    outreach = new Map(ps.db.prepare('SELECT person_key, stage, step, last_sent_at, stage_at, hold_code FROM outreach').all().map((r) => [r.person_key, r]));
   } catch {} // outreach desk not used yet
   const meta = as.all();
   const answer = inv.answers(ps.db); // the one answer per invitation (src/control/invitations.js)
@@ -158,7 +160,7 @@ async function computeFresh(attributed) {
       return {
         person_key: p.person_key, name: p.name, title: p.title || p.headline || '', fit: p.fit ?? null, slot: SLOT_OF_FIT[p.fit] ?? 'CO',
         score: p.score ?? 0, function: p.function ?? null, state, invited_at: q?.done_at ?? null, accepted_at: q?.accepted_at ?? null, source: q?.source ?? null,
-        outreach: o?.stage ?? null, profile_url: p.profile_url ?? null, message_url: p.message_url ?? null,
+        outreach: o?.stage ?? null, hold_code: o?.hold_code ?? null, profile_url: p.profile_url ?? null, message_url: p.message_url ?? null,
         via: p.source === 'website' ? 'website' : 'linkedin', location: p.location ?? null,
       };
     });
@@ -205,7 +207,7 @@ async function computeFresh(attributed) {
       tier: m.tier ?? 'explore', status: m.status ?? 'active', owner: m.owner ?? null, owner_by: m.owner_by ?? null, note: m.note ?? null, need_score: m.need_score ?? null,
       people_passes: m.people_passes ?? 0, decision: m.decision ?? null, decided_by: m.decided_by ?? null, reject_reason: m.reject_reason ?? null, cold_until: m.cold_until ?? null, rank: m.rank ?? null, rank_score: m.rank_score ?? null, warnings: (() => { try { return JSON.parse(m.warnings ?? 'null') ?? []; } catch { return []; } })(),
       stage, stage_label: STAGES[stage], counts, slots, last_touch: lastTouch, days_since_touch: lastTouch ? Math.floor((now - new Date(lastTouch).getTime()) / DAY) : null,
-      next: nextAction(stage, slots, list, counts, target), people: list,
+      hold: holds.get(c.company_key) ?? null, next: nextAction(stage, slots, list, counts, target, holds.get(c.company_key)), people: list,
       pool: pool.get(co) ?? null, need, researched: (r?.runs ?? []).filter((x) => x.ok).map((x) => x.collector),
       next_event: need.show ? { name: need.show.name, starts_on: need.show.starts_on } : null,
     });
@@ -216,7 +218,7 @@ async function computeFresh(attributed) {
     const acfg2 = await al.withTiming(al.config());
     const pAcc = al.learnAccept(rows, acfg2);
     for (const a of rows) {
-      if (!['focus', 'watch'].includes(a.tier) || a.stage >= 6 || a.next.kind === 'message') continue;
+      if (!['focus', 'watch'].includes(a.tier) || a.stage >= 6 || ['message', 'decide', 'waiting'].includes(a.next.kind)) continue;
       const x = al.nextForAccount(a, pAcc, acfg2);
       if (x.person) a.next = { kind: 'invite', text: `Wave ${x.wave}: invite ${x.person.name} (${x.slot}) when the daily plan reaches it`, person_key: x.person.person_key, wave: x.wave };
       else if (x.why !== 'covered') a.next = { ...a.next, text: `${a.next.text} · ${x.why}`, waits: x.why };
@@ -233,13 +235,16 @@ function sizeBand(c) {
 }
 
 /** the next useful step for the account (until the allocator plans waves, Phase E) */
-function nextAction(stage, slots, list, counts, target) {
+function nextAction(stage, slots, list, counts, target, hold) {
   const first = (pred) => list.find(pred);
   if (stage >= 6) return { kind: 'conversation', text: 'Conversation running: continue on the outreach desk' };
   // one conversation per account: while someone there has been written to, the others wait (src/outreach/gate.js)
   const asked = first((p) => p.outreach === 'waiting');
   if (asked) return { kind: 'waiting', text: `Waiting for ${asked.name} to answer`, person_key: asked.person_key };
-  const toMsg = first((p) => p.state === 'accepted' && (!p.outreach || p.outreach === 'to_message'));
+  const open = list.filter((p) => p.state === 'accepted' && (!p.outreach || p.outreach === 'to_message'));
+  const toMsg = open.find((p) => !p.hold_code) ?? open[0]; // whoever the desk would let you write to
+  if (toMsg?.hold_code === 'employer') return { kind: 'decide', text: `Check that ${toMsg.name} works here`, person_key: toMsg.person_key };
+  if (toMsg && hold) return { kind: 'decide', text: `Your decision first: ${hold}`, person_key: toMsg.person_key };
   if (toMsg) return { kind: 'message', text: `Message ${toMsg.name} (accepted${toMsg.slot !== 'CO' ? `, ${toMsg.slot}` : ''})`, person_key: toMsg.person_key };
   if (!slots.DM) return { kind: 'map', text: 'Find a decision-maker (none known yet)' };
   if (slots.DM === 'known') {

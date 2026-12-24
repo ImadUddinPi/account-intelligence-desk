@@ -101,6 +101,7 @@ export function experimentArm(key, cfg = config()) {
 /** the next invitation for one account (or null with a reason): { person, wave, slot, ev } */
 export function nextForAccount(a, pAcc, cfg = config(), now = Date.now()) {
   if (a.status !== 'active') return { why: a.status };
+  if (a.hold) return { why: `your decision first: ${a.hold}` }; // data/copy/<slug>.json `hold`
   const c = a.counts;
   if (a.slots.DM === 'accepted' && c.accepted >= a.target) return { why: 'covered' };
   if (c.pending + c.queued >= cfg.maxOpenPerAccount) return { why: `${c.pending + c.queued} open` };
