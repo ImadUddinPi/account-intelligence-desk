@@ -33,7 +33,7 @@
       5
     ],
     "closeAfterBusinessDays": 7,
-    "includeUnconfirmed": true,
+    "includeUnconfirmed": false,
     "unconfirmedWithinDays": 14,
     "existingConnections": true,
     "monthlyAccountCapPct": 40,
