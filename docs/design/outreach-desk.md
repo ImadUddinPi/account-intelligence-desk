@@ -1,5 +1,14 @@
 # Outreach desk: follow-up after an accepted invitation
 
+**Current design (2026-12-24, replaces what differs below).**
+
+- **Who may be written to** is decided in one place, `src/outreach/gate.js`. First hold that applies: do not contact · a reply not classified yet · a colleague replied · not a confirmed connection · the account waits for the owner · reply check older than 36 hours (follow-ups only) · show window · five messages this round · monthly cap (first message only) · works elsewhere · own network · a colleague comes first.
+- **Records** (`data/people.db`): `outreach` (person: stage, step, round, holds), `outreach_channel` (person and channel; also the message waiting in a chat box), `outreach_events` (the log; `source` says how we know: click, detected, inferred, manual, system), `outreach_suppress`, `outreach_referrals`, `conversations`, `conversation_reads`, `conversation_questions`.
+- **A round:** first message, follow-up 1 after 4 working days, follow-up 2 after 5 more, closed as "no reply" after 7, back after 90 days. A show window stops the clock; the gap starts again when it ends.
+- **Reading conversations** (`src/outreach/talks.js`): the list first. Our pasted text on top means sent. Their message on top means a reply. Our message with nothing pasted is opened: either they replied and the owner answered, or the owner wrote by hand. A name that fits two connections is asked, never guessed. The first read marks everyone the owner already talks to.
+- **API:** `POST /api/outreach/act` actions `sent`, `unpaste`, `replied`, `interested`, `meeting`, `client`, `notnow` (until), `ooo` (until), `referral` (name), `wrongperson`, `dnc`, `skip`, `snooze`, `reopen`, `note`, `redraft`, `release` and `keep_paused` (account_key), `away` (until), `referral_done`, `comment_done`; `GET /api/outreach/gate?key=`, `GET /api/outreach/scorecard`, `POST /api/outreach/who`.
+- Email is parked by the owner.
+
 ## Why
 
 The system finds events companies and their people, and sends ~13 invitations a day without a note. An accepted

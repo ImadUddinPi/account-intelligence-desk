@@ -30,9 +30,32 @@ export function config() {
   }
 }
 
+const v = new URL(import.meta.url).search;
+/** what a person did lately, and the account's show dates: used by nextForAccount, here and in the ladder */
+export async function withTiming(cfg = config()) {
+  const out = { ...cfg, personSignals: new Map(), windowDays: cfg.windowDays ?? 14 };
+  try {
+    out.personSignals = (await fresh('accounts/personsignals.js')).freshest();
+  } catch {} // nothing read yet
+  try {
+    const [{ moment }, { readCopy }] = await Promise.all([import('../outreach/rules.js' + v), import('../outreach/copyfile.js' + v)]);
+    const day = (n) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
+    // an invitation accepted now would lead to a message nobody may send: 28 days before a show to 14 days after it
+    out.showWindow = (a) => {
+      const copy = readCopy(a.company_key);
+      if (copy?.moment_ok) return null;
+      const e = copy?.event?.starts_on ? copy.event : a.next_event;
+      return e?.starts_on ? (moment(e, day(0))?.until ?? moment(e, day(out.windowDays))?.until ?? null) : null;
+    };
+  } catch {}
+  return out;
+}
+
 /** P(accept) per slot from every invitation we've decided on (Beta-binomial with the prior) */
 export function learnAccept(rows, cfg = config()) {
   const t = {};
+  // until a complete read of your connections nobody is proven "not accepted", and learning from the yes answers alone would flatter every slot
+  if (!rows.some((a) => a.counts?.notAccepted)) rows = [];
   for (const a of rows) for (const p of a.people) {
     if (!['accepted', 'not_accepted', 'unanswered'].includes(p.state) || !p.invited_at) continue;
     t[p.slot] ??= { yes: 0, no: 0 };
@@ -74,6 +97,8 @@ export function nextForAccount(a, pAcc, cfg = config(), now = Date.now()) {
   const c = a.counts;
   if (a.slots.DM === 'accepted' && c.accepted >= a.target) return { why: 'covered' };
   if (c.pending + c.queued >= cfg.maxOpenPerAccount) return { why: `${c.pending + c.queued} open` };
+  const window = cfg.showWindow?.(a);
+  if (window) return { why: `their show is too close: no invitation until ${window}`, window };
   const AFF = { match: 2, unknown: 1, other: 0 };
   const early = !c.invited && !c.queued;
   const known = a.people
@@ -81,14 +106,15 @@ export function nextForAccount(a, pAcc, cfg = config(), now = Date.now()) {
     .map((p) => ({ ...p, aff: affiliation(p, a) }))
     // the first threads must be real insiders: someone clearly at another organisation waits for later waves as a connector
     .filter((p) => p.aff !== 'other' || (!early && p.slot === 'CO'))
-    .map((p) => ({ ...p, score: (p.score ?? 0) + AFF[p.aff] * 20 }));
+    .map((p) => ({ ...p, score: (p.score ?? 0) + AFF[p.aff] * 20, signal: cfg.personSignals?.get(p.person_key) ?? null }));
   if (!known.length) return { why: 'nobody left to invite' };
   const invited = a.people.filter((p) => p.invited_at).map((p) => new Date(p.invited_at).getTime());
   const first = invited.length ? Math.min(...invited) : null;
   const days = first ? (now - first) / DAY : 0;
   const acceptedAny = c.accepted > 0;
-  const dmTouched = ['accepted', 'pending', 'queued', 'unanswered', 'not_accepted'].includes(a.slots.DM);
-  const best = (slot) => known.filter((p) => p.slot === slot).sort((x, y) => (y.score ?? 0) - (x.score ?? 0))[0] ?? null;
+  const dmTouched = ['accepted', 'pending', 'queued', 'unanswered', 'unknown', 'not_accepted'].includes(a.slots.DM);
+  // within a slot, whoever posted or changed jobs lately goes first
+  const best = (slot) => known.filter((p) => p.slot === slot).sort((x, y) => !!y.signal - !!x.signal || (y.score ?? 0) - (x.score ?? 0))[0] ?? null;
   const micro = a.size_band === 'micro';
   const pick = (p, wave) => p && { person: p, wave, slot: p.slot };
   // Champion-first gate: a decision-maker is only invited once someone at the company (a champion or another insider) is
@@ -125,7 +151,7 @@ export function nextForAccount(a, pAcc, cfg = config(), now = Date.now()) {
   } else if (a.slots.DM === 'accepted' || days >= cfg.waveDays.second) {
     // waves 3–4: another function, then fill to target by role value
     const usedFn = new Set(a.people.filter((p) => p.invited_at).map((p) => p.function).filter(Boolean));
-    const order = known.filter((p) => p.slot !== 'CO').sort((x, y) => Number(usedFn.has(x.function)) - Number(usedFn.has(y.function)) || ROLE_VALUE[y.slot] - ROLE_VALUE[x.slot] || (y.score ?? 0) - (x.score ?? 0));
+    const order = known.filter((p) => p.slot !== 'CO').sort((x, y) => Number(usedFn.has(x.function)) - Number(usedFn.has(y.function)) || ROLE_VALUE[y.slot] - ROLE_VALUE[x.slot] || !!y.signal - !!x.signal || (y.score ?? 0) - (x.score ?? 0));
     const p = order[0] ?? (c.accepted >= 1 ? known.filter((x) => x.slot === 'CO').sort((x, y) => (y.score ?? 0) - (x.score ?? 0))[0] : null);
     choice = pick(p, usedFn.has(p?.function) ? 4 : 3);
   } else return { why: `wave 3 after the DM accepts or day ${cfg.waveDays.second}` };
@@ -139,7 +165,7 @@ export function nextForAccount(a, pAcc, cfg = config(), now = Date.now()) {
 
 /** choose up to n invitations for today, by tier share with fallback; excludeCompanies = invited or planned today */
 export async function allocate(n, { excludeCompanies = new Set(), log = () => {} } = {}) {
-  const cfg = config();
+  const cfg = await withTiming();
   const [ladder, as] = await Promise.all([fresh('accounts/ladder.js'), fresh('accounts/store.js')]);
   const r = await ladder.compute({ include: 'all', nocache: true });
   const pAcc = learnAccept(r.accounts, cfg);
@@ -185,6 +211,7 @@ export async function allocate(n, { excludeCompanies = new Set(), log = () => {}
   for (const a of r.accounts) a.people = a.people.filter((p) => p.state !== 'known' || !p.location || ['NA', 'EU', 'AU'].includes(rg.regionOf(p.location) ?? 'NA'));
   const lists = { focus: [], watch: [] };
   const skipped = {};
+  const tooClose = [];
   for (const a of r.accounts) {
     if (!['focus', 'watch'].includes(a.tier) || excludeCompanies.has(a.company_key)) continue;
     // a fit warning (student, region, consumer) keeps a Watch account out of the plan; Focus means the team kept it
@@ -194,14 +221,16 @@ export async function allocate(n, { excludeCompanies = new Set(), log = () => {}
     }
     const ch = nextForAccount(a, pAcc, cfg, now);
     if (!ch.person) {
+      if (ch.window) tooClose.push(`${a.name} (until ${ch.window})`);
       skipped[ch.why.replace(/\d+/g, 'n')] = (skipped[ch.why.replace(/\d+/g, 'n')] ?? 0) + 1;
       continue;
     }
     const prio = a.tier === 'watch' ? (fresh_.has(a.company_key) ? 1 : 0) : hot.has(a.company_key) ? 1 : 0;
     lists[a.tier].push({ ...ch, account: a, prio, hot: a.tier === 'focus' ? hot.get(a.company_key) ?? null : null });
   }
-  // best first: Focus by expected value (rank breaks ties); Watch by fresh signal, then expected value, then rank
-  lists.focus.sort((x, y) => y.prio - x.prio || y.ev - x.ev || (x.account.rank ?? 999) - (y.account.rank ?? 999));
+  // best first: Focus by top rank, fresh signal, then expected value (rank breaks ties); Watch by fresh signal, then expected value, then rank
+  const top = (x) => Number((x.account.rank ?? 999) <= (cfg.topFirst ?? 0)); // the team's top accounts go first (config allocator.topFirst)
+  lists.focus.sort((x, y) => top(y) - top(x) || y.prio - x.prio || y.ev - x.ev || (x.account.rank ?? 999) - (y.account.rank ?? 999));
   lists.watch.sort((x, y) => y.prio - x.prio || y.ev - x.ev || (x.account.rank ?? 999) - (y.account.rank ?? 999));
 
   // shares: Focus gets the rounding, its unused share passes down
@@ -216,6 +245,7 @@ export async function allocate(n, { excludeCompanies = new Set(), log = () => {}
   const gotF = take('focus', want.focus);
   const gotW = take('watch', want.watch + (want.focus - gotF));
   const explore = n - gotF - gotW;
+  if (tooClose.length) log(`allocator: ${tooClose.length} account(s) skipped, their show is too close: ${tooClose.slice(0, 6).join(', ')}${tooClose.length > 6 ? ' and more' : ''}`);
   log(`allocator: ${n} today → Focus ${gotF}/${want.focus}, Watch ${gotW}/${want.watch}, Explore ${explore}; P(accept) DM ${pAcc.DM.p.toFixed(2)} CH ${pAcc.CH.p.toFixed(2)} IN ${pAcc.IN.p.toFixed(2)}`);
   return { picks, explore, pAcc, skipped, available: { focus: lists.focus.length + gotF, watch: lists.watch.length + gotW } };
 }
@@ -228,10 +258,10 @@ export async function queuePicks(picks) {
   for (const x of picks) {
     const p = x.person;
     if (ps.db.prepare('SELECT 1 FROM connect_queue WHERE person_key = ?').get(p.person_key)) continue; // already invited or planned
-    const r = ps.queueConnect(p.person_key, { source: 'fill', score: Math.round(x.ev * 100), company_key: x.account.company_key, reason: `allocator: ${x.tier} wave ${x.wave} ${x.slot} at ${x.account.name} (EV ${x.ev}, P ${x.p_accept})${x.hot ? ` [fresh signal: ${x.hot}]` : ''}` });
+    const r = ps.queueConnect(p.person_key, { source: 'fill', score: Math.round(x.ev * 100), company_key: x.account.company_key, reason: `allocator: ${x.tier} wave ${x.wave} ${x.slot} at ${x.account.name} (EV ${x.ev}, P ${x.p_accept})${p.signal ? ` [first in ${x.slot}: ${p.signal.type.replace('person.', '')} ${String(p.signal.at).slice(0, 10)}]` : ''}${x.hot ? ` [fresh signal: ${x.hot}]` : ''}` });
     if (!r.ok || r.state !== 'queued') continue;
     ps.db.prepare('UPDATE connect_queue SET wave = ?, slot = ? WHERE person_key = ?').run(x.wave, x.slot, p.person_key);
-    as.db.prepare('INSERT INTO allocator_log (at, person_key, company_key, tier, wave, slot, expected_value, p_accept, reason, arm) VALUES (?,?,?,?,?,?,?,?,?,?)').run(now, p.person_key, x.account.company_key, x.tier, x.wave, x.slot, x.ev, x.p_accept, `${p.name} (${p.title ?? ''})`.slice(0, 200), x.tier === 'focus' ? x.arm ?? null : null);
+    as.db.prepare('INSERT INTO allocator_log (at, person_key, company_key, tier, wave, slot, expected_value, p_accept, reason, arm) VALUES (?,?,?,?,?,?,?,?,?,?)').run(now, p.person_key, x.account.company_key, x.tier, x.wave, x.slot, x.ev, x.p_accept, `${p.name} (${p.title ?? ''})${p.signal ? ` · ${p.signal.type.replace('person.', '')} ${String(p.signal.at).slice(0, 10)}` : ''}`.slice(0, 200), x.tier === 'focus' ? x.arm ?? null : null);
     as.event(x.account.company_key, 'invite-planned', `wave ${x.wave}: ${p.name} (${x.slot}${p.title ? ', ' + p.title.slice(0, 60) : ''})`);
     keys.push(p.person_key);
   }

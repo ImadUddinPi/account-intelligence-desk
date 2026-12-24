@@ -11,6 +11,30 @@ const DAY = 86400000;
 const decay = (at, halfLife) => (at ? Math.pow(0.5, Math.max(0, (Date.now() - new Date(at).getTime()) / DAY) / (halfLife || 30)) : 1);
 const clamp = (x) => Math.max(0, Math.min(1, x));
 
+// words in a show's name that say nothing about whose show it is
+const GENERIC = new Set('the and for of in at on by expo expos summit conference conferences event events world international group show shows festival congress forum exhibition exhibitions ltd limited inc llc media global live week awards tech technology uk usa europe london 2025 2026 2027 2028'.split(' '));
+const words = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length >= 3 && !GENERIC.has(w));
+const plain = (s) => ` ${String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+const NOT_THE_SHOW = /\b(tickets?|awards?|early[- ]bird|nominee|nominations?|webinar|deadline|registration|dinner|drinks)\b/i;
+/** the account's own next show (docs/outreach/copy-engine-plan.md 1.4): the next one that carries its name, then one its
+ *  own site lists. Another organiser's show, an awards night or a ticket deadline
+ *  never counts. null when neither exists. */
+export function primaryEdition(company, editions, today = new Date().toISOString().slice(0, 10)) {
+  const own = new Set(words(company.name));
+  const acronym = String(company.name ?? '').match(/\b[A-Z]{3,}\b/g) ?? [];
+  const awardsCompany = /award/i.test(company.name ?? '');
+  const rank = (e) => {
+    if (!awardsCompany && NOT_THE_SHOW.test(e.name ?? '')) return 9;
+    const w = words(e.name);
+    const hits = w.filter((x) => own.has(x)).length;
+    const named = plain(e.name).includes(plain(company.name)) || (own.size && hits >= Math.min(2, own.size)) || acronym.some((a) => new RegExp(`\\b${a}\\b`).test(e.name ?? ''));
+    if (named) return 0;
+    return e.source === 'web' ? 2 : 9;
+  };
+  return (editions ?? []).filter((e) => e.starts_on && e.starts_on >= today).map((e) => ({ e, r: rank(e) })).filter((x) => x.r < 9)
+    .sort((a, b) => a.r - b.r || a.e.starts_on.localeCompare(b.e.starts_on))[0]?.e ?? null;
+}
+
 /** r: research for the company (research.everything() entry), team: { byFunction, total, sdr }, access: ladder counts */
 export function score(company, r = {}, team = {}, access = {}, cfg) {
   const w = cfg.weights;
@@ -74,7 +98,10 @@ export function score(company, r = {}, team = {}, access = {}, cfg) {
 
   // timing
   const today = new Date().toISOString().slice(0, 10);
-  const next = (r.editions ?? []).filter((e) => e.starts_on && e.starts_on >= today).sort((a, b) => a.starts_on.localeCompare(b.starts_on))[0] ?? null;
+  // `show` is the account's own event (what pages and briefs display). The timing score keeps using the earliest date of
+  // any kind until the owner has seen how the Focus order moves: config/accounts.json timing.ownShowOnly
+  const show = primaryEdition(company, r.editions, today);
+  const next = cfg.timing.ownShowOnly ? show : (r.editions ?? []).filter((e) => e.starts_on && e.starts_on >= today).sort((a, b) => a.starts_on.localeCompare(b.starts_on))[0] ?? null;
   ev.timing = [];
   let tm = 0.4;
   if (next) {
@@ -120,5 +147,5 @@ export function score(company, r = {}, team = {}, access = {}, cfg) {
   // strongest evidence first: hiring and urgency, then timing, then the weak team-shape hints
   const strength = (t) => (/^hiring/.test(t) ? 3 : /^(inventory left|extended deadline)/.test(t) ? 3 : /^(selling|delegates)/.test(t) ? 2 : /^(next event|new event)/.test(t) ? 2 : /^thin sales/.test(t) ? 1 : 0);
   const top3 = factors.filter((f) => ['capacity', 'inventory', 'timing'].includes(f.factor)).flatMap((f) => f.evidence).sort((a, b) => strength(b) - strength(a)).slice(0, 3);
-  return { score: total, provisional: !researched, factors, top: top3, next_event: next };
+  return { score: total, provisional: !researched, factors, top: top3, next_event: next, show };
 }

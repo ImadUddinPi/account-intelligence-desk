@@ -104,7 +104,7 @@ function stretchBuild(now) {
   let hours = 0;
   try {
     const cdb2 = open('control.db');
-    const rows = cdb2.prepare("SELECT started_at FROM work WHERE started_at >= ? AND kind IN ('invite','people','companies','assets','network','jobs','posts')").all(startOf(now).toISOString());
+    const rows = cdb2.prepare("SELECT started_at FROM work WHERE started_at >= ? AND kind IN ('invite','people','companies','assets','network','jobs','posts','person-posts')").all(startOf(now).toISOString());
     hours = new Set(rows.map((r) => new Date(r.started_at).getHours())).size;
   } catch {}
   const picked = (cfg.force ?? []).includes(day) || hash01(day + 'stretch') < cfg.chance; // force: dates the team chose by hand

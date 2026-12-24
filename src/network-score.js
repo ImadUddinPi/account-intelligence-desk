@@ -26,8 +26,13 @@ async function load() {
 /** acceptance by archetype (and overall) over network/button invitations old enough to judge */
 function acceptance(ps, minAgeDays = 14, where = '1=1') {
   const cutoff = new Date(Date.now() - minAgeDays * DAY).toISOString();
-  const rows = ps.db.prepare(`SELECT archetype, source, path, state FROM connect_queue WHERE done_at IS NOT NULL AND done_at < ? AND state IN (${FINISHED.map(() => '?').join(',')}) AND ${where}`).all(cutoff, ...FINISHED);
-  const agg = (list) => ({ n: list.length, accepted: list.filter((r) => r.state === 'accepted').length, rate: list.length ? list.filter((r) => r.state === 'accepted').length / list.length : null });
+  // answered invitations only: connected, or proven gone by a complete read of your connections (src/control/invitations.js).
+  // Before the first complete read nobody can be proven gone, so nothing is judged.
+  const ans = ps.inv.answers(ps.db);
+  const read = ps.inv.evidence(ps.db).read;
+  const rows = read ? ps.db.prepare(`SELECT person_key, archetype, source, path FROM connect_queue WHERE done_at IS NOT NULL AND done_at < ? AND state IN (${FINISHED.map(() => '?').join(',')}) AND ${where}`).all(cutoff, ...FINISHED)
+    .map((r) => ({ ...r, answer: ans.get(r.person_key)?.state })).filter((r) => r.answer === 'connected' || r.answer === 'gone') : [];
+  const agg = (list) => ({ n: list.length, accepted: list.filter((r) => r.answer === 'connected').length, rate: list.length ? list.filter((r) => r.answer === 'connected').length / list.length : null });
   const by = (k) => Object.fromEntries([...new Set(rows.map((r) => r[k] ?? 'unknown'))].map((v) => [v, agg(rows.filter((r) => (r[k] ?? 'unknown') === v))]));
   return { all: agg(rows), archetype: by('archetype'), source: by('source'), path: by('path') };
 }
@@ -36,7 +41,7 @@ export async function guardState() {
   const { ps, vcfg } = await load();
   const g = vcfg.send?.guard ?? { minAgeDays: 14, minSample: 20, halveBelow: 0.25, stopBelow: 0.15 };
   const a = acceptance(ps, g.minAgeDays, `source = 'network'`).all;
-  if (a.n < g.minSample) return { state: 'ok', ...a, note: `acceptance not judged yet (${a.n}/${g.minSample} invitations ≥${g.minAgeDays} days old)` };
+  if (a.n < g.minSample) return { state: 'ok', ...a, note: `acceptance not judged yet (${a.n}/${g.minSample} answered invitations ≥${g.minAgeDays} days old)` };
   if (a.rate < g.stopBelow) return { state: 'stop', ...a, note: `acceptance ${Math.round(a.rate * 100)}% < ${g.stopBelow * 100}%: approved invitations paused — review the list` };
   if (a.rate < g.halveBelow) return { state: 'halve', ...a, note: `acceptance ${Math.round(a.rate * 100)}% < ${g.halveBelow * 100}%: daily plan halved` };
   return { state: 'ok', ...a, note: `acceptance ${Math.round(a.rate * 100)}% (n=${a.n})` };

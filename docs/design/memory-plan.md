@@ -1,7 +1,11 @@
 # Memory plan
 
-Status: **proposed 2026-12-21**. Nothing in this file has been built yet, except the prototype in
-`scripts/dev/broker-spike/` that Phase C is based on.
+Status: **written 2026-12-21; on disk 2026-12-21, waiting for the owner's restarts**. Phases A, B, C, D and F are written
+(D and F's warning and heap snapshot are live already; A and B take effect at the conductor restart; C at the broker
+switch-over, section 7 C.6). Phase E is not started: it needs the owner's yes (section 13).
+Deviations from the text below: the classification rules hash also covers `accounts/pool.js` (`verticalOf` stays there,
+so a rule edit still hot-reloads); `pool.build()` still reads the cached full list (its SQL form was not done);
+the "After" column of section 14 is empty until the restarts happen.
 
 This is a work order for whoever carries it out (a person or a model) and assumes they have not seen the review that
 produced it. It follows `docs/design/performance-plan.md`, most of which is now live. Read sections 1 to 4 before
@@ -640,14 +644,21 @@ Two things on this machine are larger than the whole system, and are the owner's
 
 ## 14. Results (fill in as each phase lands)
 
-| Figure | Before (2026-12-21) | After A + B | After C | After D |
-| --- | --- | --- | --- | --- |
-| Control process, resident / heap used | 291 + 122 MB / 105 + 49 MB (two processes) | | | |
-| Bridge or broker, resident at 30 min / 12 h | – / 231 MB at 16 h | | | |
-| Website lane when idle | 116 MB | | | |
-| System total when idle | 754 MB | | | |
-| System total while a job runs | 754 MB | | | |
-| Job child peak, by kind | – | – | | |
-| Lane child peak | – | | | |
-| Playwright objects held between jobs | Page 7, Frame 604, Request 345 | | | |
-| Tabs attached in Edge between jobs | all | all | | |
+Phases A, B and C went live 2026-12-21 about 11:48 (conductor restart, then the broker switch-over; the owner clicked
+nothing, Edge's earlier Allow still held). The "After" figures below are from the first minutes, **not** the 30-minute and
+12-hour readings the plan asks for: those are still to take (`npm run diag`).
+
+| Figure | Before (2026-12-21) | After A + B + C (first minutes) | After D |
+| --- | --- | --- | --- |
+| Control process, resident | 291 + 122 MB (two processes) | 133 MB, one process (conductor + dashboard) | |
+| Bridge or broker, resident | 231 MB at 16 h | broker 72 MB idle, 88 MB after one job | |
+| Website lane when idle | 116 MB | none (child only while sites are read) | |
+| System total when idle | 754 MB | about 205–221 MB | |
+| Job child peak | – | 101 MB and 111 MB (connect-people, two runs; reported by the broker) | |
+| Lane child peak | – | not yet run | |
+| Tabs attached in Edge between jobs | all | 0 (`attachedTabs`) | |
+| Relay traffic, one dry connect job | – | 8,020 messages to the job, 375 to Edge, 0 refused | |
+
+Checked live: a real job (`connect-people.js` in dry mode: opens one profile, reports where Connect is, clicks nothing)
+ran through the broker and relay end to end and finished ok. Not yet checked through the broker: `fill-chat.js` (needs a chat tab the owner opened),
+`ch-key.js`, and the 12-hour figures.

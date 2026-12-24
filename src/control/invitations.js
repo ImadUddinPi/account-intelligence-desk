@@ -32,6 +32,68 @@ export const CANCELABLE = ['queued', 'failed'];
 /** SQL list for a state set: `state IN ${sql(SENT)}` */
 export const sql = (states) => `(${states.map((s) => `'${s}'`).join(',')})`;
 
+// ---------------------------------------------------------------- the one answer per invitation (docs/plans, U1)
+//   pending    still on the Sent page
+//   connected  accepted, or the person is in your connections
+//   gone       left Sent at least GONE_AFTER_DAYS ago and a complete read of your connections, finished after that, does not hold them
+//   unknown    left Sent, not proven either way yet
+// Stored states stay as they are; every figure and the desk derive the answer here.
+export const GONE_AFTER_DAYS = 3;
+const nameKey = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** what the answers rest on: the last complete read and who is in your connections */
+export function evidence(db) {
+  let read = null;
+  try {
+    read = db.prepare('SELECT max(finished_at) t FROM inventory_reads WHERE complete = 1').get().t ?? null;
+  } catch {} // no read recorded yet
+  const conns = db.prepare('SELECT * FROM my_connections').all();
+  return {
+    read,
+    slugs: new Set(conns.map((c) => c.slug)),
+    members: new Set(conns.map((c) => c.member_id).filter(Boolean)),
+    names: new Set(conns.map((c) => nameKey(c.name)).filter(Boolean)),
+  };
+}
+
+/** r: a connect_queue row with the person's name, member_id and degree. null = no invitation went out. */
+export function derive(r, ev) {
+  if (['queued', 'sending', 'failed'].includes(r.state)) return null;
+  if (r.state === 'accepted' || r.state === 'connected' || r.degree === '1st' || ev.slugs.has(r.person_key) || (r.member_id && ev.members.has(r.member_id))) return { state: 'connected' };
+  if (r.state === 'sent' || r.state === 'pending') return { state: 'pending' };
+  if (!ev.read) return { state: 'unknown', why: 'no complete read of your connections yet' };
+  if (!r.closed_at || r.closed_at >= ev.read) return { state: 'unknown', why: 'left Sent after the last complete read' };
+  if (Date.now() - new Date(r.closed_at).getTime() < GONE_AFTER_DAYS * 86400000) return { state: 'unknown', why: `left Sent less than ${GONE_AFTER_DAYS} days ago` };
+  if (ev.names.has(nameKey(r.name))) return { state: 'unknown', why: 'a connection has the same name', sameName: true };
+  return { state: 'gone' };
+}
+
+/** person_key -> { state, why, row } for every invitation that went out */
+export function answers(db) {
+  const ev = evidence(db);
+  const out = new Map();
+  for (const r of db.prepare(`SELECT q.*, p.name, p.member_id, p.degree FROM connect_queue q LEFT JOIN people p USING (person_key) WHERE q.state IN ${sql([...ANSWERABLE, 'connected'])}`).all()) {
+    out.set(r.person_key, { ...derive(r, ev), row: r });
+  }
+  return out;
+}
+
+/** connected / (connected + gone), with pending and unknown beside it. No rate until a complete read exists: before
+ *  that nobody can be proven gone. since / until limit it by the day the invitation went out. */
+export function acceptance(db, { since = null, until = null, where = () => true } = {}) {
+  const n = { connected: 0, gone: 0, pending: 0, unknown: 0 };
+  const sameName = [];
+  for (const a of answers(db).values()) {
+    if (a.row.state === 'connected' || !a.row.done_at) continue; // already connected before we looked: not an answer to an invitation
+    if ((since && a.row.done_at < since) || (until && a.row.done_at >= until) || !where(a.row)) continue;
+    n[a.state]++;
+    if (a.sameName) sameName.push(a.row.person_key);
+  }
+  const decided = n.connected + n.gone;
+  const read = evidence(db).read;
+  return { ...n, decided, read, rate: read && decided ? n.connected / decided : null, sameName };
+}
+
 const cfgFile = path.join(root, 'config', 'people-searches.json');
 const limitFile = path.join(root, 'data', 'connect-limit.json');
 const cfg = () => {

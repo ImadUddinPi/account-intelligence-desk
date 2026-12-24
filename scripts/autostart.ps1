@@ -13,7 +13,7 @@ $sh = New-Object -ComObject WScript.Shell
 $s = $sh.CreateShortcut($lnk)
 $s.TargetPath = 'powershell.exe'
 # wait a minute after logon so Edge and the network are up first
-$s.Arguments = "-NoProfile -WindowStyle Hidden -Command `"Start-Sleep 60; & '$node' scripts\conductor.js`""
+$s.Arguments = "-NoProfile -WindowStyle Hidden -Command `"Start-Sleep 60; & '$node' --max-semi-space-size=1 scripts\conductor.js`""
 $s.WorkingDirectory = $root
 $s.WindowStyle = 7
 $s.Save()

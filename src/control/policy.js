@@ -2,7 +2,7 @@
 // Used by the conductor before it starts anything, and by every task at its safe steps (check()).
 // Order: off the agenda → held/paused → LinkedIn cooldown → limits → quiet window → page budget →
 // kind-specific (invitations: caps + spacing) → stop flag of the running work item (preempt / cancel).
-//   kinds: invite (alias connect) · people · companies · posts · jobs · network · assets · adhoc
+//   kinds: invite (alias connect) · people · companies · posts · jobs · network · assets · person-posts · adhoc
 //   args the conductor passes: __work (queue id), __override (Do now: ignores hold/pause, not cooldown),
 //   ignoreQuiet, source ('button' skips the invitation spacing)
 import { readFileSync, existsSync } from 'node:fs';
@@ -45,24 +45,10 @@ const viewsToday = () => {
   }
 };
 
-export const KINDS = ['invite', 'people', 'companies', 'posts', 'jobs', 'network', 'assets', 'adhoc', 'web'];
+export const KINDS = ['invite', 'people', 'companies', 'posts', 'jobs', 'network', 'assets', 'person-posts', 'adhoc', 'web'];
 const ALIAS = { connect: 'invite' };
 const LINKEDIN = new Set(KINDS.filter((k) => k !== 'web')); // 'web' = company websites in our own headless browser (no LinkedIn)
-const BATCH = new Set(['people', 'companies', 'posts', 'assets']); // long batches stop a few minutes before a quiet window
-
-/** how far behind its pace today's work is for this kind (0 = on pace or ahead, 0.3 = 30% of the day's allowance behind) */
-async function restPressure(kind, alw) {
-  try {
-    if (kind === 'invite') {
-      const a = await alw.invites();
-      // behind when the invitations still to send would not fit into the active time left at a normal gap
-      return a.left > 0 && a.minutesLeft < a.left * 15 ? Math.min(1, 1 - a.minutesLeft / (a.left * 15)) : 0;
-    }
-    return (await alw.pages()).behind;
-  } catch {
-    return 0;
-  }
-}
+const BATCH = new Set(['people', 'companies', 'posts', 'assets', 'person-posts']); // long batches stop a few minutes before a quiet window
 
 /** held / paused / off for this kind? → reason or null */
 function held(kind) {
@@ -117,16 +103,11 @@ export async function can(kind, args = {}) {
   }
   // quiet windows make LinkedIn activity look human; company websites (kind 'web') are not LinkedIn, so they read on
   if (!args.ignoreQuiet && LINKEDIN.has(kind)) {
-    // Rest is a judgment, not a fixed clock. The night sleep is firm (a person sleeps); the daytime breaks (lunch,
-    // evening) are skipped when today's work is behind its pace, and the last 45 minutes of the night are
-    // open when it is far behind. Everything else (cooldown, limits, budgets) is checked separately.
+    // Never skipped, however far behind the day's pace is (config/pacing.json, docs/OPERATIONS.md): catching up only
+    // shortens the rests between batches (allowances.js).
     const q = pace.quietNow();
-    const behind = q || (BATCH.has(kind) && pace.minutesToQuiet() < 4) ? await restPressure(kind, alw) : 0;
-    if (q) {
-      const minsToEnd = (new Date(q.until).getTime() - Date.now()) / 60000;
-      const skip = q.label === 'night' ? behind >= 0.25 && minsToEnd <= 45 : behind >= 0.12;
-      if (!skip) return { ok: false, reason: `${q.label} quiet window`, until: q.until };
-    } else if (BATCH.has(kind) && pace.minutesToQuiet() < 4 && behind < 0.12) return { ok: false, reason: 'quiet window starting' };
+    if (q) return { ok: false, reason: `${q.label} quiet window`, until: q.until };
+    if (BATCH.has(kind) && pace.minutesToQuiet() < 4) return { ok: false, reason: 'quiet window starting' };
   }
   if (BATCH.has(kind) || kind === 'network') {
     const n = viewsToday();

@@ -20,9 +20,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { root, settings, expandEnv } from '../src/settings.js';
 import { codeStamp } from '../src/stamp.js';
-import { timed, snapshot } from '../src/diag.js';
+import { timed } from '../src/diag.js';
+import { startWebHost } from '../src/web-host.js';
 import { rotate } from '../src/upkeep.js';
-let lastDiag = 0;
+import { FLAGS } from '../src/node-flags.js';
 
 const SHADOW = process.argv.includes('--shadow');
 const base = `http://127.0.0.1:${settings.ports.api}`;
@@ -72,6 +73,12 @@ process.on('exit', () => {
   } catch {}
 });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(0));
+
+// a failing dashboard route is logged and does not end the conductor
+process.on('uncaughtException', (e) => say(`error: ${e.stack?.split('\n').slice(0, 3).join(' | ')}`));
+process.on('unhandledRejection', (e) => say(`rejection: ${e?.message ?? e}`));
+// the dashboard is served from here (src/web-host.js); when this process stops the dashboard is down too (npm run status says so)
+if (!SHADOW) startWebHost({ say });
 
 // ---------------------------------------------------------------- modules, refreshed every few minutes (edits apply)
 let M = null;
@@ -142,14 +149,16 @@ function startBridge() {
   bridgeStartedAt = Date.now();
   rotate(path.join(dataDir, 'bridge.log'));
   const out = openSync(path.join(dataDir, 'bridge.log'), 'a');
-  spawn(process.execPath, [path.join(root, 'src', 'bridge.js')], { cwd: root, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
-  say('bridge was not running: started it');
+  // the one-tab broker (docs/design/memory-plan.md, Phase C) when data/broker.enabled exists, otherwise the bridge; both answer on the same port
+  const broker = existsSync(path.join(dataDir, 'broker.enabled'));
+  spawn(process.execPath, [...FLAGS.broker, path.join(root, 'src', broker ? 'broker.js' : 'bridge.js')], { cwd: root, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
+  say(`${broker ? 'broker' : 'bridge'} was not running: started it`);
 }
 const psh = (cmd) => new Promise((r) => execFile('powershell.exe', ['-NoProfile', '-Command', cmd], { windowsHide: true }, (e, out) => r(e ? '' : out.trim())));
 const edgeRunning = async () => (await psh('(Get-Process msedge -ErrorAction SilentlyContinue | Measure-Object).Count')) !== '0';
 async function debugPortOpen() {
   try {
-    if (await (await import(pathToFileURL(path.join(root, 'src', 'browser.js')).href + `?t=${codeStamp()}`)).liveEndpoint()) return true;
+    if (await (await import(pathToFileURL(path.join(root, 'src', 'cdp-endpoint.js')).href + `?t=${codeStamp()}`)).liveEndpoint()) return true;
   } catch { /* fall through to the file check */ }
   try {
     const port = Number(readFileSync(path.join(expandEnv(settings.browser.userDataDir), 'DevToolsActivePort'), 'utf8').split('\n')[0]);
@@ -332,7 +341,7 @@ async function afterBatch(w, j) {
   say(rest ? `${why} ${Math.round(rest)} min` : why);
   // team pages on the companies' websites (own headless browser, not LinkedIn)
   if (!preempted && ['companies', 'people'].includes(w.kind)) {
-    const p = spawn(process.execPath, [path.join(root, 'scripts', 'website-people.js'), '12'], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [...FLAGS.lane, path.join(root, 'scripts', 'website-people.js'), '12'], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     p.stdout.on('data', (d) => (out += d));
     const kill = setTimeout(() => p.kill(), 15 * 60000);
@@ -401,9 +410,7 @@ for (;;) {
   } catch (e) {
     say(`error: ${e.stack?.split('\n').slice(0, 2).join(' | ') ?? e.message}`);
   }
-  if (Date.now() - lastDiag > 300000) {
-    lastDiag = Date.now();
-    try { Q.kvSet('diag:conductor', snapshot()); } catch {}
-  }
   await sleepOrWake(SHADOW ? 60000 : rand(15000, 25000));
 }
+
+process.exit(0); // the wake listener would otherwise keep the process (and its lock) alive after the loop ends

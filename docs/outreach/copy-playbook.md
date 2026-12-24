@@ -1,22 +1,46 @@
-# Copy playbook: messages to event organisers (Focus 50)
+# Copy playbook: messages to event organisers
 
-**Changed 2026-12-15: one message per role, no sequence.** Each account has exactly one message each for the decision maker (`dm`), the champion and the influencer (`route`), 300 to 520 characters, built on that account's own signals and gap list, standing alone (no follow-ups; `cadence.followUpBusinessDays` is empty, so a sent contact closes as "no reply" after 7 business days). The old three-step copy is kept in each file as `sequences_v1` and `people_v1`. The three-step table below describes that earlier plan.
+**How it works now (2026-12-22, `docs/outreach/copy-engine-plan.md`).** One first message per person. Since 2026-12-24 up to two follow-ups, worded per role in `config/outreach.json` `followUps` and approved on `/campaign`: the first rests on one confirmed fact, the second lets them go. Before that: no follow-up unless the
+owner brings it back (`cadence.followUpBusinessDays` in `config/outreach.json`). A person sends every message, and only
+wording the owner has approved is offered for sending.
 
-Written 2026-12-03 from published outbound research (sources below; most numbers are vendor data on their own users, so they show what goes with more replies, not proof of cause). Each account's copy lives in `data/copy/<slug>.json`, shows on its brief (`/accounts/brief?key=company/<slug>`) and feeds the outreach desk drafts. `node scripts/copy-check.js` checks every file. A person sends every message; nothing is sent by the system.
+## A message may be sent when all ten hold
+1. **True:** every fact is a claim in the copy file, seen at its source.
+2. **Current:** no claim it uses has expired.
+3. **Theirs:** it opens with something only this organiser would recognise, from their own page.
+4. **Deliverable:** a list it offers exists as a file, with at least 8 companies.
+5. **Right person:** they work there, the message fits their role, and no colleague has the same text.
+6. **Right moment:** not in the 28 days before the show or the 14 days after it.
+7. **Short:** aim for 320 characters or fewer, never over 400, no sentence over 25 words.
+8. **One question,** easy to answer, at the end.
+9. **Honest about us:** a new agency with no clients, case studies or results. Never imply any. No tools or method.
+10. **Approved** by the owner, word for word.
 
-## What we are and aren't allowed to say
-- We are a new agency: **no clients, no case studies, no results.** Never imply any ("organisers we work with", "what's working for others", percentages we achieved).
-- What we genuinely have for every account: research on their show, and a **sponsor-gap list** (companies named on public pages as sponsors or exhibitors of their rival events that we couldn't find at theirs). That list is the give-first offer.
-- Every fact in a message is in the file's `facts_used` with a source; anything not confirmed on the organiser's own page is marked unverified and listed under "check before sending".
+Shape: `{first},` then one observation, the list in one clause with at most two names from it, and one question. No "reply
+list", no "free", no prices, no dashes, exclamation marks, emoji or links. British spelling for UK and Irish accounts,
+American for US ones. When their exhibitors are not public, never say a company is missing from their show.
 
-## The sequence (three LinkedIn messages, then stop)
-| Step | When | Job | Shape |
-| --- | --- | --- | --- |
-| 1 | within 48 h of acceptance | Start a conversation | One specific, dated observation about their show + one neutral question about how they do it today. 150–250 characters, no pitch, no link, no meeting ask |
-| 2 | +4 business days | Give first | The gap list, concretely: about how many, which rival shows, 2–3 example names. Ask if they want it. Optionally a 20–30 second voice note saying the same, with the text line |
-| 3 | +7 business days | New angle + easy out | A different fact (weeks to the show, a missing category, a hiring post, regulation) and a breakup line that makes "no" easy |
+## Who gets which message
+| Person | Message |
+| --- | --- |
+| Decision-maker | `dm` (two alternates) |
+| Sponsorship, sales, commercial | `champion` (two alternates) |
+| Marketing | `marketing`: partners and promotion, never "sell stands" |
+| Anyone else | `route`: who looks after this? |
+| Someone whose job needs its own line | `people` |
 
-Champion (sponsorship, sales, partnerships, marketing) gets the first message at an account; the decision-maker follows after the champion replies or after four quiet business days (outreach desk hand-off rule). Anyone else on the team gets a "who looks after new sponsors and exhibitors?" sequence.
+## Writing one account
+1. `node scripts/build-gap-list.js <slug>` builds the list from the pages named in `data/assets/<slug>.sources.json`. Read it.
+2. Add the event and the claims to `data/copy/<slug>.json` (version 3), then `node scripts/verify-copy.js <slug>`.
+3. `node scripts/copy-pack.js <slug>` prints what may be used. Read `docs/outreach/what-worked.md` first.
+4. Write. Then `npm run copy:check -- <slug>` until only "waiting for your approval" is left.
+5. The owner reads and approves on `/campaign`. Replies: `docs/outreach/reply-playbook.md`.
+
+Files without `"version": 3` hold older copy (three-step or 390-character messages). It is kept for reference and cannot be
+sent.
+
+*The research below was written 2026-12-03 from published outbound studies. Most numbers are vendor data on their own users: they
+show what goes with more replies, not proof of cause.*
 
 ## Rules and why
 1. **Hand-written to a short, named list.** YC's Aaron Epstein: 100 targeted emails beat 1,000 untargeted; founders' emails carry weight; scale only after manual works (Startup School talk, via transcript summaries: https://summify.io/discover/how-to-convert-customers-with-cold-emails-startup-school-7Kh_fp). Paul Graham: do sales yourself first (https://paulgraham.com/ds.html). LinkedIn: one-by-one InMails get about 15% more responses than bulk (https://www.linkedin.com/business/talent/blog/talent-strategy/these-inmails-get-best-response-rates).
@@ -30,7 +54,7 @@ Champion (sponsorship, sales, partnerships, marketing) gets the first message at
 9. **Ask for interest, not a meeting; one question.** The interest CTA is Gong's best cold call to action; a specific-time ask did 15% cold vs 37% once a deal was live (https://www.gong.io/resources/labs/this-surprising-cold-email-cta-will-help-you-book-a-lot-more-meetings/). Zero or one question replies best (Lavender, https://www.lavender.ai/blog/cold-email-tone-tips).
 10. **Offer something useful instead of a meeting.** "Data reports or audits: what they get even if they don't buy" (30MPC x Gong). Ours: the sponsor-gap list.
 11. **No note on invitations; message 1 does the work.** Our standing rule. (Belkins' 11.5M-request study: no note 27.6% acceptance; https://belkins.io/blog/linkedin-outreach-study.)
-12. **Three LinkedIn messages at most.** 3-message campaigns 9.8% replies vs 5.0% for 5+ (Expandi). Voice notes only as touch 2 or 3, 20–30 seconds, with a text line (lemlist, https://www.lemlist.com/blog/linkedin-voice-messages; Cognism, https://www.cognism.com/blog/linkedin-voice-notes).
+12. **Three LinkedIn messages at most** (a first message and up to two follow-ups, since 2026-12-24). 3-message campaigns 9.8% replies vs 5.0% for 5+ (Expandi). Voice notes only as touch 2 or 3, 20–30 seconds, with a text line (lemlist, https://www.lemlist.com/blog/linkedin-voice-messages; Cognism, https://www.cognism.com/blog/linkedin-voice-notes).
 13. **Follow-ups add something new; end with a breakup.** 1–2 sentence follow-ups do best; breakup wording nearly doubles replies (30MPC x Gong). Avoid "I never heard back" (−14%, Gong, https://www.gong.io/blog/cold-email-stats). Epstein: "Nobody owes you anything here."
 14. **Email subject: under four words, lowercase, never blank** (30MPC x Gong); no numbers or buzzwords (Gong).
 15. **No decks, no attachments, ask for their view.** Chris Baylis (Sponsorship Collective): proposals only when asked, 50–125 words (https://sponsorshipcollective.com/sponsorship-emails-that-convert/).

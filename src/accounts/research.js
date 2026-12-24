@@ -89,6 +89,8 @@ function buildEverything() {
   for (const r of db.prepare('SELECT * FROM editions ORDER BY starts_on').all()) get(r.company_key).editions.push(r);
   for (const r of db.prepare('SELECT company_key, role, count(*) n FROM orgs GROUP BY 1, 2').all()) get(r.company_key).orgs.push(r);
   for (const r of db.prepare('SELECT * FROM jobs').all()) get(r.company_key).jobs.push(r);
-  for (const r of db.prepare('SELECT * FROM facts').all()) get(r.company_key).facts[r.k] = (() => { try { return JSON.parse(r.v); } catch { return r.v; } })();
+  // only the facts the need score and the Focus warnings read (need.js: employeesRange, prices, followers; focus.js: posts_read, last_post_at);
+  // the account brief loads one account in full with dossier(key)
+  for (const r of db.prepare("SELECT * FROM facts WHERE k IN ('employeesRange', 'prices', 'followers', 'posts_read', 'last_post_at')").all()) get(r.company_key).facts[r.k] = (() => { try { return JSON.parse(r.v); } catch { return r.v; } })();
   return by;
 }

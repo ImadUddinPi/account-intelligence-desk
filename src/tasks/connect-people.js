@@ -115,6 +115,7 @@ async function sendOne(page, h, log, p, cs, pace) {
   // member id for the Message button, while we are here
   const mid = (await page.content().catch(() => '')).match(/fsd_profile(?:%3A|:)(ACo[\w-]+)/)?.[1];
   if (mid) p.memberId = mid;
+  await (await fresh('tasks/person-notes.js')).keepNotes(page, p.person_key); // current job, from the text already on screen
   if (!top.found) return ['failed', 'could not find the profile action buttons'];
   if (/[·•]\s*1st\b/.test(top.cardText)) return ['connected', null];
   if (top.pending) return ['pending', null];

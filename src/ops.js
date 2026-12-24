@@ -113,12 +113,9 @@ export async function opsState() {
     outreach: await safe(async () => (await fresh('outreach/store.js')).stats()),
     // acceptance check (src/tasks/accept-check.js): verdicts so far and how many are due a check
     acceptance: await safe(async () => {
-      const r = Object.fromEntries(ps.db.prepare(`SELECT coalesce(check_result, 'unchecked') k, count(*) n FROM connect_queue
-        WHERE state IN ${inv.sql(inv.ANSWERABLE)} AND done_at IS NOT NULL GROUP BY 1`).all().map((x) => [x.k, x.n]));
-      const accepted = ps.db.prepare(`SELECT count(*) n FROM connect_queue WHERE state = 'accepted'`).get().n;
+      const a = inv.acceptance(ps.db);
       const due = (await fresh('tasks/accept-check.js')).dueChecks(ps).length;
-      const decided = accepted + (r.not_accepted ?? 0);
-      return { accepted, pending: r.pending ?? 0, notAccepted: r.not_accepted ?? 0, unchecked: r.unchecked ?? 0, due, rate: decided ? Math.round((100 * accepted) / decided) : null };
+      return { accepted: a.connected, pending: a.pending, notAccepted: a.gone, unknown: a.unknown, decided: a.decided, read: a.read, due, rate: a.rate == null ? null : Math.round(100 * a.rate) };
     }),
     quota: await safe(() => qt.summary()),
     // account coverage (docs/design/account-coverage.md): contacted accounts per ladder stage

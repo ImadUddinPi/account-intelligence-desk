@@ -20,7 +20,7 @@ export const TARGET = { micro: 2, small: 3, mid: 3, large: 4, unknown: 3 };
 const UNANSWERED_DAYS = 21;
 const SLOT_OF_FIT = { 'Decision-maker': 'DM', Champion: 'CH', Influencer: 'IN' };
 const SLOT_RANK = { DM: 0, CH: 1, IN: 2, CO: 3 };
-const STATE_RANK = { accepted: 0, pending: 1, queued: 2, unanswered: 3, not_accepted: 4, known: 5 };
+const STATE_RANK = { accepted: 0, pending: 1, queued: 2, unanswered: 3, unknown: 4, not_accepted: 5, known: 6 };
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/\s*[|–—/].*$/, '').replace(/,?\s+(ltd\.?|limited|llc|inc\.?|gmbh|bv|plc|pty\.? ltd\.?|group|events?|conferences?)$/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -96,6 +96,7 @@ async function computeFresh(attributed) {
     outreach = new Map(ps.db.prepare('SELECT person_key, stage, step, last_sent_at, stage_at FROM outreach').all().map((r) => [r.person_key, r]));
   } catch {} // outreach desk not used yet
   const meta = as.all();
+  const answer = inv.answers(ps.db); // the one answer per invitation (src/control/invitations.js)
   const now = Date.now();
 
   // people per account (each person once per company; invitations attach to their account company)
@@ -125,10 +126,12 @@ async function computeFresh(attributed) {
       const o = outreach.get(p.person_key);
       let state = 'known';
       if (q) {
-        if (q.state === 'accepted' || p.degree === '1st') state = 'accepted';
-        else if (q.check_result === 'not_accepted' || (q.state === 'closed' && q.check_result !== 'pending')) state = 'not_accepted';
+        const ans = answer.get(p.person_key)?.state;
+        if (ans === 'connected' || p.degree === '1st') state = 'accepted';
         else if (inv.IN_QUEUE.includes(q.state)) state = 'queued';
-        else if (inv.SENT.includes(q.state) || q.state === 'pending') state = q.done_at && now - new Date(q.done_at).getTime() > UNANSWERED_DAYS * DAY ? 'unanswered' : 'pending';
+        else if (ans === 'gone') state = 'not_accepted';
+        else if (ans === 'unknown') state = 'unknown'; // left Sent, not proven either way
+        else if (ans === 'pending') state = q.done_at && now - new Date(q.done_at).getTime() > UNANSWERED_DAYS * DAY ? 'unanswered' : 'pending';
       } else if (p.degree === '1st') state = 'accepted';
       return {
         person_key: p.person_key, name: p.name, title: p.title || p.headline || '', fit: p.fit ?? null, slot: SLOT_OF_FIT[p.fit] ?? 'CO',
@@ -141,7 +144,7 @@ async function computeFresh(attributed) {
 
     const n = (s) => list.filter((p) => p.state === s).length;
     const counts = { people: list.filter((p) => p.via === 'linkedin').length, invited: list.filter((p) => !['known', 'queued'].includes(p.state)).length, queued: n('queued'),
-      pending: n('pending'), accepted: n('accepted'), unanswered: n('unanswered'), notAccepted: n('not_accepted') };
+      pending: n('pending'), accepted: n('accepted'), unanswered: n('unanswered'), notAccepted: n('not_accepted'), unknown: n('unknown') };
     const slot = (k) => {
       const ps_ = list.filter((p) => p.slot === k);
       return ps_.length ? ps_.map((p) => p.state).sort((a, b) => STATE_RANK[a] - STATE_RANK[b])[0] : null;
@@ -180,13 +183,13 @@ async function computeFresh(attributed) {
       stage, stage_label: STAGES[stage], counts, slots, last_touch: lastTouch, days_since_touch: lastTouch ? Math.floor((now - new Date(lastTouch).getTime()) / DAY) : null,
       next: nextAction(stage, slots, list, counts, target), people: list,
       pool: pool.get(co) ?? null, need, researched: (r?.runs ?? []).filter((x) => x.ok).map((x) => x.collector),
-      next_event: need.next_event ? { name: need.next_event.name, starts_on: need.next_event.starts_on } : null,
+      next_event: need.show ? { name: need.show.name, starts_on: need.show.starts_on } : null,
     });
   }
   // Phase E: for Focus and Watch accounts the next step is the allocator's plan (wave, person, or why it waits)
   try {
     const al = await fresh('accounts/allocator.js');
-    const acfg2 = al.config();
+    const acfg2 = await al.withTiming(al.config());
     const pAcc = al.learnAccept(rows, acfg2);
     for (const a of rows) {
       if (!['focus', 'watch'].includes(a.tier) || a.stage >= 6 || a.next.kind === 'message') continue;

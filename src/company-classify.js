@@ -78,6 +78,9 @@ const NEGATIVES = [
 const uniq = (a) => [...new Set(a.map((s) => s.toLowerCase().replace(/\s+/g, ' ').trim()))];
 const hits = (re, text) => uniq(text.match(re) ?? []);
 
+/** the tier a score falls in; minScore is the caller's cut-off between 'secondary' and 'review' */
+export const tierOf = (score, minScore = 45) => (score >= Math.max(70, minScore) ? 'target' : score >= minScore ? 'secondary' : score >= 25 ? 'review' : 'excluded');
+
 /**
  * c: { name, tagline, industry, description, specialties, size, enriched_at }
  * returns { type, type_label, audience, specializations, score, confidence, tier, evidence, negatives, adjacent }
@@ -156,7 +159,7 @@ export function classify(c, opts = {}) {
   const enriched = !!c.enriched_at && !!c.description;
   const confidence = !enriched ? 'low' : strong >= 2 && score >= 60 ? 'high' : 'medium';
   const min = opts.minScore ?? 45;
-  const tier = score >= Math.max(70, min) ? 'target' : score >= min ? 'secondary' : score >= 25 ? 'review' : 'excluded';
+  const tier = tierOf(score, min);
   return {
     type,
     type_label: TYPES[type]?.label ?? (type === 'adjacent' ? 'Adjacent industry participant' : 'Unrelated company'),

@@ -74,6 +74,10 @@ export async function problems({ hours = 24 } = {}) {
   } catch {}
 
   // the conductor is the only starter of browser work
+  try { // memory warning raised by src/control/lanes.js: shown while it is less than an hour old
+    const mw = JSON.parse((await fresh('control/queue.js')).kvGet('memoryWarning') ?? 'null');
+    if (mw && Date.now() - new Date(mw.at).getTime() < 3600000) out.push({ level: 'warn', text: `memory: ${mw.what}. ${mw.control ? 'Restart the conductor (it also serves the dashboard).' : 'Tell the owner: the broker needs a restart and an Allow click.'}` });
+  } catch {}
   if (!alive('conductor.lock')) out.push({ level: 'bad', text: 'the conductor is not running: nothing will start (node scripts/conductor.js)' });
 
   // LinkedIn limit markers (own or the other system's)

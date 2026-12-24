@@ -22,7 +22,7 @@ try {
   tiers = (await fresh('accounts/store.js')).all();
 } catch {}
 const tierOrder = (c) => (tiers.get(c.company_key)?.tier === 'focus' ? 0 : tiers.get(c.company_key)?.tier === 'watch' ? 1 : 2);
-const todo = (await cs.allCompanies())
+const todo = (await cs.companiesWhere("k.score >= 45 AND c.website IS NOT NULL AND c.website <> ''"))
   .filter((c) => ['target', 'secondary'].includes(c.tier) && c.website && !done.has(c.company_key))
   .sort((a, b) => tierOrder(a) - tierOrder(b) || (tiers.get(a.company_key)?.rank ?? 9999) - (tiers.get(b.company_key)?.rank ?? 9999))
   .slice(0, max);

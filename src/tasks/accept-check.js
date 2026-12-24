@@ -28,7 +28,10 @@ export function dueChecks(ps, cfg = cfgOf(), now = Date.now()) {
   const first = (cfg.firstAfterHours ?? 24) * H;
   const rows = ps.db.prepare(`SELECT q.person_key, q.state, q.done_at, q.check_at, q.checks, p.name, p.profile_url FROM connect_queue q LEFT JOIN people p USING (person_key)
     WHERE q.state IN ${ps.inv.sql(ps.inv.CHECKABLE)} AND q.done_at IS NOT NULL AND coalesce(q.check_result, '') <> 'not_accepted'`).all();
+  // proven gone by a complete read of your connections: nothing left to check
+  const known = ps.inv.answers(ps.db);
   return rows.filter((r) => {
+    if (known.get(r.person_key)?.state === 'gone') return false;
     const age = now - new Date(r.done_at).getTime();
     if (age < first || age > (cfg.stopAfterDays ?? 90) * 24 * H) return false;
     if (!r.check_at) return true;
@@ -60,10 +63,14 @@ export default async ({ page, h, log, args = {} }) => {
   const profilesCount = !!JSON.parse(readFileSync(path.join(root, 'config', 'visibility.json'), 'utf8')).quota?.counts?.profile;
   const rc = profilesCount ? await fresh('control/allowances.js').then((m) => m.monthly()).then((m) => m.recheck).catch(() => null) : null;
   const perRun = args.profiles ?? (rc && rc.behind >= 0.1 ? Math.min(12, Math.max(cfg.profilesPerRun ?? 5, rc.perDayLeft)) : cfg.profilesPerRun ?? 5);
-  const unclear = due.filter((r) => ['left_sent', 'closed'].includes(stateOf(r.person_key)) && r.profile_url).slice(0, perRun);
+  // a complete read of your connections in the last 8 days answers everyone at once: no profile pages then
+  const lastFull = ps.inv.evidence(ps.db).read;
+  const covered = lastFull && Date.now() - new Date(lastFull).getTime() < 8 * 24 * H;
+  const unclear = covered ? [] : due.filter((r) => ['left_sent', 'closed'].includes(stateOf(r.person_key)) && r.profile_url).slice(0, perRun);
   const viaProfile = new Map();
   if (unclear.length) {
     const { markTop, markMenu } = await fresh('tasks/connect-people.js');
+    const { keepNotes } = await fresh('tasks/person-notes.js');
     const b = await browser('network');
     try {
       for (const r of unclear) {
@@ -82,6 +89,7 @@ export default async ({ page, h, log, args = {} }) => {
           await h.sleep(rand(1000, 2500));
         }
         const top = await markTop(page, r.name);
+        await keepNotes(page, r.person_key); // current job, from the text already on screen
         let v = !top.found ? null : /[·•]\s*1st\b/.test(top.cardText) ? 'accepted' : top.pending ? 'pending' : top.connect ? 'not_accepted' : null;
         // undecided from the top card: what the "More" menu offers (read only, closed again)
         if (!v && top.more) {
