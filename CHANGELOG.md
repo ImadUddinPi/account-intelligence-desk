@@ -26,8 +26,8 @@ Checked on a copy of the data and by a migration of the real data (305 contacts 
 
 Open:
 1. Done 2026-12-24: 454 of 475 connections read, no further acceptance; 93 of the 94 connections known before were seen again. The read counts as not complete (21 short), so 257 invitations stay "not known". `cadence.includeUnconfirmed` is false: 228 unconfirmed contacts left the desk, 45 confirmed and 3 waiting stayed.
-2. `read-conversations` with `mode: log`, read `data/conversations-log.json` (does the page open a conversation by itself, do unread marks change, are the rows recognised), then set `conversations.enabled` to true. The page selectors have not been seen working.
-3. Until a full conversation read exists, follow-ups are held as "reply check stale".
+2. Done 2026-12-24: log-only run (rows recognised, the page opens the newest conversation by itself, which marks it read), then the first full read: 74 conversations, complete, the three sent messages recognised, no reply waiting. `conversations.enabled` is true: a read every 3 hours from 8 to 20, and after a paste.
+3. Done with 2: follow-ups are no longer held as "reply check stale" while the reads keep running.
 4. The owner approves the eight follow-up wordings.
 
 ## Unreleased: posts by target people (2026-12-24)

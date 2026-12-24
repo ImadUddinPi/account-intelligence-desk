@@ -397,7 +397,7 @@
   },
   "conversations": {
     "_about": "Reads your LinkedIn conversation list so the desk sees what you sent and who answered (src/tasks/read-conversations.js, src/outreach/talks.js). everyMinutes between reads from fromHour to toHour, and once afterPasteMinutes after a message was put in a chat box; maxOpen: conversations opened per read; firstReadRounds: how far the first read may scroll. Opening a conversation clears LinkedIn's unread mark; the reply is then on the desk. Stays off until the log-only run has been looked at (args mode log).",
-    "enabled": false,
+    "enabled": true,
     "everyMinutes": 180,
     "afterPasteMinutes": [
       20,
