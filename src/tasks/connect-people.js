@@ -506,6 +506,12 @@ export async function drainConnects(page, h, log, { max = 3, gap, source = null 
         log(`  connect: BLOCKED (${e.message}) — waits until ${until.toLocaleString()}`);
         break;
       }
+      if (/ERR_NAME_NOT_RESOLVED|ERR_INTERNET|ERR_NETWORK_CHANGED|ERR_ADDRESS_UNREACHABLE|ERR_PROXY/.test(e.message)) {
+        // the internet is down, nothing was sent: this person stays queued and the batch ends
+        ps.markConnect(p.person_key, 'queued', 'waiting: no internet at the last try');
+        log('  connect: no internet, the batch stops here');
+        break;
+      }
       [state, err] = ['failed', e.message.split('\n')[0].slice(0, 160)];
     }
     if (p.memberId) ps.db.prepare('UPDATE people SET member_id = coalesce(member_id, ?) WHERE person_key = ?').run(p.memberId, p.person_key);

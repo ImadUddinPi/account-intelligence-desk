@@ -19,6 +19,11 @@ function confirmedEvents() {
   const out = new Map();
   let files = [];
   try { files = readdirSync(path.join(root, 'data', 'copy')).filter((f) => f.endsWith('.json')); } catch {}
+  // dates read by hand on the organiser's page (config/accounts.json timing.confirmed)
+  try {
+    const t = JSON.parse(readFileSync(path.join(root, 'config', 'accounts.json'), 'utf8')).timing?.confirmed ?? {};
+    for (const [k, e] of Object.entries(t)) out.set(k, { company_key: k, precision: 'day', city: null, source: 'confirmed', ...e });
+  } catch {}
   for (const f of files) {
     try {
       const c = JSON.parse(readFileSync(path.join(root, 'data', 'copy', f), 'utf8'));

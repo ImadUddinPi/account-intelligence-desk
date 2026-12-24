@@ -28,6 +28,7 @@ export function primaryEdition(company, editions, today = new Date().toISOString
   const site = hostOf(company.website);
   const rank = (e) => {
     if (e.source === 'confirmed') return -1; // read on the organiser's own page for the written copy (confirmedEvents in ladder.js)
+    if (/\/(legal|terms|privacy|conditions)/i.test(e.url ?? '')) return 9; // a contract names deadlines, not the show
     if (!awardsCompany && NOT_THE_SHOW.test(e.name ?? '')) return 9;
     const w = words(e.name);
     const hits = w.filter((x) => own.has(x)).length;

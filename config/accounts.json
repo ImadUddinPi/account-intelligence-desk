@@ -358,6 +358,11 @@
   },
   "timing": {
     "ownShowOnly": true,
+    "_confirmed": "Show dates read by hand on the organiser's own page, used before anything the readers found. Copy files with a confirmed event win over these.",
+    "confirmed": {
+      "company/mind-body-spirit-festival": { "name": "Mind Body Spirit Festival", "starts_on": "2027-05-28", "city": "London", "url": "https://www.mindbodyspirit.co.uk/festivals/london", "seen_at": "2026-12-24" },
+      "company/parcel-post-expo": { "name": "Parcel+Post Expo", "starts_on": "2027-09-29", "city": "Paris", "url": "https://www.parcelandpostexpo.com/", "seen_at": "2026-12-24" }
+    },
     "sweetWeeks": [
       12,
       40
