@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased: campaign workspace and sources (2026-12-24)
+- **Campaign page** (`src/campaign.html`, data from `src/outreach/campaign.js`): accounts grouped by what to do next, the message with Approve, Copy and open chat, Mark sent and Edit, follow-ups, and the offer with reply lines. Keys: `j`, `k`, `/`.
+- **Sources:** every fact in a message is underlined; hover, focus or tap shows the claim, the quote, the page and the date, with "I checked this" (`src/outreach/evidence.js`, `evidence-ui.js`; also on Outreach). `src/outreach/client.js` holds the send steps both pages share.
+- **Offer** recorded in `config/outreach.json` `offer`: small list, monthly campaign, commission instead. Fee and percentage are open.
+- **Who works there:** `affiliation` recognises "@Company", needs more than one everyday word, and uses the stored current role and `allocator.organisers`. If nothing shows where a person works and the account has no written copy, the message waits for "They work here" or "They don't".
+- **Show dates:** a date confirmed for the copy wins, then the account's own site. `timing.ownShowOnly` is on.
+- **Reasons:** no half links, no picture sizes read as deadlines (`src/accounts/quote.js`).
+- **Counts:** the badge and Operations show what is due now. Accounts says "Waiting for" while someone there has been written to, and an unknown answer is no longer shown as "not accepted".
+- **Scrolling:** `src/human.js` moves the mouse over the scrolling panel first (the first full Connections read stopped at 10 of 475).
+
 ## Unreleased: outbound loop (docs/plans/2026-12-24-1600-feat-frontier-outbound-system-plan.md, 2026-12-24)
 Units U1 to U7 and U12. Email (U8 to U11) is parked by the owner; the tables have a `channel` column, nothing uses it for email.
 Checked on a copy of the data and by a migration of the real data (305 contacts before and after). **The LinkedIn reads have not run yet**: see "Open" below.

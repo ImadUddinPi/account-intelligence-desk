@@ -273,6 +273,8 @@ http://127.0.0.1:9340/outreach (design: `docs/design/outreach-desk.md`, settings
 - **The day's queue**, top to bottom: replies to answer, accounts paused by a colleague's reply, overdue first messages, first messages, follow-ups, posts worth a comment. At most `queue.perDay` (12) messages a day; replies are never limited.
 - **Copy & open chat** asks the gate once more, copies the text and puts it in the chat box. You press Send. The contact then waits under "In a chat box" until the conversation reader sees it went out, or you click Mark sent; after 3 working days unseen it is due again.
 - **Replies** stop everything to that person until you say what kind it is: Interested, Not now (with a date if they gave one), Away (with their return date), Talk to someone else (with the name), Wrong person, Do not contact. Colleagues at the account wait until you release them.
+- **Write from `/campaign`:** pick an account, read the message, hover an underlined phrase to see its source, approve, then Copy and open chat. You press Send in LinkedIn.
+- **Held for an unknown employer:** open their profile, then click "They work here" or "They don't". Organisers with another name go in `allocator.organisers` in `config/accounts.json`.
 - **Follow-ups:** two, after 4 and 5 working days. Approve the wording once per role on `/campaign`. After the third message the contact rests 90 days.
 - **Held** contacts show the reason and, for a show window, the date it ends (28 days before the show to 14 days after).
 - **Going away?** at the bottom moves every due date.

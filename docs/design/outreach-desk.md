@@ -58,7 +58,7 @@ sent → `contacted`, replied → `replied`, meeting → `meeting`, not now → 
 (Focus 50; rules in `docs/outreach/copy-playbook.md`, checked by `node scripts/copy-check.js`), the draft comes from it:
 a message written for that person, else the account's `dm` / `champion` / `route` sequence for the step. "Other
 wording" falls back to the templates below. An account with `hold` shows a blocking check. The whole campaign is at
-`/campaign` (and `/campaign.csv`); each account's copy also shows on its brief.
+`/campaign` (and `/campaign.csv`), where each fact shows its source; each account's copy also shows on its brief.
 
 `src/outreach/drafts.js` provides a pluggable drafter (`template` now; an LLM drafter can be added behind the same
 `draft(ctx, step)` call).

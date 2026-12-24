@@ -25,7 +25,7 @@ American for US ones. When their exhibitors are not public, never say a company 
 | --- | --- |
 | Decision-maker | `dm` (two alternates) |
 | Sponsorship, sales, commercial | `champion` (two alternates) |
-| Marketing | `marketing`: partners and promotion, never "sell stands" |
+| Marketing, visitors, delegates, registration | `marketing`: the buyer side, how visitors and buyers are found; never "sell stands" |
 | Anyone else | `route`: who looks after this? |
 | Someone whose job needs its own line | `people` |
 
