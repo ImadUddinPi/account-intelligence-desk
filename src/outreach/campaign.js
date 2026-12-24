@@ -31,7 +31,8 @@ function gapCount(key) {
   return { n: (j?.gap ?? []).length, checked: false };
 }
 
-export async function rows() {
+/** the Focus 50, and with `also` the other accounts where someone is connected and still open on the desk */
+export async function rows({ also = false } = {}) {
   const [ladder, as, V, desk, Q] = await Promise.all([fresh('accounts/ladder.js'), fresh('accounts/store.js'), fresh('outreach/verdict.js'), fresh('outreach/store.js').then((m) => m.list()).catch(() => ({ contacts: [] })), fresh('control/queue.js').catch(() => null)]);
   const lint = readJson(path.join(root, 'config', 'outreach.json'))?.lint;
   const refresh = new Map((Q?.kvGet?.('copyRefresh')?.items ?? []).map((x) => [x.key, x.why]));
@@ -42,7 +43,9 @@ export async function rows() {
   const meta = as.all();
   const byKey = new Map(r.accounts.map((a) => [a.company_key, a]));
   const focus = [...meta.values()].filter((m) => m.tier === 'focus').sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
-  return focus.map((m) => {
+  const inFocus = new Set(focus.map((m) => m.company_key));
+  const others = new Set(!also ? [] : desk.contacts.filter((c) => c.audience !== 'network' && c.gate?.code !== 'not_connected' && c.stage !== 'closed' && c.account?.key).map((c) => c.account.key));
+  return [...focus, ...[...others].filter((k) => !inFocus.has(k)).map((k) => meta.get(k) ?? { company_key: k })].map((m) => {
     const a = byKey.get(m.company_key) ?? { name: m.company_key, people: [], need: {} };
     const copy = readJson(path.join(root, 'data', 'copy', slug(m.company_key) + '.json'));
     // the date in the copy was read on the organiser's own page and confirmed; the need score's may come from a calendar site
@@ -51,7 +54,9 @@ export async function rows() {
     const people = a.people ?? [];
     return {
       key: m.company_key,
-      rank: m.rank,
+      rank: inFocus.has(m.company_key) ? m.rank : null,
+      focus: inFocus.has(m.company_key),
+      tier: m.tier ?? a.tier ?? null,
       approved: m.decision === 'approved',
       name: a.name,
       next: next ? { name: next.name, on: next.starts_on, weeks: Math.round((new Date(next.starts_on) - Date.now()) / (7 * DAY)) } : null,
@@ -111,7 +116,7 @@ const personOf = (c, firstName) => ({
 
 /** everything the page needs, in one answer (GET /api/campaign) */
 export async function data() {
-  const [list, desk, D, settings] = await Promise.all([rows(), fresh('outreach/store.js').then((m) => m.list()), fresh('outreach/drafts.js'), readJson(path.join(root, 'config', 'outreach.json')) ?? {}]);
+  const [list, desk, D, settings] = await Promise.all([rows({ also: true }), fresh('outreach/store.js').then((m) => m.list()), fresh('outreach/drafts.js'), readJson(path.join(root, 'config', 'outreach.json')) ?? {}]);
   const byAccount = new Map();
   for (const c of desk.contacts) {
     if (c.audience === 'network' || c.gate?.code === 'not_connected' || c.stage === 'closed') continue;
@@ -127,7 +132,7 @@ export async function data() {
     const people = (byAccount.get(x.key) ?? []).sort((a, b) => place(a) - place(b));
     const text = (m, role) => ({ id: m.id, role, text: D.fillFor(m.text, c), fp: fingerprint(m.text), uses: m.uses ?? [], approved: ok.has(m.id) && !waits.has(m.id), faults: (x.status.faults ?? []).filter((f) => f.where === m.id) });
     return {
-      key: x.key, slug: slug(x.key), name: x.name, rank: x.rank, focus: true, next: x.next, connected: x.connected, pending: x.pending, known: x.known, stage: x.stage, reasons: x.reasons,
+      key: x.key, slug: slug(x.key), name: x.name, rank: x.rank, focus: x.focus, tier: x.tier, next: x.next, connected: x.connected, pending: x.pending, known: x.known, stage: x.stage, reasons: x.reasons,
       status: { state: x.status.state, label: x.status.label, faults: (x.status.faults ?? []).filter((f) => ['timing', 'dm', 'champion', 'messages'].includes(f.where)) },
       refresh: x.refresh, hold: x.copy?.hold ?? null, notes: c?.notes ?? [], claims: (c?.claims ?? []).map(({ id, kind, says, source, evidence, look_for, verified_at, verified_by, expires_on, why_not }) => ({ id, kind, says, source, evidence, look_for, verified_at, verified_by, expires_on, why_not })),
       list: c?.asset?.file ? { slug: slug(x.key), n: c.asset.n, built_at: c.asset.built_at, rivals: c.asset.rivals ?? [], top: c.asset.top ?? [], exists: existsSync(path.join(root, c.asset.file)) } : null,
@@ -136,13 +141,6 @@ export async function data() {
       people, todo: nextStep(x, people),
     };
   });
-  // people to write to at accounts outside the Focus 50: they have a question per role, no account copy
-  const focus = new Set(list.map((x) => x.key));
-  for (const [k, people] of byAccount) {
-    if (focus.has(k) || !people.some((p) => p.reply_open || ['overdue', 'first', 'follow', 'later', 'pasted'].includes(p.q) || p.stage !== 'to_message')) continue;
-    const x = { status: { state: 'question', label: 'one question per role' }, connected: people.length, pending: 0 };
-    accounts.push({ key: k, slug: slug(k), name: people[0].account?.name ?? k, rank: null, focus: false, tier: people[0].account?.tier ?? null, next: null, connected: people.length, pending: 0, known: people.length, status: { ...x.status, faults: [] }, notes: [], claims: [], list: null, messages: [], people: people.sort((a, b) => place(a) - place(b)), reasons: [], todo: nextStep(x, people) });
-  }
   accounts.sort((a, b) => GROUPS.indexOf(a.todo.group) - GROUPS.indexOf(b.todo.group) || (a.rank ?? 999) - (b.rank ?? 999));
   const okText = readJson(path.join(root, 'data', 'copy-approvals.json')) ?? {};
   const days = settings.cadence?.followUpBusinessDays ?? [];

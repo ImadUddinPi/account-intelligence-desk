@@ -89,7 +89,7 @@ export function score(company, r = {}, team = {}, access = {}, cfg) {
   // One signal per type counts: the strongest (a fresh post beats a menu item)
   const strengthOf = (s) => {
     const def = cfg.signals[s.type];
-    const boiler = !s.at && ['urgency.selling', 'urgency.delegates'].includes(s.type) ? 0.5 : 1;
+    const boiler = (!s.at || s.source === 'web') && ['urgency.selling', 'urgency.delegates'].includes(s.type) ? 0.5 : 1;
     return def ? def.weight * decay(s.at, def.halfLifeDays) * boiler : 0;
   };
   for (const s of [...(r.signals ?? [])].sort((a, b) => Math.abs(strengthOf(b)) - Math.abs(strengthOf(a)))) {

@@ -195,10 +195,12 @@ export function lastRead() {
 async function freshestSignals() {
   const out = new Map();
   try {
-    const rs = await fresh('accounts/research.js');
+    const [rs, { saying }] = await Promise.all([fresh('accounts/research.js'), fresh('accounts/quote.js')]);
+    // a "Book your stand" button has no date of its own, so it is no reason to write today either
     // change.page is left out: mostly page furniture ("removed: StripeM-Inner"), and no reason to write to anyone
-    for (const r of rs.db.prepare(`SELECT company_key, type, at, evidence, url FROM signals WHERE at IS NOT NULL AND type <> 'change.page' ORDER BY at DESC`).all()) {
-      if (!out.has(r.company_key)) out.set(r.company_key, { type: r.type, at: r.at, text: String(r.evidence ?? '').replace(/\s+/g, ' ').slice(0, 160), url: r.url, age_days: Math.max(0, Math.round((Date.now() - new Date(r.at).getTime()) / DAYMS)) });
+    for (const r of rs.db.prepare(`SELECT company_key, type, at, evidence, url FROM signals WHERE at IS NOT NULL AND type <> 'change.page'
+      AND NOT (source = 'web' AND type IN ('urgency.selling', 'urgency.delegates')) ORDER BY at DESC`).all()) {
+      if (!out.has(r.company_key)) out.set(r.company_key, { type: r.type, at: r.at, text: saying(r.type, r.evidence), url: r.url, age_days: Math.max(0, Math.round((Date.now() - new Date(r.at).getTime()) / DAYMS)) });
     }
   } catch { /* accounts store not available: no why-now lines */ }
   return out;
