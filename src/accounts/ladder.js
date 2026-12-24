@@ -5,6 +5,7 @@
 //   0 Unmapped · 1 Mapped · 2 Touched · 3 Foot in the door · 4 Partially covered · 5 Covered · 6 Warm · 7 Opportunity
 //   side status from accounts.db: paused · cold · disqualified · opportunity · client
 import path from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
@@ -12,6 +13,21 @@ import { version, q, tx } from '../db.js';
 import { memo } from '../memo.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
+
+/** show dates read on the organiser's own page and confirmed there, from the written copy (data/copy, version 3) */
+function confirmedEvents() {
+  const out = new Map();
+  let files = [];
+  try { files = readdirSync(path.join(root, 'data', 'copy')).filter((f) => f.endsWith('.json')); } catch {}
+  for (const f of files) {
+    try {
+      const c = JSON.parse(readFileSync(path.join(root, 'data', 'copy', f), 'utf8'));
+      const claim = c.version === 3 && c.event?.starts_on ? (c.claims ?? []).find((x) => x.id === c.event.claim) : null;
+      if (claim?.verified_at) out.set(c.company_key, { company_key: c.company_key, name: c.event.name, starts_on: c.event.starts_on, precision: 'day', city: c.event.city ?? null, url: claim.source, source: 'confirmed', seen_at: claim.verified_at });
+    } catch {} // a half-edited copy file: the date stays unknown until it is fixed
+  }
+  return out;
+}
 const DAY = 86400000;
 
 export const STAGES = ['Unmapped', 'Mapped', 'Touched', 'Foot in the door', 'Partially covered', 'Covered', 'Warm', 'Opportunity'];
@@ -85,6 +101,7 @@ async function computeFresh(attributed) {
   const [ps, cs, as, rsM, needM, poolM] = await Promise.all([fresh('people-store.js'), fresh('company-store.js'), fresh('accounts/store.js'), fresh('accounts/research.js'), fresh('accounts/need.js'), fresh('accounts/pool.js')]);
   const research = rsM.everything();
   const acfg = poolM.config();
+  const confirmed = confirmedEvents();
   const pool = new Map((await poolM.build()).map((p, i) => [p.company.company_key, { rank: i + 1, vertical: p.vertical }]));
   const inv = ps.inv;
   const companies = await cs.companiesByKey();
@@ -173,7 +190,9 @@ async function computeFresh(attributed) {
     // need for an outbound agency, from the research (src/accounts/need.js)
     const team = { total: list.filter((p) => p.via === 'linkedin').length, byFunction: {}, sdr: list.some((p) => /\b(sdr|bdr|sales development|business development rep)/i.test(p.title)) };
     for (const p of list) if (p.function) team.byFunction[p.function] = (team.byFunction[p.function] ?? 0) + 1;
-    const need = needM.score(c, research.get(co) ?? {}, team, counts, acfg);
+    const own = confirmed.get(co);
+    const known = research.get(co) ?? {};
+    const need = needM.score(c, own ? { ...known, editions: [own, ...(known.editions ?? [])] } : known, team, counts, acfg);
     const r = research.get(co);
     rows.push({
       company_key: co, name: c.name, linkedin_url: c.linkedin_url, website: c.website, type: c.type_label, tier_label: c.tier, score: c.score,
@@ -212,6 +231,9 @@ function sizeBand(c) {
 function nextAction(stage, slots, list, counts, target) {
   const first = (pred) => list.find(pred);
   if (stage >= 6) return { kind: 'conversation', text: 'Conversation running: continue on the outreach desk' };
+  // one conversation per account: while someone there has been written to, the others wait (src/outreach/gate.js)
+  const asked = first((p) => p.outreach === 'waiting');
+  if (asked) return { kind: 'waiting', text: `Waiting for ${asked.name} to answer`, person_key: asked.person_key };
   const toMsg = first((p) => p.state === 'accepted' && (!p.outreach || p.outreach === 'to_message'));
   if (toMsg) return { kind: 'message', text: `Message ${toMsg.name} (accepted${toMsg.slot !== 'CO' ? `, ${toMsg.slot}` : ''})`, person_key: toMsg.person_key };
   if (!slots.DM) return { kind: 'map', text: 'Find a decision-maker (none known yet)' };

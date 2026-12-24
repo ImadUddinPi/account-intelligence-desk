@@ -548,8 +548,8 @@ export async function list() {
     d.ready = !d.checks.some((x) => x.level === 'bad');
     if (copy?.version === 3) {
       const claims = new Map((copy.claims ?? []).map((x) => [x.id, x]));
-      d.claims = d.uses.map((u) => claims.get(u)).filter(Boolean).map((x) => ({ id: x.id, says: x.says, source: x.source, evidence: x.evidence, verified_at: x.verified_at ?? null, verified_by: x.verified_by ?? null, expires_on: x.expires_on ?? null, why_not: x.why_not ?? null }));
-      if (copy.asset?.file) d.list = { n: copy.asset.n, built_at: copy.asset.built_at, slug: slugOf(k), exists: assetExists };
+      d.claims = d.uses.map((u) => claims.get(u)).filter(Boolean).map((x) => ({ id: x.id, kind: x.kind, look_for: x.look_for, says: x.says, source: x.source, evidence: x.evidence, verified_at: x.verified_at ?? null, verified_by: x.verified_by ?? null, expires_on: x.expires_on ?? null, why_not: x.why_not ?? null }));
+      if (copy.asset?.file) d.list = { n: copy.asset.n, top: copy.asset.top ?? [], rivals: copy.asset.rivals ?? [], built_at: copy.asset.built_at, slug: slugOf(k), exists: assetExists };
       if (copy.delivery?.text) d.delivery = copy.delivery.text;
       d.notes = copy.notes ?? [];
     }
@@ -608,6 +608,19 @@ export async function list() {
     queue: { perDay, sentToday, room, away: isAway ? away : null }, reader, paused, ask, posts, replyLines: cfg.replyLines ?? {},
     referrals: db.prepare('SELECT * FROM outreach_referrals WHERE done_at IS NULL ORDER BY at').all().map((x) => ({ ...x, by: byKey.get(x.person_key)?.person.name ?? x.person_key, account: byKey.get(x.person_key)?.account?.name ?? null })),
   };
+}
+
+/** what the owner has to do today, for the badge and the Operations page: people with a reply to answer, a message ready to
+ *  send, or a message to read and approve first. Kept for 45 seconds, since every open page asks. */
+let todayWas = null;
+export async function today() {
+  if (todayWas && Date.now() - todayWas.t < 45000) return todayWas.v;
+  const { contacts, queue } = await list();
+  const due = contacts.filter((c) => ['overdue', 'first', 'follow'].includes(c.q));
+  const v = { reply: contacts.filter((c) => c.reply_open).length, send: due.filter((c) => c.draft?.ready).length, approve: due.filter((c) => c.draft && !c.draft.ready).length, pasted: contacts.filter((c) => c.q === 'pasted').length, waiting: contacts.filter((c) => c.stage === 'waiting').length, sentToday: queue.sentToday, perDay: queue.perDay };
+  v.total = v.reply + due.length;
+  todayWas = { t: Date.now(), v };
+  return v;
 }
 
 export function stats() {

@@ -392,6 +392,7 @@ async function buildAllPeople(companiesByKey) {
   const rows = [];
   const all = db.prepare('SELECT * FROM people').all();
   const cq = connectStates();
+  const answer = inv.answers(db); // the one answer per invitation; `closed` alone does not say they declined
   // names already found on LinkedIn per company, so a website entry for the same person is not shown twice
   const onLinkedIn = new Set();
   for (const p of all) if (p.person_key.startsWith('in/')) for (const l of byPerson.get(p.person_key) ?? []) onLinkedIn.add(`${l.company_key}|${(p.name ?? '').toLowerCase()}`);
@@ -416,7 +417,7 @@ async function buildAllPeople(companiesByKey) {
         company_size: c.size ?? null,
         source: l.source === 'website' ? 'website' : 'linkedin',
         message_url: messageUrl(p),
-        connect: cq.get(p.person_key) ? { state: cq.get(p.person_key).state, at: cq.get(p.person_key).done_at ?? cq.get(p.person_key).requested_at, error: cq.get(p.person_key).error } : null,
+        connect: cq.get(p.person_key) ? { state: cq.get(p.person_key).state, answer: answer.get(p.person_key)?.state ?? null, at: cq.get(p.person_key).done_at ?? cq.get(p.person_key).requested_at, error: cq.get(p.person_key).error } : null,
         found_by: l.source === 'website' ? 'company website (team/about page)' : l.keyword ? `LinkedIn employee search “${l.keyword}”` : 'LinkedIn People tab',
         // overall priority: the person's outreach score, nudged by how relevant their company is
         priority: Math.round(cl.score * 0.8 + (c.score ?? 50) * 0.2),

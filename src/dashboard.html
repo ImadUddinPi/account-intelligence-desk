@@ -47,6 +47,7 @@
   .act { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   details > summary { cursor:pointer; color:var(--mute); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
   code { font:12px Consolas, monospace; }
+  #todo { display:flex; flex-wrap:wrap; gap:4px 22px; align-items:baseline; } #todo a { color:var(--accent); text-decoration:none; font-size:15px; } #todo a:hover { text-decoration:underline; } #todo b { font-size:18px; font-variant-numeric:tabular-nums; }
 </style>
 </head>
 <body>
@@ -59,6 +60,7 @@
     <span id="pRunner" class="pill"><span class="dot"></span><span>…</span></span>
     <span id="pFill" class="pill"><span class="dot"></span><span>…</span></span>
   </section>
+  <div id="todo" class="wide" aria-label="What needs you"></div>
   <div id="note" class="wide mute"></div>
   <div id="problems" class="wide"></div>
 
@@ -203,6 +205,11 @@ async function refreshOps() {
   pill('pRunner', O.runner.pid ? 'ok' : 'bad', O.runner.pid ? 'conductor on' : 'conductor off');
   pill('pFill', O.fill.pid && O.fill.cfg.enabled !== false ? 'ok' : 'warn', O.fill.pid && O.fill.cfg.enabled !== false ? 'daily fill on' : 'daily fill off');
   $('hold').disabled = !!held; $('resume').disabled = !O.hold;
+
+  // what needs the owner, before the machine's own state
+  const T = O.today && !O.today.error ? O.today : null;
+  const need = T ? [[T.reply, T.reply === 1 ? 'reply to answer' : 'replies to answer', '/outreach'], [T.send, T.send === 1 ? 'message ready to send' : 'messages ready to send', '/campaign'], [T.approve, T.approve === 1 ? 'message to read and approve' : 'messages to read and approve', '/campaign']].filter((x) => x[0]) : [];
+  $('todo').innerHTML = !T ? '' : (need.map(([n, t, h]) => `<a href="${h}"><b>${n}</b> ${t}</a>`).join('') || '<span>Nothing needs you right now.</span>') + `<span class="mute">${T.sentToday} of ${T.perDay} messages sent today, ${T.waiting} waiting for an answer</span>`;
 
   // invitations
   const I = O.invitations;

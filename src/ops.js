@@ -111,6 +111,7 @@ export async function opsState() {
       waiting: Object.fromEntries(waiting.map((r) => [r.source, r.n])),
     },
     outreach: await safe(async () => (await fresh('outreach/store.js')).stats()),
+    today: await safe(async () => (await fresh('outreach/store.js')).today()),
     // acceptance check (src/tasks/accept-check.js): verdicts so far and how many are due a check
     acceptance: await safe(async () => {
       const a = inv.acceptance(ps.db);

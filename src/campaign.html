@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaign · Focus 50</title>
+<style>
+  :root { --bg:#f3f5f8; --card:#fff; --ink:#18202c; --mute:#566275; --line:#dfe3e9; --accent:#0a66c2; --soft:#e8f1fb; --ok:#0f7350; --bad:#b8322a; --warn:#8f5400; --warnbg:#fdf3e1; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1217; --card:#181d25; --ink:#e7eaf0; --mute:#9eabbd; --line:#2b323d; --accent:#6cb1ff; --soft:#17283d; --ok:#3ecf8e; --bad:#ff8a80; --warn:#f0b849; --warnbg:#2a2213; --ev-ok:#3ecf8e88; } }
+  :root[data-theme="dark"] { --bg:#0f1217; --card:#181d25; --ink:#e7eaf0; --mute:#9eabbd; --line:#2b323d; --accent:#6cb1ff; --soft:#17283d; --ok:#3ecf8e; --bad:#ff8a80; --warn:#f0b849; --warnbg:#2a2213; --ev-ok:#3ecf8e88; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+  button, input, textarea { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .mu { color:var(--mute); font-size:12.5px; }
+  .app { display:grid; grid-template-columns:292px minmax(0, 1fr) 320px; height:calc(100vh - 42px); }
+  .rail { border-right:1px solid var(--line); background:var(--card); overflow:auto; }
+  .find { position:sticky; top:0; background:var(--card); padding:10px 12px; border-bottom:1px solid var(--line); z-index:2; }
+  .find input { width:100%; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
+  .views { display:flex; gap:12px; margin-top:8px; font-size:12.5px; }
+  .views button { border:0; background:none; padding:2px 0; color:var(--mute); cursor:pointer; border-bottom:2px solid transparent; } .views button[aria-pressed="true"] { color:var(--ink); font-weight:600; border-color:var(--accent); }
+  .rail h2 { font-size:12.5px; font-weight:600; margin:0; padding:14px 12px 4px; display:flex; justify-content:space-between; } .rail h2 span { color:var(--mute); font-weight:400; }
+  .acc { display:block; width:100%; text-align:left; border:0; background:none; padding:7px 12px; cursor:pointer; border-left:3px solid transparent; }
+  .acc:hover { background:var(--bg); } .acc[aria-current="true"] { background:var(--soft); border-left-color:var(--accent); }
+  .acc b { display:block; font-weight:600; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .acc span { display:block; color:var(--mute); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mid { overflow:auto; padding:18px 24px 60px; } .mid > * { max-width:820px; }
+  .side { border-left:1px solid var(--line); background:var(--card); overflow:auto; padding:16px 16px 60px; }
+  h1 { font-size:21px; line-height:1.25; margin:0; } h3 { font-size:14px; margin:24px 0 8px; } .side h3 { font-size:13px; margin:18px 0 6px; } .side h3:first-child { margin-top:0; }
+  .facts { display:flex; flex-wrap:wrap; gap:3px 16px; margin:5px 0 0; }
+  .note { background:var(--warnbg); color:var(--warn); border-radius:8px; padding:8px 12px; margin:12px 0 0; }
+  .who { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:0 0 12px; }
+  .who header { display:flex; gap:4px 12px; align-items:baseline; flex-wrap:wrap; } .who header b { font-size:15.5px; } .sp { flex:1; }
+  .why { margin:4px 0 0; }
+  .msg { font-size:15.5px; line-height:1.65; margin:12px 0 8px; white-space:pre-wrap; }
+  textarea { width:100%; min-height:120px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); line-height:1.6; font-size:15px; margin:10px 0 6px; resize:vertical; }
+  .state { font-size:12.5px; display:flex; gap:4px 14px; flex-wrap:wrap; margin-bottom:10px; } .bad { color:var(--bad); font-weight:600; } .warn { color:var(--warn); } .good { color:var(--ok); font-weight:600; }
+  .act { display:flex; gap:6px; flex-wrap:wrap; }
+  .b { padding:5px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); cursor:pointer; font-size:13px; } .b:hover { border-color:var(--accent); } .b:disabled { opacity:.45; cursor:default; }
+  .b.main { background:#0a66c2; border-color:#0a66c2; color:#fff; font-weight:600; } .b.on { color:var(--ok); }
+  .quiet { padding:8px 0; border-top:1px solid var(--line); display:flex; gap:12px; justify-content:space-between; } .quiet:first-child { border-top:0; }
+  .word { border-top:1px solid var(--line); padding:10px 0; display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:4px 14px; } .word:first-of-type { border-top:0; } .word > .b { align-self:start; } .word .msg { margin:0; font-size:14px; line-height:1.6; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:4px 16px; margin:0 0 12px; } .box > h4 { margin:12px 0 0; font-size:13px; }
+  .side ul { list-style:none; margin:0; padding:0; } .side li { padding:5px 0; font-size:13px; line-height:1.45; }
+  .empty { color:var(--mute); padding:32px 0; }
+  .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:8px 14px; border-radius:8px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:95; } .toast.on { opacity:1; }
+  kbd { font:11px Consolas, monospace; border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+  @media (max-width:1180px) { .app { grid-template-columns:260px minmax(0, 1fr); height:auto; min-height:calc(100vh - 42px); } .rail { position:sticky; top:42px; height:calc(100vh - 42px); } .mid, .side { overflow:visible; grid-column:2; } .side { border-left:0; border-top:1px solid var(--line); } }
+  @media (max-width:720px) { .app { display:block; } .rail { position:static; height:auto; max-height:44vh; } .mid { padding:14px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Accounts">
+    <div class="find"><input id="q" type="search" placeholder="Find an account, person or word" aria-label="Find an account, person or word">
+      <div class="views" id="views"><button data-view="accounts">Accounts</button><button data-view="followups">Follow-ups</button><button data-view="offer">Offer and replies</button></div></div>
+    <div id="rail"></div>
+  </nav>
+  <main class="mid" id="mid" aria-live="off"><p class="empty">Loading…</p></main>
+  <aside class="side" id="side" aria-label="What we know"></aside>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script type="module">
+import * as E from '/outreach-evidence-ui.js';
+import * as S from '/outreach-client.js';
+import * as R from '/outreach-rules.js';
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const GROUP = { reply: 'Answer a reply', send: 'Ready to send', approve: 'Read and approve', later: 'Planned', waiting: 'Waiting for an answer', held: 'On hold', nobody: 'Nobody to write to yet', write: 'Message still to write' };
+const ROLE = { dm: 'Decision-maker', champion: 'Sponsorship and sales', marketing: 'Marketing and audience', route: 'Someone else on the team', person: 'Written for one person', delivery: 'To send with the list, once they say yes' };
+const STEP = { 1: 'First message', 2: 'Follow-up 1', 3: 'Follow-up 2' };
+let D = null;
+let view = 'accounts';
+let at = decodeURIComponent(location.hash.slice(1)) || null;
+const edits = new Map(); // person -> text being edited
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3200); };
+const day = (d) => (d ? new Date(String(d).length > 10 ? d : d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
+const full = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const acc = () => D.accounts.find((a) => a.slug === at) ?? D.accounts[0];
+const ctx = (a) => ({ claims: a.claims, list: a.list, slug: a.slug });
+
+async function load() {
+  try { D = await (await fetch('/api/campaign')).json(); } catch { $('#mid').innerHTML = '<p class="empty">Could not load the campaign. Is the system running?</p>'; return; }
+  draw();
+}
+function draw() {
+  for (const b of document.querySelectorAll('#views button')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+  rail();
+  const y = $('#mid').scrollTop;
+  if (view === 'followups') followUps();
+  else if (view === 'offer') offer();
+  else account(acc());
+  $('#mid').scrollTop = y;
+}
+
+const hay = (a) => `${a.name} ${a.people.map((p) => `${p.person.name} ${p.person.title}`).join(' ')} ${a.messages.map((m) => m.text).join(' ')}`.toLowerCase();
+function shown() {
+  const q = $('#q').value.trim().toLowerCase();
+  return D.accounts.filter((a) => !q || hay(a).includes(q));
+}
+function rail() {
+  const list = shown();
+  const cur = view === 'accounts' ? acc()?.slug : null;
+  $('#rail').innerHTML = Object.entries(GROUP).map(([g, label]) => {
+    const l = list.filter((a) => a.todo.group === g);
+    return l.length ? `<h2>${label} <span>${l.length}</span></h2>${l.map((a) => `<button class="acc" data-acc="${esc(a.slug)}" ${a.slug === cur ? 'aria-current="true"' : ''}><b>${esc(a.name)}</b><span title="${esc(a.todo.text)}">${a.next ? `${a.next.weeks > 0 ? `${a.next.weeks} wk` : 'now'} · ` : ''}${esc(a.todo.text)}</span></button>`).join('')}` : '';
+  }).join('') || '<p class="mu" style="padding:12px">Nothing matches.</p>';
+}
+
+const link = (p) => (p.person.profile_url ? `<a href="${esc(p.person.profile_url)}" target="_blank" rel="noopener">${esc(p.person.name ?? p.key)}</a>` : esc(p.person.name ?? p.key));
+/** one person the message can go to: who, why now, the message with its sources, what to do */
+function person(p, a) {
+  const d = p.draft;
+  const text = edits.get(p.key);
+  const editing = text != null;
+  const checks = !d ? [] : editing && text.trim() !== d.text ? R.checkText(text, { step: p.next_step, lint: D.lint }) : d.checks;
+  const bad = checks.some((x) => x.level === 'bad');
+  const approve = d?.approvable && checks.some((x) => /not approved th|changed after you approved/.test(x.msg));
+  const when = p.q === 'later' ? `planned for ${day(p.planned_for)}` : p.overdue ? `was due ${day(p.due_at)}` : p.due_at ? `due ${day(p.due_at)}` : '';
+  return `<article class="who" data-p="${esc(p.key)}">
+    <header><b>${link(p)}</b><span class="mu">${esc(p.person.title)}</span><span class="sp"></span><span class="mu">${STEP[p.next_step] ?? 'Message'}${when ? `, ${when}` : ''}</span></header>
+    ${p.why ? `<div class="why mu">Why now: ${p.why.url ? `<a href="${esc(p.why.url)}" target="_blank" rel="noopener">${esc((p.why.text || p.why.type).slice(0, 170))}</a>` : esc((p.why.text || p.why.type).slice(0, 170))} (${p.why.age_days === 0 ? 'today' : p.why.age_days === 1 ? 'yesterday' : `${p.why.age_days} days ago`})</div>` : ''}
+    ${!d ? `<p class="mu">No message for them: ${esc(p.no_copy ?? 'check where they work first')}.</p>` : editing
+      ? `<textarea aria-label="Message to ${esc(p.first)}">${esc(text)}</textarea>`
+      : `<div class="msg">${E.html(d.text, { claims: a.claims.filter((c) => (d.uses ?? []).includes(c.id)), slug: a.slug, list: R.OFFERS_LIST.test(d.text) ? a.list : null })}</div>`}
+    ${d ? `<div class="state" data-state>${stateLine(checks, editing ? text : d.text, d)}</div>
+    <div class="act">
+      ${approve && !editing ? '<button class="b main" data-a="approve">Approve</button>' : ''}
+      <button class="b ${approve && !editing ? '' : 'main'}" data-a="open" ${bad ? 'disabled title="Approve the message or fix the red points first"' : ''}>Copy and open chat</button>
+      <button class="b" data-a="sent">Mark sent</button>
+      <button class="b" data-a="edit">${editing ? 'Stop editing' : 'Edit'}</button>
+      ${d.variants > 1 && !editing ? `<button class="b" data-a="other" title="Wording ${d.variant + 1} of ${d.variants}">Other wording</button>` : ''}
+      <a class="b" href="/outreach">More on Outreach</a>
+    </div>` : ''}
+  </article>`;
+}
+const stateLine = (checks, text, d) => `${checks.length ? checks.map((x) => `<span class="${x.level === 'bad' ? 'bad' : 'warn'}">${esc(/not approved this/.test(x.msg) ? 'Waiting for your approval' : x.msg)}</span>`).join('') : '<span class="good">Approved, every check passes</span>'}<span class="mu">${text.trim().length} characters${d.variants > 1 ? `, wording ${d.variant + 1} of ${d.variants}` : ''}</span>`;
+
+/** someone who cannot be written to now: one line with the reason */
+function quiet(p) {
+  const line = p.reply_open ? `Replied: “${esc((p.reply?.text ?? 'open the chat to read it').slice(0, 220))}”`
+    : p.q === 'pasted' ? `The message is in their chat box since ${day(p.pasted_at)}, not seen as sent yet`
+    : p.stage === 'waiting' ? `${STEP[p.step] ?? 'Message'} sent ${day(p.last_sent_at)}. ${p.step >= 3 ? 'Closes' : 'Follow-up'} ${day(p.next_due_at)}.${p.last_sent ? ` “${esc(p.last_sent.slice(0, 150))}${p.last_sent.length > 150 ? '…' : ''}”` : ''}`
+    : ['replied', 'meeting', 'client'].includes(p.stage) ? { replied: 'In conversation', meeting: 'Meeting booked', client: 'Client' }[p.stage]
+    : p.gate ? `Not now: ${esc(p.gate.text)}` : esc(p.no_copy ?? '');
+  return `<div class="quiet"><div><b>${link(p)}</b> <span class="mu">${esc(p.person.title)}</span><div class="mu">${line}</div></div>${p.reply_open ? '<a class="b" href="/outreach" style="align-self:center">Answer</a>' : ''}</div>`;
+}
+
+function account(a) {
+  if (!a) { $('#mid').innerHTML = '<p class="empty">No accounts yet.</p>'; $('#side').innerHTML = ''; return; }
+  const live = a.people.filter((p) => !p.reply_open && ['overdue', 'first', 'follow', 'later'].includes(p.q));
+  const rest = a.people.filter((p) => !live.includes(p));
+  const word = (m) => {
+    const uses = a.claims.filter((c) => m.uses.includes(c.id));
+    return `<div class="word"><div class="msg">${E.html(m.text, { claims: uses, list: m.role !== 'delivery' && /\blist|\bfound\b/i.test(m.text) ? a.list : null, slug: a.slug })}</div><button class="b ${m.approved ? 'on' : ''}" data-ok="${esc(m.id)}" data-fp="${esc(m.fp)}" ${m.approved ? 'data-undo="1" title="Take the approval back"' : ''}>${m.approved ? 'Approved' : 'Approve'}</button>${m.faults.map((f) => `<div class="${f.level === 'bad' ? 'bad' : 'warn'} mu">${esc(f.msg)}</div>`).join('')}</div>`;
+  };
+  const byRole = Object.keys(ROLE).map((r) => [r, a.messages.filter((m) => m.role === r)]).filter(([, l]) => l.length);
+  $('#mid').innerHTML = `<h1>${esc(a.name)}</h1>
+    <div class="facts mu">${a.rank ? `<span>Focus ${a.rank}</span>` : `<span>${esc(a.tier ?? 'Not on a list')}</span>`}${a.next ? `<span>${a.next.name !== a.name ? `${esc(a.next.name)}, ` : ''}${full(a.next.on)}${a.next.weeks > 0 ? `, ${a.next.weeks} weeks away` : ''}</span>` : '<span>Show date not known</span>'}<span>${a.connected} connected${a.pending ? `, ${a.pending} invited` : ''}</span><a href="/accounts/brief?key=${encodeURIComponent(a.key)}" target="_blank">Full brief</a></div>
+    ${a.hold ? `<div class="note"><b>Your decision first.</b> ${esc(a.hold)}</div>` : ''}${a.refresh ? `<div class="note">Out of date: ${esc(a.refresh)}</div>` : ''}${a.status.faults.map((f) => `<div class="note">${esc(f.msg)}</div>`).join('')}
+    ${live.length ? `<h3>Write to</h3>${live.map((p) => person(p, a)).join('')}` : ''}
+    ${rest.length ? `<h3>${live.length ? 'Others at this account' : 'People at this account'}</h3><div class="box">${rest.map(quiet).join('')}</div>` : ''}
+    ${byRole.length ? `<h3>Every wording for this account</h3>${byRole.map(([r, l]) => `<div class="box"><h4>${ROLE[r]}</h4>${l.map(word).join('')}</div>`).join('')}` : ''}
+    ${a.older ? `<h3>Older message, not offered for sending</h3><div class="box"><p class="mu">Its facts were never checked at the source, so it has to be rewritten first.</p><p>${esc(a.older.first ?? a.older.summary ?? '')}</p></div>` : ''}
+    ${!a.people.length && !a.messages.length && !a.older ? '<p class="empty">Nothing is written for this account, and nobody there has accepted yet.</p>' : ''}`;
+  const used = new Set(a.messages.flatMap((m) => m.uses));
+  const claim = (c) => `<li>${E.tag(c.says, [c.id], ctx(a))}</li>`;
+  const own = a.claims.filter((c) => c.kind !== 'name_at_event');
+  $('#side').innerHTML = `${a.notes.length ? `<h3>Before you write</h3><ul>${a.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+    ${a.list ? `<h3>The list we can send</h3><ul><li>${E.tag(`${a.list.n} companies`, ['list'], ctx(a))} from ${esc(a.list.rivals.join(' and '))}</li><li class="mu">${esc(a.list.top.slice(0, 8).join(', '))}</li></ul>` : a.messages.length ? '<h3>No list</h3><p class="mu">The messages here ask a question and offer nothing.</p>' : ''}
+    ${own.length ? `<h3>Facts behind the messages</h3><ul>${own.filter((c) => used.has(c.id)).map(claim).join('')}</ul>${own.some((c) => !used.has(c.id)) ? `<h3>Known, not used yet</h3><ul>${own.filter((c) => !used.has(c.id)).map(claim).join('')}</ul>` : ''}` : ''}
+    ${a.reasons.length ? `<h3>Why they may need us</h3><ul>${a.reasons.map((r) => `<li class="mu">${esc(r)}</li>`).join('')}</ul>` : ''}
+    <p class="mu" style="margin-top:20px">Point at an underlined phrase to see its source. <kbd>j</kbd> <kbd>k</kbd> change account, <kbd>/</kbd> find.</p>`;
+}
+
+function followUps() {
+  const when = { 'follow-up-1': `${D.followUpDays[0]} working days after the first message`, 'follow-up-2': `${D.followUpDays[1]} working days after that, and the last one` };
+  $('#mid').innerHTML = `<h1>Follow-ups</h1><p class="mu">One wording per role, approved once and used for every account. A first follow-up names one company seen at a comparable show; where no such fact is confirmed, none is offered.</p>
+    ${D.followUps.map((f) => `<h3>${ROLE[f.role] ?? esc(f.role)}</h3><div class="box">${f.texts.map((t) => `<div class="word"><div><div class="mu">${when[t.id] ?? t.id}</div><div class="msg">${esc(t.text).replace(/\{(\w+)\}/g, (m, k) => `<span class="mu" title="${{ first: 'their first name', event: 'their show', example: 'a company seen at a comparable show, from a confirmed fact', company: 'their company' }[k] ?? ''}">[${{ first: 'first name', event: 'their show', example: 'company seen at a comparable show', company: 'their company' }[k] ?? k}]</span>`)}</div></div><button class="b ${t.approved ? 'on' : ''}" data-tpl="${esc(t.template)}" data-variant="${t.variant}" ${t.approved ? 'data-undo="1"' : ''}>${t.approved ? 'Approved' : 'Approve'}</button></div>`).join('')}</div>`).join('')}`;
+  $('#side').innerHTML = '<h3>To change a wording</h3><p class="mu">Edit followUps in config/outreach.json. A changed wording has to be approved again.</p>';
+}
+
+const REPLY = [['proposal', 'They liked the list: put the campaign forward'], ['price', 'They ask what it costs'], ['commission', 'They do not want a monthly fee'], ['who', 'They ask who we are'], ['notnow', 'Not now'], ['wrongperson', 'Wrong person'], ['referral', 'They name someone else'], ['dnc', 'They ask us to stop']];
+function offer() {
+  const o = D.offer;
+  $('#mid').innerHTML = `<h1>Offer and replies</h1><p>${esc(o?.what ?? '')}</p>
+    ${o ? `<h3>The order it comes up in</h3><div class="box">${o.steps.map((s, i) => `<div class="quiet"><div><b>${i + 1}. ${esc(s.name)}</b><div>${esc(s.text)}</div><div class="mu">${esc(s.when)}</div></div></div>`).join('')}</div>` : ''}
+    <h3>What to send back</h3><div class="box">${REPLY.filter(([k]) => D.replyLines[k]).map(([k, l]) => `<div class="word"><div><div class="mu">${l}</div><div class="msg">${esc(D.replyLines[k])}</div></div><button class="b" data-copy="${k}">Copy</button></div>`).join('')}</div>`;
+  $('#side').innerHTML = `<h3>Still open</h3><p class="mu">${o?.fee == null ? 'The monthly fee and the commission percentage are not filled in, so no reply names a number. ' : ''}Set them under offer in config/outreach.json.</p><h3>Rules for every reply</h3><ul><li>True today: no clients or results are claimed.</li><li>One question at the end.</li><li>Price only when they ask.</li></ul>`;
+}
+
+function pick(slug) { view = 'accounts'; at = slug; history.replaceState(null, '', '#' + encodeURIComponent(slug)); draw(); $('#mid').scrollTop = 0; $('.acc[aria-current]')?.scrollIntoView({ block: 'nearest' }); }
+const send = { toast, reload: load, get readerOffline() { return D.reader?.offline; } };
+document.addEventListener('click', async (e) => {
+  const v = e.target.closest('[data-view]');
+  if (v) { view = v.dataset.view; draw(); $('#mid').scrollTop = 0; return; }
+  const ac = e.target.closest('[data-acc]');
+  if (ac) return pick(ac.dataset.acc);
+  const cp = e.target.closest('[data-copy]');
+  if (cp) return navigator.clipboard.writeText(D.replyLines[cp.dataset.copy]).then(() => toast('Copied'), () => toast('Could not copy'));
+  const ok = e.target.closest('[data-ok], [data-tpl]');
+  if (ok) {
+    ok.disabled = true;
+    const body = ok.dataset.tpl ? { template: ok.dataset.tpl, variant: Number(ok.dataset.variant) } : { slug: acc().slug, id: ok.dataset.ok, fp: ok.dataset.fp };
+    const r = await fetch('/api/outreach/approve', { method: 'POST', body: JSON.stringify({ ...body, undo: !!ok.dataset.undo }) }).then((x) => x.json()).catch(() => ({ error: 'no answer' }));
+    toast(r.ok ? (ok.dataset.undo ? 'Approval taken back' : 'Approved') : `Could not save: ${r.error}`);
+    return load();
+  }
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  const el = b.closest('[data-p]');
+  const p = acc().people.find((x) => x.key === el.dataset.p);
+  const text = (edits.get(p.key) ?? p.draft.text).trim();
+  if (b.dataset.a === 'edit') { edits.has(p.key) ? edits.delete(p.key) : edits.set(p.key, p.draft.text); draw(); $(`[data-p="${CSS.escape(p.key)}"] textarea`)?.focus(); return; }
+  if (b.dataset.a === 'approve') { const r = await S.approve(p.draft); toast(r.ok ? 'Approved' : `Could not approve: ${r.error}`); return load(); }
+  if (b.dataset.a === 'open') return S.openChat(p, text, send);
+  if (b.dataset.a === 'other') { await S.post(p.key, 'redraft', { variant: (p.draft.variant + 1) % p.draft.variants }, send); return load(); }
+  if (b.dataset.a === 'sent' && (await S.post(p.key, 'sent', { text, ...S.draftOf(p, text) }, send))) { edits.delete(p.key); toast('Recorded as sent'); load(); }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'q') return rail();
+  const el = e.target.closest('[data-p]');
+  if (!el || !e.target.matches('textarea')) return;
+  const p = acc().people.find((x) => x.key === el.dataset.p);
+  edits.set(p.key, e.target.value);
+  const same = e.target.value.trim() === p.draft.text;
+  const checks = same ? p.draft.checks : R.checkText(e.target.value, { step: p.next_step, lint: D.lint });
+  $('[data-state]', el).innerHTML = stateLine(checks, e.target.value, p.draft).replace('Approved, every check passes', 'Your own wording, every check passes');
+  $('[data-a="open"]', el).disabled = checks.some((x) => x.level === 'bad');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === '/') { e.preventDefault(); return $('#q').focus(); }
+  if (!['j', 'k'].includes(e.key)) return;
+  const l = shown();
+  const i = l.findIndex((a) => a.slug === acc()?.slug) + (e.key === 'j' ? 1 : -1);
+  if (l[i]) pick(l[i].slug);
+});
+E.start({ onConfirm: (slug, id) => fetch('/api/outreach/claim', { method: 'POST', body: JSON.stringify({ slug, id }) }).then((r) => r.json()).then((r) => { toast(r.ok ? 'Recorded: you checked it' : `Could not save: ${r.error}`); load(); }) });
+setInterval(() => { if (!document.hidden && !edits.size && !document.querySelector('.evcard:not([hidden])') && !document.activeElement?.matches('input, textarea')) load(); }, 120000);
+load();
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

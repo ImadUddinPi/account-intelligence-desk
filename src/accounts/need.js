@@ -15,6 +15,7 @@ const clamp = (x) => Math.max(0, Math.min(1, x));
 const GENERIC = new Set('the and for of in at on by expo expos summit conference conferences event events world international group show shows festival congress forum exhibition exhibitions ltd limited inc llc media global live week awards tech technology uk usa europe london 2025 2026 2027 2028'.split(' '));
 const words = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length >= 3 && !GENERIC.has(w));
 const plain = (s) => ` ${String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return null; } };
 const NOT_THE_SHOW = /\b(tickets?|awards?|early[- ]bird|nominee|nominations?|webinar|deadline|registration|dinner|drinks)\b/i;
 /** the account's own next show (docs/outreach/copy-engine-plan.md 1.4): the next one that carries its name, then one its
  *  own site lists. Another organiser's show, an awards night or a ticket deadline
@@ -23,12 +24,15 @@ export function primaryEdition(company, editions, today = new Date().toISOString
   const own = new Set(words(company.name));
   const acronym = String(company.name ?? '').match(/\b[A-Z]{3,}\b/g) ?? [];
   const awardsCompany = /award/i.test(company.name ?? '');
+  const site = hostOf(company.website);
   const rank = (e) => {
+    if (e.source === 'confirmed') return -1; // read on the organiser's own page for the written copy (confirmedEvents in ladder.js)
     if (!awardsCompany && NOT_THE_SHOW.test(e.name ?? '')) return 9;
     const w = words(e.name);
     const hits = w.filter((x) => own.has(x)).length;
     const named = plain(e.name).includes(plain(company.name)) || (own.size && hits >= Math.min(2, own.size)) || acronym.some((a) => new RegExp(`\\b${a}\\b`).test(e.name ?? ''));
-    if (named) return 0;
+    // their own page before a calendar site or a post that repeats the date
+    if (named) return site && hostOf(e.url) === site ? 0 : 1;
     return e.source === 'web' ? 2 : 9;
   };
   return (editions ?? []).filter((e) => e.starts_on && e.starts_on >= today).map((e) => ({ e, r: rank(e) })).filter((x) => x.r < 9)

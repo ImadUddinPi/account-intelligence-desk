@@ -352,7 +352,7 @@
     ]
   },
   "timing": {
-    "ownShowOnly": false,
+    "ownShowOnly": true,
     "sweetWeeks": [
       12,
       40

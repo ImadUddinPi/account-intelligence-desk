@@ -1,7 +1,30 @@
 {
   "_note": "Outreach desk settings (docs/design/outreach-desk.md, docs/outreach/copy-engine-plan.md). Read fresh on every request. Accounts with written copy use data/copy/<slug>.json; the questions below are for event contacts at accounts with none. Placeholders: {first} {company}. Each wording needs your approval once on the desk.",
   "agency": {
-    "offer": "outbound for event companies: sponsor and exhibitor pipeline on one side, delegates and buyers on the other"
+    "offer": "outbound for event companies: we find and write to new exhibitors and sponsors on one side, and buyers and visitors on the other"
+  },
+  "offer": {
+    "_note": "What we sell and the order it comes up in, from the owner (2026-12-24). Shown on the campaign page. Fee and percentage are left open on purpose: fill in fee and percent once decided, and use them only in a reply, never in a first message.",
+    "what": "We run outbound for event companies. We bring them exhibitors and sponsors, and buyers and visitors.",
+    "steps": [
+      {
+        "name": "A small list, at no charge",
+        "when": "First message, or as soon as they show interest",
+        "text": "Companies seen at comparable shows and not at theirs, each with the page it was seen on."
+      },
+      {
+        "name": "A campaign we run for them",
+        "when": "Once they have looked at the list",
+        "text": "We set up the outreach, write to companies like those, and pass on the ones who want to talk. A monthly fee."
+      },
+      {
+        "name": "Commission instead",
+        "when": "Only when they do not want the setup and a monthly fee",
+        "text": "No monthly fee. They pay a percentage of the deals we bring that close."
+      }
+    ],
+    "fee": null,
+    "percent": null
   },
   "cadence": {
     "firstWithinHours": 48,
@@ -114,8 +137,12 @@
     }
   },
   "replyLines": {
-    "_note": "What to send back per kind of reply, from docs/outreach/reply-playbook.md (draft for the owner to approve or change there).",
+    "_note": "What to send back, in the order a conversation usually goes. From docs/outreach/reply-playbook.md; the owner sends every one by hand.",
     "interested": "Send the list the same day, with the delivery text on their row. If no list was offered, answer in one line, then: \"Would it help if I looked for a few companies that fit that?\"",
+    "proposal": "Glad it's useful. The list is the first step of what we do. We can also write to companies like these for you, and pass on the ones who want to talk. Would you like to hear how that would work?",
+    "price": "There are two ways. A monthly fee, where we set up the outreach and run it for you. Or commission, where you pay a percentage of the deals we bring that close. Which would suit you better?",
+    "commission": "That's fine. We can work on commission instead. There is no monthly fee, and you only pay a percentage when a deal we bring closes. Would that be easier to try?",
+    "who": "Fair question. We're a small new agency. We find new exhibitors, sponsors and buyers for event companies by writing to them one by one. The list shows how we work. Is that something your team needs help with?",
     "notnow": "Understood, thanks for telling me. When would be a better time to ask?",
     "wrongperson": "Thanks. Who would be the right person? I'll write to them directly.",
     "referral": "Thanks, I'll write to them directly.",

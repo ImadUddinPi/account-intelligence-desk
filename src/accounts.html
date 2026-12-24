@@ -108,7 +108,7 @@
       <select id="sort" aria-label="Sort"><option value="stage">Sort: stage</option><option value="need">Sort: need score</option><option value="touch">Sort: last touch</option><option value="accepted">Sort: accepted</option><option value="name">Sort: name</option><option value="rank">Sort: rank</option></select><select id="ownerF" aria-label="Owner"><option value="">All owners</option></select><label class="mute"><input type="checkbox" id="attn"> Needs attention</label>
       <span class="mute" id="filt"></span>
       <span style="flex:1"></span>
-      <span class="legend" aria-label="Funnel legend"><span style="--c:var(--s6)">accepted</span><span style="--c:var(--s4)">pending</span><span style="--c:var(--s2)">queued</span><span style="--c:var(--line)">unanswered / not accepted</span></span>
+      <span class="legend" aria-label="Funnel legend"><span style="--c:var(--s6)">accepted</span><span style="--c:var(--s4)">pending</span><span style="--c:var(--s2)">queued</span><span style="--c:var(--line)">no answer yet / not accepted / not known</span></span>
     </div>
     <div class="tblwrap"><table>
       <thead id="head"></thead>
@@ -174,10 +174,10 @@ const chips = (slots) => ['DM', 'CH', 'IN'].map((k) => {
   return `<span class="chip ${st ?? 'none'}" title="${SLOT[k]}: ${st ? STATE[st] : 'none known'}">${k} ${st ? ICON[st] : '–'}</span>`;
 }).join('');
 function funnel(c) {
-  const parts = [['accepted', c.accepted, 's6'], ['pending', c.pending, 's4'], ['queued', c.queued, 's2'], ['no answer / not accepted', c.unanswered + c.notAccepted + (c.unknown ?? 0), 'line']].filter((p) => p[1]);
+  const parts = [['accepted', c.accepted, 's6'], ['pending', c.pending, 's4'], ['queued', c.queued, 's2'], ['not accepted', c.notAccepted, 'line'], ['no answer yet', c.unanswered, 'line'], ['not known', c.unknown ?? 0, 'line']].filter((p) => p[1]);
   const tot = parts.reduce((a, p) => a + p[1], 0);
   if (!tot) return '<span class="mute">none</span>';
-  return `<span class="fun" title="${parts.map((p) => `${p[1]} ${p[0]}`).join(' · ')}">${parts.map((p) => `<i style="flex:${p[1]};background:var(--${p[2]})"></i>`).join('')}</span><div class="mute">${parts.map((p) => `${p[1]} ${p[0].split(' ')[0]}`).join(' · ')}</div>`;
+  return `<span class="fun" title="${parts.map((p) => `${p[1]} ${p[0]}`).join(' · ')}">${parts.map((p) => `<i style="flex:${p[1]};background:var(--${p[2]})"></i>`).join('')}</span><div class="mute">${parts.map((p) => `${p[1]} ${p[0]}`).join(' · ')}</div>`;
 }
 
 // need for an outbound agency: score, a bar, the first piece of evidence; provisional until researched

@@ -31,6 +31,7 @@
   .chip.ok { background:var(--okbg); color:var(--ok); }
   textarea { width:100%; min-height:112px; resize:vertical; font:14px/1.5 "Segoe UI", system-ui, sans-serif; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; }
   textarea:focus { outline:2px solid var(--soft); border-color:var(--accent); }
+  .read { font-size:15.5px; line-height:1.65; margin:6px 0 10px; white-space:pre-wrap; }
   .meta { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--mute); margin:4px 0 8px; }
   .chk.warn { color:var(--warn); } .chk.bad { color:var(--bad); font-weight:600; } .chk.okc { color:var(--ok); }
   .act { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
@@ -73,7 +74,10 @@
   <section id="view"></section>
 </main>
 <div class="toast" id="toast"></div>
-<script>
+<script type="module">
+import * as Evidence from '/outreach-evidence-ui.js';
+import { draftOf, openChat, post as record, approve } from '/outreach-client.js';
+import * as rules from '/outreach-rules.js'; // the same checks the server runs
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const TABS = [['to_message', 'To message'], ['waiting', 'Waiting'], ['talking', 'Conversations'], ['closed', 'Closed'], ['network', 'Own network'], ['stats', 'Stats']];
@@ -82,8 +86,8 @@ const STEP = { 1: 'first message', 2: 'follow-up 1', 3: 'follow-up 2' };
 let data = null;
 let tab = sessionGet('tab') || 'to_message';
 let focusIdx = 0;
-let rules = null; // src/outreach/rules.js, the same checks the server runs
 const edits = new Map(); // key -> edited text (kept across refreshes)
+const writing = new Set(); // people whose message is open for editing
 
 function sessionGet(k) { try { return sessionStorage.getItem('outreach.' + k); } catch { return null; } }
 function sessionSet(k, v) { try { sessionStorage.setItem('outreach.' + k, v); } catch {} }
@@ -147,7 +151,7 @@ function render() {
 }
 
 // ---- the day's queue: replies, overdue first messages, first messages, follow-ups; then what waits and why
-const LINES = { interested: 'Interested', notnow: 'Not now', wrongperson: 'Wrong person', referral: 'Someone else', ooo: 'Away', dnc: 'Do not contact' };
+const LINES = { interested: 'Interested', proposal: 'They liked the list', price: 'They ask what it costs', commission: 'They do not want a monthly fee', who: 'They ask who you are', notnow: 'Not now', wrongperson: 'Wrong person', referral: 'Someone else', ooo: 'Away', dnc: 'Do not contact' };
 function replyCard(c) {
   const r = c.reply ?? {};
   const say = (k) => esc(data.replyLines?.[k] ?? '');
@@ -251,8 +255,6 @@ function history(c) {
 function cardMsg(c, i) {
   const d = c.draft;
   const text = edits.get(c.key) ?? d?.text ?? '';
-  const evid = (x) => /^https?:/.test(x.source ?? '') ? `<a href="${esc(x.source)}" target="_blank" rel="noopener">source</a>` : esc(x.source ?? 'no source');
-  const claims = (d?.claims ?? []).map((x) => `<li>${esc(x.says)} <span class="mute">(${evid(x)}${x.verified_at ? `, checked ${esc(x.verified_at)}${x.verified_by === 'owner' ? ' by you' : ''}${x.expires_on ? `, good until ${esc(x.expires_on)}` : ''}` : `, not checked${x.why_not ? `: ${esc(x.why_not)}` : ''}`})</span>${x.verified_at && !(x.expires_on && x.expires_on < new Date().toISOString().slice(0, 10)) ? '' : ` <button class="b" style="padding:1px 7px;font-size:11px" data-claim="${esc(x.id)}" data-slug="${esc(d.copy_slug)}">I checked this</button>`}</li>`).join('');
   const list = d?.list ? `<div class="mute" style="font-size:12px">List to send: ${d.list.exists ? `<a href="/outreach/list?slug=${esc(d.list.slug)}" target="_blank">${d.list.n} names, built ${esc(String(d.list.built_at).slice(0, 10))}</a> · <a href="/outreach/list?slug=${esc(d.list.slug)}&as=csv">CSV</a>` : 'not built'}</div>` : '';
   const canApprove = d?.approvable && d.checks.some((x) => /not approved this|changed after you approved/.test(x.msg));
   const due = c.due_at ? (c.overdue ? `<span class="chk bad">due ${ago(c.due_at)}</span>` : `<span>due ${ago(c.due_at)}</span>`) : '';
@@ -263,14 +265,15 @@ function cardMsg(c, i) {
       <div class="meta"><b style="color:var(--ink)">${STEP[c.next_step] ?? 'message ' + c.next_step}</b>${due}${c.send_after ? `<span class="chip w" title="Outside their working hours now">send after ${new Date(c.send_after).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>` : ''}
         ${d ? `<span>wording ${d.variant + 1}/${d.variants} (${esc(d.template)})</span>` : ''}<span class="sp"></span><span class="cnt"></span></div>
       ${!d && c.no_copy ? `<div class="mute">No message written: ${esc(c.no_copy)}.</div>` : ''}${!d && c.affiliation === 'other' ? '<div class="mute">No account message is offered until you have checked where they work.</div>' : ''}
-      <textarea data-text="${esc(c.key)}" spellcheck="true">${esc(text)}</textarea>
+      ${d && !writing.has(c.key) && text === d.text ? `<div class="read">${Evidence.html(text, { claims: d.claims ?? [], slug: d.copy_slug, list: d.list && rules.OFFERS_LIST.test(text) ? d.list : null })}</div>` : ''}
+      <textarea data-text="${esc(c.key)}" spellcheck="true" aria-label="Message" ${d && !writing.has(c.key) && text === d.text ? 'hidden' : ''}>${esc(text)}</textarea>
       <div class="meta checks"></div>
-      ${claims ? `<details><summary class="mute" style="cursor:pointer">What it rests on (${d.claims.length})</summary><ul style="margin:4px 0;padding-left:18px;font-size:12.5px">${claims}</ul></details>` : ''}${list}
-      ${d?.reason ? `<div class="mute" style="font-size:11px">Reason: ${esc(d.reason)}</div>` : ''}
+      ${list}
       <div class="act">
         <button class="b primary" data-a="open" title="Copy the message and open the LinkedIn chat (o)">Copy &amp; open chat</button>
         <button class="b sent" data-a="sent" title="I sent it (s)">Mark sent</button>
         ${canApprove ? '<button class="b" data-a="approve" title="I have read this message and I am happy to send it">Approve this wording</button>' : ''}
+        ${d ? `<button class="b" data-a="edit">${writing.has(c.key) ? 'Stop editing' : 'Edit'}</button>` : ''}
         ${d && d.variants > 1 ? `<button class="b" data-a="redraft" title="Other wording (n)">Other wording</button>` : ''}
         <span class="sp"></span>
         <button class="b" data-a="replied">Replied</button>
@@ -361,7 +364,7 @@ function check(el) {
   const c = contact(el.dataset.key);
   const t = ta.value.trim();
   const same = !!c?.draft && t === c.draft.text;
-  const out = same ? c.draft.checks : rules ? rules.checkText(t, { step: c?.next_step ?? 1, lint: data.lint }) : [];
+  const out = same ? c.draft.checks : rules.checkText(t, { step: c?.next_step ?? 1, lint: data.lint });
   // a follow-up template that is not approved stays closed even when edited; approve it once and every account can use it
   const blocked = (same && out.some((x) => x.level === 'bad')) || (!same && c?.next_step > 1 && c.draft?.checks.some((x) => /not approved this follow-up/.test(x.msg)));
   $('.cnt', el).textContent = `${t.length} chars`;
@@ -374,74 +377,28 @@ function check(el) {
   open.title = blocked ? 'Not ready to send: fix the red points, or edit the message yourself' : 'Copy the message and open the LinkedIn chat (o)';
 }
 
-/** what the desk remembers about a draft, with the text as it goes out */
-function draftOf(c, text) {
-  const d = c.draft;
-  if (!d) return { step: c.next_step };
-  const edited = !!text && text !== d.text;
-  return { step: c.next_step, template: d.template, variant: d.variant, message_id: d.message_id, fp: d.fp, reason: d.reason, opens_with: d.opens_with, claims: d.uses ?? [], drafted: edited ? d.text : null, edited, signal_type: c.why?.type ?? null, signal_ref: c.why?.url ?? null, account_key: c.account?.key ?? null, tier: c.account?.tier ?? null, role: c.role };
-}
 const send = (path, body) => fetch(path, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'no answer' })).then((r) => { if (!r.ok) toast('Could not save: ' + (r.error ?? '')); return load(); });
 
-async function post(key, action, extra = {}) {
-  const r = await fetch('/api/outreach/act', { method: 'POST', body: JSON.stringify({ key, action, ...extra }) });
-  const j = await r.json().catch(() => ({}));
-  if (j.held && !extra.force) {
-    if (confirm(`On hold: ${j.hold.text}.\n\nHave you already sent it? OK writes it down anyway.`)) return post(key, action, { ...extra, force: true });
-    load();
-    return false;
-  }
-  if (!r.ok || !j.ok) {
-    toast('Could not save: ' + (j.error ?? r.status));
-    return false;
-  }
-  return true;
-}
+const post = (key, action, extra = {}) => record(key, action, extra, { toast, reload: load });
 
 async function doAction(el, a) {
   const key = el.dataset.key;
   const c = contact(key);
   const ta = $('textarea', el);
   if (a === 'approve') {
-    const d = c.draft;
-    const body = d.source === 'account copy' ? { slug: d.copy_slug, id: d.message_id, fp: d.fp } : { template: d.template, variant: d.variant };
-    const r = await fetch('/api/outreach/approve', { method: 'POST', body: JSON.stringify(body) }).then((x) => x.json()).catch(() => ({}));
+    const r = await approve(c.draft);
     toast(r.ok ? 'Approved' : 'Could not approve: ' + (r.error ?? 'no answer'));
     return load();
   }
+  if (a === 'edit') {
+    if (writing.delete(key)) edits.delete(key);
+    else writing.add(key);
+    render();
+    return $(`[data-key="${CSS.escape(key)}"] textarea`)?.focus();
+  }
   if (a === 'open') {
     if ($('[data-a="open"]', el).disabled) return toast('Not ready to send: see the red points');
-    const text = ta.value.trim();
-    if (!text) return toast('Nothing to copy: the message is empty');
-    // this page may be hours old: ask again whether they may be written to, before anything is copied or opened
-    const g = await fetch('/api/outreach/gate?key=' + encodeURIComponent(key)).then((r) => r.json()).catch(() => null);
-    if (!g) return toast('Could not check whether they may be written to. Try again.');
-    if (!g.ok) {
-      toast(`On hold: ${g.hold.text}`);
-      return load();
-    }
-    ta.focus();
-    ta.select();
-    let copied = false;
-    try { copied = document.execCommand('copy'); } catch {}
-    ta.setSelectionRange(0, 0);
-    if (!copied) {
-      try { await navigator.clipboard.writeText(text); copied = true; } catch {}
-    }
-    const url = c.person.message_url || c.person.profile_url;
-    if (url) {
-      const a2 = document.createElement('a');
-      a2.href = url; a2.target = '_blank'; a2.rel = 'noopener';
-      document.body.appendChild(a2); a2.click(); a2.remove();
-    }
-    let pasted = null;
-    if (url) pasted = fetch('/api/outreach/fill', { method: 'POST', body: JSON.stringify({ key, url, text, ...draftOf(c, text) }) }).then((r) => r.json()).catch(() => null);
-    const left = [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
-    toast(!copied ? 'Could not copy: select the text and press Ctrl+C'
-      : left.length ? `Copied, but fill in ${left.join(', ')} before you send it`
-      : !url ? 'Copied. No LinkedIn link for this person'
-      : 'Copied. Pasting it into the chat for you...');
-    if (pasted && copied && !left.length) pasted.then((r) => toast(r?.pasted ? `Pasted into the chat. Check it and send it.${data.reader.offline ? ' Then click Mark sent.' : ' The desk will see that it went out.'}` : r?.held ? r.reason : `Copied (could not paste: ${r?.reason ?? 'no answer'}). Press Ctrl+V in the chat and send it.`)).then(load);
+    openChat(c, ta.value.trim(), { toast, reload: load, readerOffline: data.reader.offline });
     const s = $('[data-a="sent"]', el);
     s.classList.remove('pulse');
     void s.offsetWidth;
@@ -450,6 +407,7 @@ async function doAction(el, a) {
   }
   if (a === 'redraft') {
     edits.delete(key);
+    writing.delete(key);
     await post(key, 'redraft', { variant: (c.draft.variant + 1) % c.draft.variants });
     return load();
   }
@@ -458,6 +416,7 @@ async function doAction(el, a) {
     // an edited message still counts towards its wording, flagged in the text log only
     if (!(await post(key, 'sent', { text: text || c.draft?.text || null, ...draftOf(c, text || c.draft?.text) }))) return;
     edits.delete(key);
+    writing.delete(key);
     toast(`Recorded. ${c.next_step < 3 ? 'Follow-up comes back when due.' : 'Last message in the sequence.'}`);
     return load();
   }
@@ -544,8 +503,8 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 // refresh every 2 minutes unless you're typing
-import('/outreach-rules.js').then((m) => { rules = m; for (const el of cardEls()) check(el); }).catch(() => {});
-setInterval(() => { if (!document.hidden && !document.activeElement?.matches('textarea, input')) load(); }, 120000);
+Evidence.start({ onConfirm: (slug, id) => send('/api/outreach/claim', { slug, id }) });
+setInterval(() => { if (!document.hidden && !document.querySelector('.evcard:not([hidden])') && !document.activeElement?.matches('textarea, input')) load(); }, 120000);
 load();
 </script>
 <script src="/nav.js" defer></script>

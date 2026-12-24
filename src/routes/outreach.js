@@ -6,12 +6,13 @@ import { fresh, readBody } from './util.js';
 import { unchanged } from './etag.js';
 
 export async function handle({ req, res, url, sendJson }) {
-  // the Focus 50 campaign: list, research hook and written copy per account (src/outreach/campaign.js)
+  // the Focus 50 campaign workspace (src/campaign.html, data from src/outreach/campaign.js)
   if (url.pathname === '/campaign') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(await (await fresh('outreach/campaign.js')).html());
+    res.end(readFileSync(path.join(root, 'src', 'campaign.html')));
     return true;
   }
+  if (url.pathname === '/api/campaign') return sendJson(200, await (await fresh('outreach/campaign.js')).data());
   if (url.pathname === '/campaign.csv') {
     res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="focus-50-copy-${new Date().toLocaleDateString('sv-SE')}.csv"`, 'cache-control': 'no-store' });
     res.end(await (await fresh('outreach/campaign.js')).csv());
@@ -25,8 +26,8 @@ export async function handle({ req, res, url, sendJson }) {
   }
   if (url.pathname === '/api/outreach/count') {
     const o = await fresh('outreach/store.js');
-    o.sync();
-    return sendJson(200, { toMessage: o.stats().toMessage });
+    const t = await o.today();
+    return sendJson(200, { toMessage: t.total, ...t });
   }
   if (url.pathname === '/api/outreach') {
     if (await unchanged(req, res, url)) return true;
@@ -75,10 +76,11 @@ export async function handle({ req, res, url, sendJson }) {
     return sendJson(r.ok ? 200 : 400, r);
   }
   if (url.pathname === '/api/outreach/scorecard') return sendJson(200, await (await fresh('outreach/scorecard.js')).scorecard());
-  // the rule set the page checks edits with: the same file the server uses
-  if (url.pathname === '/outreach-rules.js') {
+  // modules both pages load; rules.js and evidence.js are the same files the server uses
+  const mod = { '/outreach-rules.js': 'rules.js', '/outreach-evidence.js': 'evidence.js', '/outreach-evidence-ui.js': 'evidence-ui.js', '/outreach-client.js': 'client.js' }[url.pathname];
+  if (mod) {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(readFileSync(path.join(root, 'src', 'outreach', 'rules.js')));
+    res.end(readFileSync(path.join(root, 'src', 'outreach', mod)));
     return true;
   }
   // the owner's word on written copy: this wording is approved / I checked this fact

@@ -57,8 +57,8 @@ const hash = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >
 export function roleOf(p) {
   if (/decision-maker/i.test(p.fit ?? '')) return 'dm';
   if (['sponsorship', 'commercial'].includes(p.function)) return 'champion';
-  if (p.function === 'marketing') return 'marketing';
-  return 'route'; // audience (until a delegate-side message exists), operations, content, other
+  if (['marketing', 'audience'].includes(p.function)) return 'marketing'; // the buyer side: visitors, delegates, registration
+  return 'route'; // operations, content, other
 }
 
 export function contextOf(p, cfg, copy = null, signal = null) {
