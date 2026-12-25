@@ -151,7 +151,18 @@ async function step2() {
   });
   return { worked: worked.size };
 }
-const STEPS = [[2, step2]];
+/** each login keeps its own clocks: L1's get its name (schema 3) */
+async function step3() {
+  const { db } = await import('../src/control/queue.js');
+  const { tx } = await import('../src/db.js');
+  const keys = ['batchRestUntil', 'batchesSinceLong', 'batchTurn', 'longEvery', 'personPosts', 'conversations', 'lastJobPeak'];
+  let renamed = 0;
+  tx(db, () => {
+    for (const k of keys) renamed += Number(db.prepare('UPDATE OR REPLACE kv SET k = ? WHERE k = ?').run(`${L}:${k}`, k).changes);
+  });
+  return { renamed };
+}
+const STEPS = [[2, step2], [3, step3]];
 
 // ---------------------------------------------------------------- run
 if (process.argv[1]?.endsWith('migrate-logins.js')) {

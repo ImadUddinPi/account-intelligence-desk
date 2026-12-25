@@ -17,6 +17,7 @@ const dataDir = path.join(root, 'data');
 
 /** ctx: { Q (control queue), say, notify, mods, SHADOW } */
 export async function runLanes({ Q, say, notify, mods, SHADOW }) {
+  const mine = Q.ofLogin(); // the clocks of the login whose worker this is
   // account coverage: one snapshot per day (stage history for trends; stage changes become account events)
   const today = new Date().toLocaleDateString('sv-SE');
   if (!SHADOW && Q.kvGet('accountsSnapshot') !== today && new Date().getHours() >= 6) {
@@ -118,13 +119,13 @@ export async function runLanes({ Q, say, notify, mods, SHADOW }) {
   }
   // posts by the people at the top Focus accounts (src/tasks/read-person-posts.js): one small batch at a time, between the others.
   // Only once the loaded policy knows the kind, so it can never run without the quiet-window, cooldown and page-budget checks.
-  if (!SHADOW && !Q.hasOpen('person-posts') && Date.now() >= Q.kvGet('batchRestUntil', 0)) {
+  if (!SHADOW && !Q.hasOpen('person-posts') && Date.now() >= mine.get('batchRestUntil', 0)) {
     try {
       const pp = await fresh('tasks/read-person-posts.js');
       const cfg = pp.config();
       const { policy } = await mods();
-      if (cfg.enabled && Date.now() - Number(Q.kvGet('personPosts') ?? 0) > cfg.everyMinutes * 60000 && policy.KINDS.includes('person-posts') && (await policy.can('person-posts')).ok) {
-        Q.kvSet('personPosts', String(Date.now()));
+      if (cfg.enabled && Date.now() - Number(mine.get('personPosts') ?? 0) > cfg.everyMinutes * 60000 && policy.KINDS.includes('person-posts') && (await policy.can('person-posts')).ok) {
+        mine.set('personPosts', String(Date.now()));
         const n = (await pp.due(cfg)).length;
         if (n) {
           Q.enqueue({ kind: 'person-posts', task: 'src/tasks/read-person-posts.js', args: {}, priority: Q.PRIORITY.batch, source: 'runner', dedupe: 'person-posts' });
@@ -144,7 +145,7 @@ export async function runLanes({ Q, say, notify, mods, SHADOW }) {
       const hour = new Date().getHours();
       if (cfg.enabled && hour >= cfg.fromHour && hour < cfg.toHour) {
         const { db } = await fresh('people-store.js');
-        const last = new Date(Math.max(new Date(db.prepare('SELECT max(started_at) t FROM conversation_reads WHERE login = ?').get(logins.must()).t ?? 0), Number(Q.kvGet('conversations') ?? 0)));
+        const last = new Date(Math.max(new Date(db.prepare('SELECT max(started_at) t FROM conversation_reads WHERE login = ?').get(logins.must()).t ?? 0), Number(mine.get('conversations') ?? 0)));
         let paste = null;
         try {
           paste = db.prepare(`SELECT min(pasted_at) t FROM outreach_channel WHERE pasted_at > ? AND login = ?`).get(last.toISOString(), logins.must()).t;
@@ -153,7 +154,7 @@ export async function runLanes({ Q, say, notify, mods, SHADOW }) {
         const wait = paste ? lo + (new Date(paste).getSeconds() / 60) * (hi - lo) : 0;
         const why = Date.now() - last > cfg.everyMinutes * 60000 ? 'due' : paste && Date.now() - new Date(paste) > wait * 60000 ? 'after a paste' : null;
         if (why && (await (await mods()).policy.can('network')).ok) {
-          Q.kvSet('conversations', String(Date.now()));
+          mine.set('conversations', String(Date.now()));
           Q.enqueue({ kind: 'network', task: 'src/tasks/read-conversations.js', args: { mode: 'read' }, priority: Q.PRIORITY.network, source: 'runner', dedupe: 'conversations' });
           say(`conversations: read queued (${why})`);
         }
@@ -180,7 +181,7 @@ export async function runLanes({ Q, say, notify, mods, SHADOW }) {
       const heapMB = Math.round(process.memoryUsage().heapUsed / 1048576);
       const d = await fetch(`http://127.0.0.1:${settings.ports.api}/api/diag`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => null);
       const brokerMB = d?.memory?.rss ?? 0;
-      if (d?.lastJob) Q.kvSet('lastJobPeak', JSON.stringify({ ...d.lastJob, at: new Date().toISOString() }));
+      if (d?.lastJob) mine.set('lastJobPeak', JSON.stringify({ ...d.lastJob, at: new Date().toISOString() }));
       const what = heapMB > 300 ? `control process heap ${heapMB} MB (warning level 300)` : d?.relay && brokerMB > 200 ? `broker ${brokerMB} MB resident (warning level 200)` : null;
       state.memHigh = what ? (state.memHigh ?? 0) + 1 : 0;
       if (what && state.memHigh >= 2) {

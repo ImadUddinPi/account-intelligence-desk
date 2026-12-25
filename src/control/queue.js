@@ -6,10 +6,12 @@
 //   state     queued → running → done | failed | cancelled
 // A running item can be asked to stop at its next safe step: preempt (something more urgent is due) or cancel
 // (Stop button); tasks see it through control/policy.js check().
+// Every item belongs to the login whose browser does it; each login's worker sees and runs only its own. The functions
+// that look at the queue take a login: left out it is this process's, null means every login's.
 import { open, q } from '../db.js';
 import { mkdirSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
-import { root, settings } from '../settings.js';
+import { root } from '../settings.js';
 import * as logins from '../logins.js';
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
@@ -41,11 +43,11 @@ export const PRIORITY = { now: 10, button: 10, invite: 20, network: 30, schedule
 
 const row = (r) => (r ? { ...r, args: r.args ? JSON.parse(r.args) : {} } : null);
 
-/** add work; with `dedupe`, nothing is added while an item with the same key is queued or running */
+/** add work; with `dedupe`, nothing is added while an item of the same login with the same key is queued or running */
 export function enqueue({ kind, task, args = {}, priority = 50, source = 'dashboard', dedupe = null, notBefore = null, login = null }) {
   login = kind === 'web' ? null : logins.must(login, 'work in the browser');
   if (dedupe) {
-    const dup = q(db, `SELECT id FROM work WHERE dedupe = ? AND state IN ('queued','running')`).get(dedupe);
+    const dup = q(db, `SELECT id FROM work WHERE dedupe = ? AND login IS ? AND state IN ('queued','running')`).get(dedupe, login);
     if (dup) return { id: dup.id, duplicate: true };
   }
   const r = q(db, `INSERT INTO work (kind, task, args, priority, source, dedupe, not_before, requested_at, login) VALUES (?,?,?,?,?,?,?,?,?)`).run(
@@ -54,12 +56,12 @@ export function enqueue({ kind, task, args = {}, priority = 50, source = 'dashbo
 }
 
 export const get = (id) => row(q(db, 'SELECT * FROM work WHERE id = ?').get(id));
-export const running = () => row(q(db, `SELECT * FROM work WHERE state = 'running' ORDER BY started_at DESC LIMIT 1`).get());
-export const queued = () => q(db, `SELECT * FROM work WHERE state = 'queued' ORDER BY priority, requested_at`).all().map(row);
-export const hasOpen = (kind) => !!q(db, `SELECT 1 FROM work WHERE kind = ? AND state IN ('queued','running')`).get(kind);
+export const running = (login = logins.current()) => row(q(db, `SELECT * FROM work WHERE state = 'running' AND (? IS NULL OR login = ?) ORDER BY started_at DESC LIMIT 1`).get(login, login));
+export const queued = (login = logins.current()) => q(db, `SELECT * FROM work WHERE state = 'queued' AND (? IS NULL OR login = ?) ORDER BY priority, requested_at`).all(login, login).map(row);
+export const hasOpen = (kind, login = logins.current()) => !!q(db, `SELECT 1 FROM work WHERE kind = ? AND (? IS NULL OR login = ?) AND state IN ('queued','running')`).get(kind, login, login);
 /** an open background batch of this kind (scheduled or manual items of the same kind do not count) */
-export const hasOpenBatch = (kind) => !!q(db, `SELECT 1 FROM work WHERE dedupe = ? AND state IN ('queued','running')`).get(`batch:${kind}`);
-export const recent = (n = 15) => q(db, `SELECT * FROM work WHERE state NOT IN ('queued','running') ORDER BY finished_at DESC LIMIT ?`).all(n).map(row);
+export const hasOpenBatch = (kind, login = logins.current()) => !!q(db, `SELECT 1 FROM work WHERE dedupe = ? AND (? IS NULL OR login = ?) AND state IN ('queued','running')`).get(`batch:${kind}`, login, login);
+export const recent = (n = 15, login = logins.current()) => q(db, `SELECT * FROM work WHERE state NOT IN ('queued','running') AND (? IS NULL OR login = ?) ORDER BY finished_at DESC LIMIT ?`).all(login, login, n).map(row);
 
 export function start(id, bridgeJob) {
   q(db, `UPDATE work SET state = 'running', started_at = ?, bridge_job = ?, waiting = NULL WHERE id = ?`).run(now(), bridgeJob ?? null, id);
@@ -74,15 +76,14 @@ export const setWaiting = (id, why) => q(db, 'UPDATE work SET waiting = ? WHERE 
 const KIND_OF_TASK = [
   [/run-searches/, 'jobs'], [/connect-people/, 'invite'], [/invite-tracker|network-inventory|accept-check/, 'network'],
   [/visibility-recheck|search-people/, 'people'], [/search-companies/, 'companies'], [/search-posts/, 'posts'], [/collect-assets/, 'assets'],
-  [/read-person-posts/, 'person-posts'],
+  [/read-person-posts/, 'person-posts'], [/read-conversations/, 'network'],
 ];
 export const kindOf = (task) => KIND_OF_TASK.find(([re]) => re.test(task))?.[1] ?? 'adhoc';
 
-/** ask the conductor to look at the queue now instead of at its next pass (fire and forget; it keeps its normal cadence) */
-export function wake() {
+/** ask a login's worker (left out: every worker) to look at the queue now instead of at its next pass; it keeps its cadence */
+export function wake(login = null) {
   try {
-    const port = settings.ports?.spare;
-    if (port) fetch(`http://127.0.0.1:${port}/wake`, { method: 'POST', signal: AbortSignal.timeout(500) }).catch(() => {});
+    for (const l of logins.workable()) if (!login || l.id === login) fetch(`http://127.0.0.1:${l.ports.wake}/wake`, { method: 'POST', signal: AbortSignal.timeout(500) }).catch(() => {});
   } catch {}
 }
 export const requestPreempt = (id, why) => q(db, `UPDATE work SET preempt = ? WHERE id = ? AND state = 'running' AND preempt IS NULL`).run(why, id).changes > 0;
@@ -105,4 +106,6 @@ export const kvGet = (k, d = null) => {
   const r = q(db, 'SELECT v FROM kv WHERE k = ?').get(k);
   return r ? JSON.parse(r.v) : d;
 };
+/** the clocks and counters of one login's day (batchRestUntil, batchTurn, batchesSinceLong, longEvery, personPosts, conversations, lastJobPeak) */
+export const ofLogin = (login = logins.must()) => ({ get: (k, d = null) => kvGet(`${login}:${k}`, d), set: (k, v) => kvSet(`${login}:${k}`, v) });
 export const kvSet = (k, v) => q(db, 'INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, JSON.stringify(v));

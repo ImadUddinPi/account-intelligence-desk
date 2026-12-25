@@ -135,6 +135,7 @@ const BATCH = {
   assets: { task: 'src/tasks/collect-assets.js', args: () => ({}), priority: Q.PRIORITY.batch },
 };
 const kindOf = Q.kindOf;
+const clock = Q.ofLogin(process.env.AID_LOGIN); // this login's rests and turns
 
 // ---------------------------------------------------------------- bridge / Edge (kept from the old runner)
 async function status() {
@@ -246,11 +247,11 @@ async function materialise() {
   // background batches: one queued at a time, in turns (config/pacing.json workMix), after the rest period
   if (Date.now() - lastBatchLook > 4 * 60000 && !Object.keys(BATCH).some((k) => Q.hasOpenBatch(k))) {
     lastBatchLook = Date.now();
-    const restUntil = Q.kvGet('batchRestUntil', 0);
+    const restUntil = clock.get('batchRestUntil', 0);
     if (Date.now() >= restUntil) {
       const { policy, pace, alw } = await mods();
       const mix = (pace.loadPacing().workMix ?? ['companies', 'people', 'posts']).filter((k) => BATCH[k]);
-      const turn = Q.kvGet('batchTurn', 0);
+      const turn = clock.get('batchTurn', 0);
       // a kind whose allowance is behind pace (e.g. the monthly people share after days off) goes first
       const first = await alw.behindKinds().catch(() => []);
       const order = [...first, ...mix.map((_, i) => mix[(turn + i) % mix.length]).filter((k) => !first.includes(k))];
@@ -262,7 +263,7 @@ async function materialise() {
         if (n > 0) {
           if (!SHADOW) {
             Q.enqueue({ kind: k, task: BATCH[k].task, args: BATCH[k].args(), priority: BATCH[k].priority, source: 'runner', dedupe: `batch:${k}` });
-            if (!first.includes(k)) Q.kvSet('batchTurn', (mix.indexOf(k) + 1) % mix.length);
+            if (!first.includes(k)) clock.set('batchTurn', (mix.indexOf(k) + 1) % mix.length);
           }
           say(`batch: ${k} queued (${n} pending)`);
           break;
@@ -325,20 +326,20 @@ async function afterBatch(w, j) {
   else if (interrupted) [rest, why] = [rand(2, 4), 'interrupted, retrying in'];
   else {
     const pc = json('config/pacing.json');
-    let since = Q.kvGet('batchesSinceLong', 0) + 1;
-    const every = Q.kvGet('longEvery', Math.round(rand(3, 5)));
+    let since = clock.get('batchesSinceLong', 0) + 1;
+    const every = clock.get('longEvery', Math.round(rand(3, 5)));
     if (since >= every && !advice.skipLong) {
       [rest, why] = [rand(...(pc.longBreakMinutes ?? [40, 90])), 'long break'];
       since = 0;
-      Q.kvSet('longEvery', Math.round(rand(...(pc.longBreakEveryBatches ?? [3, 5]))));
+      clock.set('longEvery', Math.round(rand(...(pc.longBreakEveryBatches ?? [3, 5]))));
     } else [rest, why] = [rand(...(pc.restMinutes?.[w.kind] ?? [10, 25])), since >= every ? 'catching up (long break skipped), resting' : 'resting'];
-    Q.kvSet('batchesSinceLong', since);
+    clock.set('batchesSinceLong', since);
     if (advice.factor < 1) {
       rest *= advice.factor;
       why += ` (×${advice.factor.toFixed(2)}: today's pages behind pace)`;
     }
   }
-  Q.kvSet('batchRestUntil', Date.now() + rest * 60000);
+  clock.set('batchRestUntil', Date.now() + rest * 60000);
   say(rest ? `${why} ${Math.round(rest)} min` : why);
   // team pages on the companies' websites (own headless browser, not LinkedIn)
   if (!preempted && ['companies', 'people'].includes(w.kind)) {

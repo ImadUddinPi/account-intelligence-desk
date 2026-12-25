@@ -102,7 +102,7 @@ export async function opsState(chosen = null) {
     queue: await safe(async () => {
       const Q = await import(pathToFileURL(path.join(root, 'src', 'control', 'queue.js')).href);
       const plan = (await fresh('scheduler.js')).plan(login);
-      return { running: Q.running(), queued: Q.queued().slice(0, 12), recent: Q.recent(10), plan: plan.nextRuns() };
+      return { running: Q.running(login), queued: Q.queued(login).slice(0, 12), recent: Q.recent(10, login), plan: plan.nextRuns() };
     }),
     invitations: {
       today: counts.today,

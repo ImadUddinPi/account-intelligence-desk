@@ -79,8 +79,8 @@ export async function handle({ req, res, url, sendJson }) {
     if (!blocked) {
       const Q = await queueMod();
       const r = Q.enqueue({ login, kind: 'invite', task: 'src/tasks/connect-people.js', args: { max: 8, source: 'button', ignoreQuiet: true }, priority: Q.PRIORITY.button, source: 'button', dedupe: 'invite-button' });
-      Q.wake?.();
-      note = Q.running() ? 'queued — goes out when the running work reaches a safe step' : `sending shortly (#${r.id})`;
+      Q.wake(login);
+      note = Q.running(login) ? 'queued — goes out when the running work reaches a safe step' : `sending shortly (#${r.id})`;
     }
     return reply(200, { ...q, note }), true;
   }

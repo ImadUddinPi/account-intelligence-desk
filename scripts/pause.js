@@ -1,6 +1,7 @@
 // Pause / resume the background LinkedIn research without stopping the runner.
 //   node scripts/pause.js on [kind...]   kinds: posts companies people jobs network (default: all)
 //   node scripts/pause.js off            resume everything
+//   node scripts/pause.js on|off --login L2   one login alone, everything it does (the same as now.js hold / resume --login)
 //   node scripts/pause.js                show what is paused and where each kind stands
 // Pausing writes data/pause.json (read by the runner and the tasks: the running search finishes, nothing new
 // starts) and data/pause-snapshot.json (progress at the moment of pausing: what is done, what runs next).
@@ -10,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { root } from '../src/settings.js';
 import { codeStamp } from '../src/stamp.js';
+import * as logins from '../src/logins.js';
 
 const data = path.join(root, 'data');
 const pauseFile = path.join(data, 'pause.json');
@@ -58,8 +60,17 @@ async function progress() {
   return out;
 }
 
-const [cmd, ...kinds] = process.argv.slice(2);
-if (cmd === 'on') {
+const argv = process.argv.slice(2);
+const li = argv.indexOf('--login');
+const only = li >= 0 ? logins.get(argv[li + 1]).id : null;
+if (only) argv.splice(li, 2);
+const [cmd, ...kinds] = argv;
+if (only && ['on', 'off'].includes(cmd)) {
+  const state = await fresh('logins/state.js');
+  const changed = cmd === 'on' ? state.pause(only) : state.resume(only);
+  (await import('../src/control/queue.js')).wake(only);
+  console.log(`${only} ${cmd === 'on' ? 'is paused: its running work stops at the next safe step' : 'carries on'}${changed ? '' : ' (it was already)'}`);
+} else if (cmd === 'on') {
   const p = { kinds: kinds.length ? kinds : ['all'], since: new Date().toISOString(), reason: 'paused by hand' };
   writeFileSync(pauseFile, JSON.stringify(p, null, 2));
   const snap = { pause: p, ...(await progress()) };

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { root } from './settings.js';
 import { peerMarker } from './control/shared-account.js';
 import * as logins from './logins.js';
-import { acting, restOthers } from './logins/state.js';
+import { acting, pausedLogin, restOthers } from './logins/state.js';
 
 // The markers are one login's (src/logins.js pathOf): the one passed, else this process's, else the only one that may act.
 const who = (login) => {
@@ -121,7 +121,10 @@ export function minutesToQuiet(now = new Date(), p = null, login = null) {
 // Paused work stops at the next search boundary and the runner leaves it alone; progress stays in the
 // stores, so resuming (delete the file, or `node scripts/pause.js off`) carries on with what is pending.
 const pauseFile = path.join(root, 'data', 'pause.json');
-export function paused(kind) {
+/** login: also when that one is paused alone */
+export function paused(kind, login = null) {
+  const own = login ? pausedLogin(login) : null;
+  if (own) return { kinds: ['all'], since: own.since, reason: 'this login is paused', login };
   try {
     // display helper; the decisions are made in src/control/policy.js (Do-now items pass a hold there)
     const p = existsSync(pauseFile) ? JSON.parse(readFileSync(pauseFile, 'utf8')) : null;

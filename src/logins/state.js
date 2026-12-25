@@ -20,6 +20,25 @@ export function acting(chosen = null) {
   return c.length === 1 ? c[0] : null;
 }
 
+// ---------------------------------------------------------------- the owner's word: run or paused
+/** pause one login: its running work stops at the next safe step and nothing new starts until resume() */
+export function pause(id, why = 'paused by you') {
+  if (row(id)?.desired === 'paused') return false;
+  db.prepare(`UPDATE logins SET desired = 'paused', desired_at = ?, desired_why = ? WHERE id = ?`).run(now(), why, logins.get(id).id);
+  event(id, 'paused', null, why);
+  return true;
+}
+export function resume(id) {
+  if (row(id)?.desired !== 'paused') return false;
+  db.prepare(`UPDATE logins SET desired = 'run', desired_at = ?, desired_why = NULL WHERE id = ?`).run(now(), logins.get(id).id);
+  event(id, 'resumed');
+  return true;
+}
+export const pausedLogin = (id) => {
+  const r = row(id);
+  return r?.desired === 'paused' ? { since: r.desired_at, why: r.desired_why } : null;
+};
+
 // ---------------------------------------------------------------- resting because another login was restricted
 /** LinkedIn restricted one login: the others rest too (data/logins.json restOthersHours; 0 = they carry on) */
 export function restOthers(by, why) {

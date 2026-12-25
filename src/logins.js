@@ -120,7 +120,7 @@ export function register(db) {
 }
 
 /** the schema this code needs (scripts/migrate-logins.js brings the databases there, step by step) */
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 let checked = false;
 /** called by src/db.js before it opens the first database: a process never runs against data it does not fit */
 export function checkSchema() {
