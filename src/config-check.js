@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './settings.js';
+import { registryProblems } from './logins.js';
 
 const KNOWN = {
   'accounts.json': ['about', 'pool', 'focus', 'allocator', 'collect', 'weights', 'signals', 'hiring', 'timing', 'search', 'conversations', 'personSignals'],
@@ -59,6 +60,8 @@ export function configProblems() {
   const ports = Object.entries(J['settings.json']?.ports ?? {}).filter(([k]) => !k.startsWith('_'));
   if (ports.some(([, v]) => !Number.isInteger(v))) bad('settings.json: every port must be a whole number');
   if (new Set(ports.map(([, v]) => v)).size !== ports.length) bad('settings.json: two ports are the same');
+
+  out.push(...registryProblems());
 
   const A = J['accounts.json'];
   if (A) {

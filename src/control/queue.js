@@ -10,6 +10,7 @@ import { open, q } from '../db.js';
 import { mkdirSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { root, settings } from '../settings.js';
+import * as logins from '../logins.js';
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
 export const db = open('control.db');
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS work (
 CREATE INDEX IF NOT EXISTS work_state ON work (state, priority, requested_at);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 `);
+logins.register(db); // tables logins and login_events, and a row for each login in data/logins.json
 
 const now = () => new Date().toISOString();
 export const logFile = path.join(root, 'data', 'control.log');
