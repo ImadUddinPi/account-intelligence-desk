@@ -58,6 +58,7 @@ export default async ({ page, h, log, args = {} }) => {
   // only the companies about to be visited are loaded here (the rows due() returns already carry them)
   const todo = args.companies ? await cs.companiesFor(args.companies) : (await due(args.max ?? cfg.collect.perRun)).map((p) => p.company);
   if (!todo.length) return { summary: 'assets: nothing due' };
+  const { owner } = await fresh('people-store.js');
   const isFresh = (key, what) => !(args.force && args.companies) && rs.fresh(key, what, ttlOf(key)[what]);
   const done = [];
   let stopped = null;
@@ -66,6 +67,7 @@ export default async ({ page, h, log, args = {} }) => {
     if (await b.feedFirst(page, h, 0.35)) log('  (looked at the feed first)');
     for (const [i, c] of todo.entries()) {
       await b.check(args);
+      if (!owner.lease(`assets:${c.company_key}`) || ['li-about', 'li-posts', 'li-jobs'].every((w) => isFresh(c.company_key, w))) continue; // another login is reading it, or just did
       log(`assets "${c.name}"`);
       const home = c.linkedin_url.replace(/\/?$/, '/');
       const res = { posts: 0, signals: 0, editions: 0, jobs: 0 };

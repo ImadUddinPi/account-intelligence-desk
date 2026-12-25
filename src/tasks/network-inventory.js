@@ -88,6 +88,7 @@ export default async ({ page, h, log, args = {} }) => {
     accepted += r.changes;
     if (r.changes) ps.inv.logSent(ps.db, c.key); // found already pending: it went out by hand
   }
+  for (const c of found.values()) if (!known.has(c.key)) ps.owner.reconcile(c.key, `${login} connections`); // a new connection may overlap with another login
   const total = ps.db.prepare('SELECT count(*) n FROM login_connections WHERE login = ?').get(login).n;
   // recorded last, so nobody is judged gone before the people just read are stored
   ps.db.prepare('INSERT INTO inventory_reads (started_at, finished_at, mode, rows, page_total, complete, stopped, login) VALUES (?,?,?,?,?,?,?,?)').run(

@@ -205,7 +205,7 @@ async function computeFresh(attributed) {
     rows.push({
       company_key: co, name: c.name, linkedin_url: c.linkedin_url, website: c.website, type: c.type_label, tier_label: c.tier, score: c.score,
       hq: c.hq ?? c.location ?? null, size: c.size ?? null, size_band: band, target,
-      tier: m.tier ?? 'explore', status: m.status ?? 'active', owner: m.owner ?? null, owner_by: m.owner_by ?? null, note: m.note ?? null, need_score: m.need_score ?? null,
+      login: m.login ?? null, tier: m.tier ?? 'explore', status: m.status ?? 'active', owner: m.owner ?? null, owner_by: m.owner_by ?? null, note: m.note ?? null, need_score: m.need_score ?? null,
       people_passes: m.people_passes ?? 0, decision: m.decision ?? null, decided_by: m.decided_by ?? null, reject_reason: m.reject_reason ?? null, cold_until: m.cold_until ?? null, rank: m.rank ?? null, rank_score: m.rank_score ?? null, warnings: (() => { try { return JSON.parse(m.warnings ?? 'null') ?? []; } catch { return []; } })(),
       stage, stage_label: STAGES[stage], counts, slots, last_touch: lastTouch, days_since_touch: lastTouch ? Math.floor((now - new Date(lastTouch).getTime()) / DAY) : null,
       hold: holds.get(c.company_key) ?? null, next: nextAction(stage, slots, list, counts, target, holds.get(c.company_key)), people: list,

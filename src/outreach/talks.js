@@ -14,12 +14,12 @@ import { codeStamp } from '../stamp.js';
 import * as logins from '../logins.js';
 
 const store = await import(pathToFileURL(path.join(root, 'src', 'outreach', 'store.js')).href + `?t=${codeStamp()}`);
-const { db, inv, threadKey } = await import(pathToFileURL(path.join(root, 'src', 'people-store.js')).href + `?t=${codeStamp()}`);
+const { db, inv, owner, threadKey } = await import(pathToFileURL(path.join(root, 'src', 'people-store.js')).href + `?t=${codeStamp()}`);
 const DAY = 86400000;
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const row = (key) => db.prepare('SELECT * FROM outreach WHERE person_key = ?').get(key);
 const known = (key, login) => db.prepare('SELECT * FROM login_conversations WHERE login = ? AND person_key = ? ORDER BY seen_at DESC LIMIT 1').get(login, key);
-const holder = (key) => db.prepare('SELECT login FROM person_owner WHERE person_key = ?').get(key)?.login ?? null;
+const holder = (key) => owner.ownerOf(key)?.login ?? null;
 /** does this login keep the person's desk row? */
 export const keeps = (key, login) => !!row(key) && [login, null].includes(holder(key));
 
@@ -80,6 +80,8 @@ export function answer(id, key) {
     note(it, key, 'person');
   } else db.prepare(`UPDATE login_conversations SET person_key = NULL, matched = 'nobody' WHERE login = ? AND thread_key = ?`).run(x.login, threadKey(x.name));
   db.prepare('UPDATE conversation_questions SET resolved_at = ?, person_key = ? WHERE id = ?').run(new Date().toISOString(), key ?? null, id);
+  // settled: the one it was may move to that login, and the others are free of the question
+  if (key) owner.reconcile(key, 'your answer');
   return { ok: true };
 }
 
@@ -117,7 +119,10 @@ export function note(item, key, matched = key ? 'name' : null, settled = false) 
     login, threadKey(item.name), key, item.name, item.by, item.at, item.precision, key && holder(key) === login ? item.snippet : null, item.unread ? 1 : 0, now, settled ? 1 : 0, mine, theirs, matched);
   if (key) db.prepare(`INSERT INTO person_login (login, person_key, talk_by, talk_at, wrote, they_wrote) VALUES (?,?,?,?,?,?)
     ON CONFLICT(login, person_key) DO UPDATE SET talk_by = excluded.talk_by, talk_at = excluded.talk_at, wrote = max(wrote, excluded.wrote), they_wrote = max(they_wrote, excluded.they_wrote)`).run(login, key, item.by, item.at ?? now, mine, theirs);
+  touched.add(key);
 }
+/** people whose conversations this read touched, for owner.reconcile() at its end */
+export const touched = new Set();
 
 /** messages: [{ by, text, at, precision }] oldest first when the conversation was opened, null when it was not.
  *  Returns what was written down, for the log. */

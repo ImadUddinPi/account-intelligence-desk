@@ -4,7 +4,7 @@ import path from 'node:path';
 import { root } from '../settings.js';
 import { fresh, readBody, queueMod } from './util.js';
 import { unchanged } from './etag.js';
-import { FIRST } from '../logins.js';
+import { FIRST, labelOf } from '../logins.js';
 
 /** the login a page acts or looks as: the one it names, else the only one that may act. show: any will do to look at figures */
 const loginOf = async (chosen, show = false) => {
@@ -64,10 +64,14 @@ export async function handle({ req, res, url, sendJson }) {
       res.end(JSON.stringify(o));
     };
     if (b.cancel) {
-      pst.db.prepare(`DELETE FROM connect_queue WHERE person_key = ? AND state IN ${pst.inv.sql(pst.inv.CANCELABLE)}`).run(b.key);
+      const of = pst.db.prepare('SELECT login FROM connect_queue WHERE person_key = ?').get(b.key)?.login;
+      if (b.login && of && of !== b.login) return reply(400, { ok: false, error: `${labelOf(of)} planned this invitation: choose that login to cancel it` }), true;
+      if (of) pst.cancelConnect(b.key, of);
       return reply(200, { ok: true, state: null }), true;
     }
-    const login = await loginOf(b.login);
+    // the login chosen on screen, else the one that holds them, else the one that works their company, else the only one there is
+    const at = pst.db.prepare('SELECT company_key FROM people_links WHERE person_key = ? ORDER BY seen_at DESC').all(b.key).map((r) => pst.owner.workingLogin(r.company_key)).find(Boolean);
+    const login = await loginOf(b.login ?? pst.owner.ownerOf(b.key)?.login ?? at);
     if (!login) return reply(400, { ok: false, error: 'choose a login first' }), true;
     const q = pst.queueConnect(b.key, { login });
     if (!q.ok) return reply(400, q), true;
@@ -146,7 +150,8 @@ export async function handle({ req, res, url, sendJson }) {
     }
     if (sub === 'unapprove' && req.method === 'POST') {
       const b = await readBody();
-      pst.db.prepare(`DELETE FROM connect_queue WHERE person_key = ? AND state = 'queued' AND source = 'network'`).run(b.key);
+      const of = pst.db.prepare('SELECT login FROM connect_queue WHERE person_key = ?').get(b.key)?.login;
+      if (of) pst.cancelConnect(b.key, of, { states: ['queued'], source: 'network' });
       return reply(200, { ok: true });
     }
     if (sub === 'skip' && req.method === 'POST') {

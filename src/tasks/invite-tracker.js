@@ -64,6 +64,7 @@ export default async ({ page, h, log, args = {} }) => {
       ps.onSentOf(login, c.key, sentAt, now);
       ps.inv.logSent(ps.db, c.key, { login, at: sentAt, how: 'seen' });
       others++;
+      ps.owner.reconcile(c.key, `${login} Sent invitations`);
     } else if (row) {
       ps.onSentOf(login, c.key, row.done_at ?? sentAt, now);
       ps.db.prepare(`UPDATE connect_queue SET last_on_sent = ?, state = CASE WHEN state IN ${ps.inv.sql(ps.inv.REVIVE_ON_SENT)} THEN 'sent' ELSE state END,
@@ -75,6 +76,7 @@ export default async ({ page, h, log, args = {} }) => {
       ps.onSentOf(login, c.key, sentAt, now);
       ps.db.prepare(`INSERT INTO connect_queue (person_key, requested_at, state, done_at, tries, source, last_on_sent, login) VALUES (?,?, 'sent', ?, 0, 'manual', ?, ?)`).run(c.key, sentAt, sentAt, now, login);
       ps.inv.logSent(ps.db, c.key);
+      ps.owner.reconcile(c.key, `${login} Sent invitations`); // invited by hand: this login holds them now
       ps.db.prepare(`UPDATE people SET status = 'invited', status_at = ? WHERE person_key = ? AND coalesce(status,'new') IN ('new','shortlist')`).run(now, c.key);
       added++;
     }

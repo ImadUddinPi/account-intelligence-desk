@@ -71,14 +71,22 @@ for (const [col, type] of [['source', 'TEXT'], ['path', 'TEXT'], ['archetype', '
 db.exec(`UPDATE connect_queue SET source = 'button' WHERE source IS NULL`);
 // invitation states, counts and caps: the one definition (src/control/invitations.js)
 export const inv = await fresh('control/invitations.js');
+// who may contact a person: the one definition (src/logins/owner.js)
+export const owner = await fresh('logins/owner.js');
 const LIVE = inv.LIVE;
 /** meta: { source: 'button'|'network'|'manual', archetype, score, reason, company_key, cohort, login } */
 export function queueConnect(key, meta = {}) {
+  return tx(db, () => queueConnect1(key, meta, logins.must(meta.login, 'an invitation')));
+}
+function queueConnect1(key, meta, login) {
   const p = db.prepare('SELECT person_key, profile_url FROM people WHERE person_key = ?').get(key);
   if (!p) return { ok: false, error: 'unknown person' };
   if (!key.startsWith('in/')) return { ok: false, error: 'no LinkedIn profile (found on the company website)' };
+  // one login per person: whoever holds them already, or is linked to them more strongly, keeps them
+  const c = owner.claim(key, login);
+  if (!c.ok) return { ok: false, error: c.text, code: c.code, holder: c.holder };
   const old = db.prepare('SELECT * FROM connect_queue WHERE person_key = ?').get(key);
-  if (old && LIVE.includes(old.state)) {
+  if (old && old.login === login && LIVE.includes(old.state)) {
     // a Connect click on someone already approved: send it as a button click (now, outside the daily plan)
     if (old.state === 'queued' && (meta.source ?? 'button') === 'button') db.prepare(`UPDATE connect_queue SET source = 'button' WHERE person_key = ?`).run(key);
     return { ok: true, ...db.prepare('SELECT * FROM connect_queue WHERE person_key = ?').get(key) };
@@ -86,19 +94,20 @@ export function queueConnect(key, meta = {}) {
   // every invitation belongs to an account (docs/design/account-coverage.md §9): the company it was chosen for, else
   // the person's most recently seen company
   meta.company_key ??= db.prepare('SELECT company_key FROM people_links WHERE person_key = ? AND company_key IS NOT NULL ORDER BY seen_at DESC LIMIT 1').get(key)?.company_key ?? null;
-  const login = logins.must(meta.login, 'an invitation');
   db.prepare(`INSERT INTO connect_queue (person_key, requested_at, state, tries, source, archetype, score, reason, company_key, cohort, login) VALUES (?,?, 'queued', 0, ?,?,?,?,?,?,?)
     ON CONFLICT(person_key) DO UPDATE SET requested_at = excluded.requested_at, state = 'queued', error = NULL, source = excluded.source,
-      archetype = excluded.archetype, score = excluded.score, reason = excluded.reason, company_key = excluded.company_key, cohort = excluded.cohort, login = excluded.login`).run(
+      archetype = excluded.archetype, score = excluded.score, reason = excluded.reason, company_key = excluded.company_key, cohort = excluded.cohort, login = excluded.login,
+      -- the earlier invitation of a closed or failed row is in invite_log; its dates must not count for the new one
+      done_at = NULL, closed_at = NULL, last_on_sent = NULL, accepted_at = NULL, not_before = NULL, sending_at = NULL, check_at = NULL, check_result = NULL, checks = 0`).run(
     key, new Date().toISOString(), meta.source ?? 'button', meta.archetype ?? null, meta.score ?? null, meta.reason ?? null, meta.company_key ?? null, meta.cohort ?? 0, login);
   return { ok: true, ...db.prepare('SELECT * FROM connect_queue WHERE person_key = ?').get(key) };
 }
 /** queued invitations: your Connect clicks first, then approved network candidates by score */
-export const connectQueued = (limit = 50, { source = null } = {}) =>
+export const connectQueued = (limit = 50, { source = null, login = logins.must() } = {}) =>
   q(db, `SELECT q.*, p.name, p.profile_url, coalesce(q.company_key, (SELECT company_key FROM people_links l WHERE l.person_key = q.person_key LIMIT 1)) AS company
-    FROM connect_queue q JOIN people p USING (person_key) WHERE q.state = 'queued' AND (? IS NULL OR q.source = ?)
+    FROM connect_queue q JOIN people p USING (person_key) WHERE q.state = 'queued' AND q.login = ? AND (? IS NULL OR q.source = ?)
       AND (q.not_before IS NULL OR q.not_before <= ?)
-    ORDER BY (q.source = 'button') DESC, q.score DESC, q.requested_at LIMIT ?`).all(source, source, new Date().toISOString(), limit);
+    ORDER BY (q.source = 'button') DESC, q.score DESC, q.requested_at LIMIT ?`).all(login, source, source, new Date().toISOString(), limit);
 /** network invitations sent today (for the daily plan) and companies already invited today */
 export const sentToday = (login) => inv.sentToday(db, login);
 
@@ -273,12 +282,26 @@ export function upsertBare(key, name, headline) {
     ON CONFLICT(person_key) DO UPDATE SET last_seen = excluded.last_seen, name = coalesce(name, excluded.name), headline = coalesce(headline, excluded.headline)`).run(
     key, name ?? null, `https://www.linkedin.com/${key}/`, headline ?? null, now, now);
 }
-export function markConnect(key, state, error = null) {
+/** move this login's invitation to its next state. To 'sending' only from 'queued' and only while this login holds the
+ *  person, checked in the same transaction: false means do not click. */
+export function markConnect(key, state, error = null, login = logins.must()) {
+  if (state === 'sending') return tx(db, () => owner.ownerOf(key)?.login === login && owner.ownerOf(key).state === 'held'
+    && db.prepare(`UPDATE connect_queue SET state = 'sending', error = NULL, tries = tries + 1, sending_at = ? WHERE person_key = ? AND login = ? AND state = 'queued'`).run(new Date().toISOString(), key, login).changes === 1);
   const now = new Date().toISOString();
-  db.prepare(`UPDATE connect_queue SET state = ?, error = ?, done_at = CASE WHEN ? IN ('queued','sending') THEN done_at ELSE ? END, tries = tries + (? = 'sending'),
-    sending_at = CASE WHEN ? = 'sending' THEN ? ELSE sending_at END WHERE person_key = ?`).run(state, error, state, now, state, state, now, key);
+  if (!db.prepare(`UPDATE connect_queue SET state = ?, error = ?, done_at = CASE WHEN ? = 'queued' THEN done_at ELSE ? END WHERE person_key = ? AND login = ?`).run(state, error, state, now, key, login).changes) return false;
   if (inv.SENT.includes(state)) inv.logSent(db, key);
   if (state === 'sent' || state === 'pending') db.prepare(`UPDATE people SET status = 'invited', status_at = ? WHERE person_key = ? AND coalesce(status, 'new') IN ('new', 'shortlist')`).run(new Date().toISOString(), key);
+  return true;
+}
+/** take back a planned invitation (your Connect click, an approval): the row goes, and the person when nothing else links them */
+export function cancelConnect(key, login, { states = inv.CANCELABLE, source = null } = {}) {
+  return tx(db, () => {
+    const n = db.prepare(`DELETE FROM connect_queue WHERE person_key = ? AND login = ? AND state IN ${inv.sql(states)} AND (? IS NULL OR source = ?)`).run(key, login, source, source).changes;
+    const own = owner.ownerOf(key);
+    const x = owner.links(key).get(login) ?? {};
+    if (n && own?.login === login && own.state === 'held' && !x.talk && !x.out && x.connected == null && own.via !== 'desk') owner.release(key, 'owner', 'the plan was cancelled');
+    return n;
+  });
 }
 export const connectStates = () => new Map(db.prepare('SELECT * FROM connect_queue').all().map((r) => [r.person_key, r]));
 /** invitations sent today / in the last 7 days (for the daily and weekly caps) */
@@ -330,8 +353,10 @@ export function setStatus(key, status, note) {
   return db.prepare('SELECT person_key, status, status_at, note FROM people WHERE person_key = ?').get(key);
 }
 
+const workedBy = (as) => new Map(as.db.prepare('SELECT company_key, login FROM accounts WHERE login IS NOT NULL').all().map((r) => [r.company_key, r.login]));
 /** companies whose People tab is still to read: relevant ones (tier target/secondary), best score first */
-export async function toVisit(cfg = {}, limit = 10) {
+/** login: only companies it works, or that nobody works yet */
+export async function toVisit(cfg = {}, limit = 10, login = null) {
   const cs = await fresh('company-store.js');
   const tiers = cfg.tiers ?? ['target', 'secondary'];
   const done = runs();
@@ -354,7 +379,8 @@ export async function toVisit(cfg = {}, limit = 10) {
     const w = (c) => (meta.get(c.company_key)?.tier === 'watch' ? meta.get(c.company_key).rank ?? 9999 : Infinity);
     rest.sort((a, b) => (w(a) === w(b) ? 0 : w(a) - w(b)));
   } catch {}
-  return [...focus, ...rest].slice(0, limit);
+  const works = login ? workedBy(await fresh('accounts/store.js')) : null;
+  return [...focus, ...rest].filter((c) => !works || [login, undefined].includes(works.get(c.company_key))).slice(0, limit);
 }
 
 /** Phase D, free: people seen on a Focus account's People tab earlier but not kept (the old keep limit of 5) are

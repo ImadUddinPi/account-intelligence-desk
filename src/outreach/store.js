@@ -144,7 +144,7 @@ const EVENT_COLS = ['person_key', 'at', 'kind', 'channel', 'step', 'template', '
   'confidence', 'message_id', 'fingerprint', 'opening', 'signal_type', 'signal_ref', 'account_key', 'tier', 'role', 'hold_reason', 'days_held', 'login'];
 const ACTS = ['pasted', 'sent', 'replied']; // what happens in one login's LinkedIn
 /** the login an act on this person belongs to: the one passed, else the login that holds them, else this process's */
-const actor = (key, login = null) => logins.must(login ?? holderOf(key), 'a message');
+const actor = (key, login = null) => logins.must(login ?? holderOf(key) ?? acting(), 'a message');
 /** one line in the log. `at` is when it was written down; occurred_at is when it happened, as far as we know */
 function event(key, kind, extra = {}) {
   const t = now();
@@ -194,7 +194,8 @@ export const lastRead = (login = logins.must()) => db.prepare(`SELECT max(finish
 
 /** who may contact each person: person_key -> { login, state, since, via } */
 export const owners = () => new Map(db.prepare('SELECT * FROM person_owner').all().map((r) => [r.person_key, r]));
-const holderOf = (key) => db.prepare('SELECT login FROM person_owner WHERE person_key = ?').get(key)?.login ?? null;
+const holderOf = (key) => ps.owner.ownerOf(key)?.login ?? null;
+const { acting } = await fresh('logins/state.js');
 
 /** Why now: the account's freshest dated signal (what happened, when, where it was read). null when it has none. */
 async function freshestSignals() {
@@ -232,7 +233,7 @@ export function sync(cfg = config()) {
 function syncBody(cfg) {
   const c = cfg.cadence ?? {};
   const have = new Map(db.prepare('SELECT person_key, entered_via, stage, closed_reason FROM outreach').all().map((r) => [r.person_key, r]));
-  const add = (key, via, at) => {
+  const add = (key, via, at, login) => {
     const row = have.get(key);
     if (row) {
       if (row.entered_via === 'unconfirmed' && via !== 'unconfirmed') {
@@ -257,6 +258,7 @@ function syncBody(cfg) {
       key, stage, now(), at ?? now(), via, stage === 'to_message' ? 0 : 1, stage === 'closed' ? st : null);
     have.set(key, { entered_via: via, stage, closed_reason: null });
     event(key, 'entered', { text: via, source: 'system' });
+    if (login) ps.owner.claim(key, login, via); // the login they are connected to writes to them; an earlier holder stays
     return 1;
   };
   let added = 0;
@@ -265,13 +267,13 @@ function syncBody(cfg) {
   const since = new Date(Date.now() - (c.unconfirmedWithinDays ?? 14) * DAYMS).toISOString();
   for (const [key, a] of answers) {
     if (a.row.state === 'connected') continue; // connected before any invitation: handled with your other connections below
-    if (a.state === 'connected') added += add(key, 'accepted', a.row.accepted_at);
-    else if (a.state === 'unknown' && c.includeUnconfirmed !== false && a.row.closed_at >= since) added += add(key, 'unconfirmed', a.row.closed_at);
+    if (a.state === 'connected') added += add(key, 'accepted', a.row.accepted_at, a.row.login);
+    else if (a.state === 'unknown' && c.includeUnconfirmed !== false && a.row.closed_at >= since) added += add(key, 'unconfirmed', a.row.closed_at, a.row.login);
   }
   if (c.existingConnections !== false) {
     // a login's existing connections who work at a stored events company
     const linked = ps.inv.connections(db);
-    for (const r of db.prepare('SELECT p.person_key FROM people p WHERE EXISTS (SELECT 1 FROM people_links l WHERE l.person_key = p.person_key)').all()) if (linked.has(r.person_key)) added += add(r.person_key, 'connection', null);
+    for (const r of db.prepare('SELECT p.person_key FROM people p WHERE EXISTS (SELECT 1 FROM people_links l WHERE l.person_key = p.person_key)').all()) if (linked.has(r.person_key)) added += add(r.person_key, 'connection', null, [...linked.get(r.person_key)].sort()[0]);
   }
   // proven not accepted, or not known yet: off the desk, back on acceptance. Only once the owner has seen the counts and
   // switched includeUnconfirmed off; until then the gate holds them and they stay folded away
@@ -338,7 +340,7 @@ export async function list() {
   const cfg = config();
   const synced = sync(cfg);
   await loadAccountKeys().catch(() => {});
-  const [{ acting, cleared }, { draft, roleOf, firstName }, people, { affiliation }, { gate }, rt, psig] = await Promise.all([fresh('logins/state.js'),
+  const [{ cleared }, { draft, roleOf, firstName }, people, { affiliation }, { gate }, rt, psig] = await Promise.all([fresh('logins/state.js'),
     fresh('outreach/drafts.js'), ps.allPeople(), fresh('accounts/allocator.js'), fresh('outreach/gate.js'), fresh('recipient-time.js'), personSignals()]);
   const best = new Map();
   for (const p of people) if (!best.has(p.person_key) || (p.company_key && !best.get(p.person_key).company_key)) best.set(p.person_key, p);

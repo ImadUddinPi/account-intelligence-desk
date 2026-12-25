@@ -105,8 +105,12 @@ export async function candidates({ limit = 80, includeBelow = true, login = null
 
   const measured = acceptance(ps, vcfg.send?.guard?.minAgeDays ?? 14).archetype;
   const isTarget = (c) => !!c && (c.tier === 'target' || c.tier === 'secondary');
+  // people another login holds, and companies another login works, are not this login's to invite
+  const other = new Set(ps.owner.heldByOthers(login));
+  const elsewhere = new Set(ps.owner.workedByOthers(login));
   const list = [];
   for (const x of pool.values()) {
+    if (other.has(x.person_key)) continue;
     if (linked.has(x.person_key)) continue;
     const q = queue.get(x.person_key);
     if (q && q.state !== 'failed') continue;
@@ -114,6 +118,7 @@ export async function candidates({ limit = 80, includeBelow = true, login = null
     const comps = [...x.companies].map((k) => companies.get(k)).filter(Boolean);
     // main company: best tier, then score
     const main = comps.sort((a, b) => (isTarget(b) - isTarget(a)) || (b.tier === 'target') - (a.tier === 'target') || (b.score ?? 0) - (a.score ?? 0))[0] ?? {};
+    if (main.company_key && elsewhere.has(main.company_key)) continue;
     const region = rg.regionOf(x.location) ?? rg.companyRegion(main);
     if (region === 'OTHER' || (region && !regions.includes(region))) continue;
     const country = last(x.location) ?? last(main.location) ?? '?';

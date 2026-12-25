@@ -150,6 +150,16 @@ export async function systemLanes({ Q, say, notify, mods, SHADOW }) {
       say(`website people failed: ${String(e.message).split('\n')[0]}`);
     }
   }
+  // people nobody has a reason to hold any more are let go, once a night (src/logins/owner.js releaseDue)
+  if (!SHADOW && Q.kvGet('releaseDay') !== today && new Date().getHours() >= 3) {
+    Q.kvSet('releaseDay', today);
+    try {
+      const n = (await fresh('people-store.js')).owner.releaseDue();
+      if (n) say(`people: ${n} released, any login may invite them again`);
+    } catch (e) {
+      say(`releasing people failed: ${e.message.split('\n')[0]}`);
+    }
+  }
   await memoryCheck({ Q, say, notify, SHADOW });
   // nightly backup of the databases and the written copy, 14 days kept (src/backup.js)
   if (!SHADOW && Q.kvGet('backupDay') !== today && new Date().getHours() >= 2) {

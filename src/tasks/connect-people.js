@@ -26,14 +26,14 @@ export const connectBlocked = (ps, pace, login = logins.must()) => inv.blocked(p
 
 /** the invitation that should go out next, by the one selection order: your clicks, then the approved network plan,
  *  then the daily fill — { source, person } or { none: reason } (used by the conductor) */
-export async function nextInvite() {
+export async function nextInvite(login = logins.must()) {
   const ps = await fresh('people-store.js');
-  const due = ps.connectQueued(30);
+  const due = ps.connectQueued(30, { login });
   const button = due.find((p) => p.source === 'button' || p.source === 'manual');
   if (button) return { source: 'button', person: button, count: due.filter((p) => p.source === 'button').length };
   let why = null;
   for (const p of due.filter((x) => x.source === 'network')) {
-    const nb = await networkBlocked(ps, p, true);
+    const nb = await networkBlocked(ps, p, true, login);
     if (!nb) return { source: 'network', person: p };
     why = nb;
   }
@@ -263,13 +263,13 @@ export async function planFill(log = () => {}, login = logins.must()) {
   const end = atTime(f.to ?? '23:50');
   const start = new Date(Math.max(now.getTime() + 3 * 60000, atTime(f.from ?? '09:15').getTime()));
   // fill rows whose person record is gone can never be sent (connectQueued joins people): drop them so new picks replace them
-  const orphans = ps.db.prepare(`DELETE FROM connect_queue WHERE state = 'queued' AND source = 'fill' AND person_key NOT IN (SELECT person_key FROM people)`).run().changes;
+  const orphans = ps.db.prepare(`DELETE FROM connect_queue WHERE login = ? AND state = 'queued' AND source = 'fill' AND person_key NOT IN (SELECT person_key FROM people)`).run(login).changes;
   if (orphans) log(`fill: dropped ${orphans} planned without a person record`);
   // Phase E: unsent random picks from before the allocator give their place back (Focus / Watch come first now)
-  const legacy = ps.db.prepare(`DELETE FROM connect_queue WHERE state = 'queued' AND source = 'fill' AND reason LIKE 'daily fill (random)%'`).run().changes;
+  const legacy = ps.db.prepare(`DELETE FROM connect_queue WHERE login = ? AND state = 'queued' AND source = 'fill' AND reason LIKE 'daily fill (random)%'`).run(login).changes;
   if (legacy) log(`fill: ${legacy} random picks from before the allocator released`);
   // unsent fill rows (today's and older): they are re-spread below with the new ones
-  const old =ps.db.prepare(`SELECT person_key FROM connect_queue WHERE state = 'queued' AND source = 'fill'`).all().map((r) => r.person_key);
+  const old = ps.db.prepare(`SELECT person_key FROM connect_queue WHERE login = ? AND state = 'queued' AND source = 'fill'`).all(login).map((r) => r.person_key);
   // today's target from the allowance pacer: perDay plus what the last days left unused (computer off), within the
   // daily hard cap and the weekly room (src/control/allowances.js)
   const alw = await fresh('control/allowances.js').then((m) => m.invites(null, login)).catch(() => null);
@@ -282,11 +282,11 @@ export async function planFill(log = () => {}, login = logins.must()) {
   }
   // already planned today and still enough in the queue: leave it
   // planned for today = every queued fill row due by tonight, overdue ones included
-  const planned = ps.db.prepare(`SELECT count(*) n FROM connect_queue WHERE state = 'queued' AND source = 'fill' AND not_before <= ?`).get(end.toISOString()).n;
+  const planned = ps.db.prepare(`SELECT count(*) n FROM connect_queue WHERE login = ? AND state = 'queued' AND source = 'fill' AND not_before <= ?`).get(login, end.toISOString()).n;
   if (planned > want) {
     // more planned than today still allows (other invitations went out meanwhile): the latest ones move to tomorrow
     const tmr = atTime(f.from ?? '09:15', new Date(now.getTime() + 86400000));
-    const extra = ps.db.prepare(`SELECT person_key FROM connect_queue WHERE state = 'queued' AND source = 'fill' AND not_before <= ? ORDER BY not_before DESC LIMIT ?`).all(end.toISOString(), planned - want);
+    const extra = ps.db.prepare(`SELECT person_key FROM connect_queue WHERE login = ? AND state = 'queued' AND source = 'fill' AND not_before <= ? ORDER BY not_before DESC LIMIT ?`).all(login, end.toISOString(), planned - want);
     tx(ps.db, () => { for (const r of extra) ps.db.prepare('UPDATE connect_queue SET not_before = ? WHERE person_key = ?').run(tmr.toISOString(), r.person_key); });
     log(`fill: ${extra.length} moved to tomorrow (today's ${alw?.target ?? f.perDay ?? cap.day} would be exceeded)`);
     return { planned: 0, note: `${want} planned for today, ${extra.length} moved to tomorrow` };
@@ -304,8 +304,8 @@ export async function planFill(log = () => {}, login = logins.must()) {
   try {
     const al = await fresh('accounts/allocator.js');
     if (al.config().enabled !== false && exploreN > 0) {
-      const a = await al.allocate(exploreN, { excludeCompanies: usedCo, log });
-      const got = await al.queuePicks(a.picks);
+      const a = await al.allocate(exploreN, { excludeCompanies: usedCo, log, login });
+      const got = await al.queuePicks(a.picks, login);
       for (const k of got) fresh_.push(k);
       for (const x of a.picks) usedCo.add(x.account.company_key);
       exploreN = Math.max(0, exploreN - got.length);
@@ -319,14 +319,16 @@ export async function planFill(log = () => {}, login = logins.must()) {
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
   let explored = 0;
+  const work = await fresh('logins/work.js');
   for (const c of pool) {
     if (explored >= exploreN) break;
     if (usedCo.has(c.company)) continue;
     // champion-first rule: a random pick is never a decision-maker (no champion is connected at a random company)
     if (c.fit === 'Decision-maker') continue;
+    if ((await work.assign(c.company, login)) !== login) continue; // another login works this company
     usedCo.add(c.company);
     if (!ps.db.prepare('SELECT 1 FROM people WHERE person_key = ?').get(c.person_key)) ps.upsertBare(c.person_key, c.name, c.headline);
-    const r = ps.queueConnect(c.person_key, { source: 'fill', archetype: c.archetype, score: c.score, reason: `allocator: explore (random) ${c.reason}`, company_key: c.company });
+    const r = ps.queueConnect(c.person_key, { source: 'fill', archetype: c.archetype, score: c.score, reason: `allocator: explore (random) ${c.reason}`, company_key: c.company, login });
     if (r.ok && r.state === 'queued') {
       fresh_.push(c.person_key);
       explored++;
@@ -415,9 +417,9 @@ export async function sendInPlace(page, h, log, companyKey, { dry = false } = {}
   const [cs, ps, pace] = await Promise.all([fresh('company-store.js'), fresh('people-store.js'), fresh('pacing.js')]);
   const qt = await fresh('quota.js');
   const list = ps.db.prepare(`SELECT q.*, p.name FROM connect_queue q JOIN people p USING (person_key)
-    WHERE q.state = 'queued' AND (q.not_before IS NULL OR q.not_before <= ?) AND (q.company_key = ? OR EXISTS (SELECT 1 FROM people_links l WHERE l.person_key = q.person_key AND l.company_key = ?)
+    WHERE q.login = ? AND q.state = 'queued' AND (q.not_before IS NULL OR q.not_before <= ?) AND (q.company_key = ? OR EXISTS (SELECT 1 FROM people_links l WHERE l.person_key = q.person_key AND l.company_key = ?)
       OR EXISTS (SELECT 1 FROM seen_cards s WHERE s.person_key = q.person_key AND s.company_key = ?))
-    ORDER BY (q.source = 'button') DESC, q.score DESC`).all(new Date().toISOString(), companyKey, companyKey, companyKey);
+    ORDER BY (q.source = 'button') DESC, q.score DESC`).all(logins.must(), new Date().toISOString(), companyKey, companyKey, companyKey);
   let done = 0;
   const policy = await fresh('control/policy.js');
   for (const p of list) {
@@ -442,12 +444,12 @@ export async function sendInPlace(page, h, log, companyKey, { dry = false } = {}
     const btn = page.locator('[data-cc="inplace"]').first();
     await btn.scrollIntoViewIfNeeded().catch(() => {});
     await h.sleep(rand(1200, 3500));
-    ps.markConnect(p.person_key, 'sending');
+    if (!ps.markConnect(p.person_key, 'sending')) continue; // cancelled, or another login holds them now
     await h.humanClick(page, btn);
     await h.sleep(rand(1800, 3500));
     let r = await afterClick(page, h, false);
     if (!r) r = (await markCard(page, slug, p.name)).pending ? ['sent', null] : ['sent', 'sent from the People tab, "Pending" not seen'];
-    ps.db.prepare(`UPDATE connect_queue SET path = 'in_place', company_key = coalesce(company_key, ?) WHERE person_key = ?`).run(companyKey, p.person_key);
+    ps.db.prepare(`UPDATE connect_queue SET path = 'in_place', company_key = coalesce(company_key, ?) WHERE person_key = ? AND login = ?`).run(companyKey, p.person_key, logins.must());
     ps.markConnect(p.person_key, r[0], r[1]);
     qt.record('invite', 'in_place', p.person_key);
     log(`  connect ${p.name} (on the People tab): ${r[0]}${r[1] ? ` (${r[1]})` : ''}`);
@@ -498,7 +500,10 @@ export async function drainConnects(page, h, log, { max = 3, gap, source = null 
       log(`  (connect: next in ${Math.round(ms / 1000)}s)`);
       await h.sleep(ms);
     }
-    ps.markConnect(p.person_key, 'sending');
+    if (!ps.markConnect(p.person_key, 'sending')) {
+      log(`  connect ${p.name}: not sent, it was cancelled or another login holds them now`);
+      continue;
+    }
     let state, err;
     try {
       [state, err] = await sendOne(page, h, log, p, cs, pace);
@@ -519,7 +524,7 @@ export async function drainConnects(page, h, log, { max = 3, gap, source = null 
     }
     [state, err] = wentOutBefore(p, [state, err]);
     if (p.memberId) ps.db.prepare('UPDATE people SET member_id = coalesce(member_id, ?) WHERE person_key = ?').run(p.memberId, p.person_key);
-    ps.db.prepare(`UPDATE connect_queue SET path = 'profile', company_key = coalesce(company_key, ?) WHERE person_key = ?`).run(p.company ?? null, p.person_key);
+    ps.db.prepare(`UPDATE connect_queue SET path = 'profile', company_key = coalesce(company_key, ?) WHERE person_key = ? AND login = ?`).run(p.company ?? null, p.person_key, logins.must());
     ps.markConnect(p.person_key, state, err);
     log(`  connect ${p.name}: ${state}${err ? ` (${err})` : ''}`);
     done++;

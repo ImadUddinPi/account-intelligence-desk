@@ -248,6 +248,11 @@ export default async ({ page, h, log, args = {} }) => {
     });
   }
 
+  // a conversation this login has with somebody another login holds moves or contests them (src/logins/owner.js)
+  let moved = 0;
+  for (const k of talks.touched) if (ps.owner.reconcile(k, `${login} conversations`)) moved++;
+  talks.touched.clear();
+  if (moved) counts['moved or contested between logins'] = moved;
   const complete = !stopped && reached && items.size > 0;
   save(items.size, complete, stopped ?? (reached ? null : 'did not reach the last read'));
   const what = Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing new';

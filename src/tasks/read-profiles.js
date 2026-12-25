@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../settings.js';
 import { open } from '../db.js';
+import * as logins from '../logins.js';
 import { browser, fresh, Stop, Blocked, rand, chance } from '../net-browse.js';
 
 const SECTIONS = ['About', 'Experience', 'Education', 'Skills', 'Featured', 'Services', 'Licenses & certifications', 'Volunteering', 'Projects', 'Publications', 'Honors & awards', 'Languages', 'Recommendations', 'Organizations'];
@@ -32,7 +33,9 @@ export default async ({ page, h, log, args = {} }) => {
   const b = await browser('person-posts');
   const put = db.prepare('INSERT INTO person_notes (person_key, k, v, seen_at) VALUES (?,?,?,?) ON CONFLICT(person_key, k) DO UPDATE SET v = excluded.v, seen_at = excluded.seen_at');
   const since = new Date(Date.now() - (args.refreshDays ?? 14) * 86400000).toISOString();
+  const mine = await (await fresh('tasks/read-person-posts.js')).ownReading(logins.must());
   const todo = (args.people ?? []).map((k) => db.prepare('SELECT person_key, name, profile_url FROM people WHERE person_key = ?').get(k))
+    .filter((p) => mine(p?.person_key, db.prepare('SELECT company_key FROM people_links WHERE person_key = ? ORDER BY seen_at DESC LIMIT 1').get(p?.person_key ?? '')?.company_key)) // another login's people are its to open
     .filter((p) => p?.profile_url && !db.prepare("SELECT 1 FROM person_notes WHERE person_key = ? AND k = 'profile_top' AND seen_at >= ?").get(p.person_key, since));
   if (!todo.length) return { summary: 'profiles: nothing due' };
   const results = [];
