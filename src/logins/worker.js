@@ -25,7 +25,12 @@ const programOf = (login) => (login === logins.FIRST ? STABLE_EDGE : browserOf(l
 export async function browserRunning(login) {
   if (Date.now() - W.running.at < 15000) return W.running.v;
   const exe = path.basename(programOf(login)).replace(/'/g, '');
-  const lines = (await powershell(`Get-CimInstance Win32_Process -Filter "Name='${exe}'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }`)).toLowerCase().split(/\r?\n/).filter(Boolean);
+  // an answer that did not come, or processes whose command lines are not shown, say nothing: then it counts as open, so
+  // no second browser is ever started on a guess
+  const answer = await powershell(`$p = @(Get-CimInstance Win32_Process -Filter "Name='${exe}'" -ErrorAction Stop); 'seen ' + $p.Count + ' ' + @($p | Where-Object { $_.CommandLine }).Count; $p | Where-Object { $_.CommandLine -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }`);
+  const [, all, shown] = answer.match(/^seen (\d+) (\d+)/) ?? [];
+  if (all == null || (Number(all) > 0 && Number(shown) === 0)) return true;
+  const lines = answer.toLowerCase().split(/\r?\n/).slice(1).filter(Boolean);
   const own = (l) => browserOf(l).folder.toLowerCase();
   const v = login === logins.FIRST
     ? lines.some((x) => !/--headless/.test(x) && !logins.workable().some((l) => l.id !== login && x.includes(own(l.id))) && (!/--user-data-dir/.test(x) || x.includes(own(login))))
