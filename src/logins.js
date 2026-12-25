@@ -83,6 +83,10 @@ export function pathOf(id, name) {
 export const lockOf = (id) => pathOf(id, 'conductor.lock');
 export const systemLock = path.join(root, 'data', 'system.lock');
 
+/** added to every seed of a random-but-fixed-for-the-day choice, so two logins never pause and start at the same minutes;
+ *  nothing for the first login, whose days stay as they were */
+export const seedOf = (id) => (!id || id === FIRST ? '' : `|${id}`);
+
 /** the login tables in control.db; created here so every process finds them */
 export const TABLES = `
 CREATE TABLE IF NOT EXISTS logins (

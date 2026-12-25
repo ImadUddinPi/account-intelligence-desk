@@ -44,12 +44,15 @@ const safe = async (f, fallback = null) => {
   }
 };
 
-export async function opsState() {
+/** login: whose limits and work are shown at the top; without one, this process's, else the first that may act */
+export async function opsState(chosen = null) {
+  const st = await fresh('logins/state.js');
+  const login = st.acting(chosen) ?? st.cleared()[0] ?? null;
   const [pace, ps, cs, qt, cp] = await Promise.all([fresh('pacing.js'), fresh('people-store.js'), fresh('company-store.js'), fresh('quota.js'), fresh('tasks/connect-people.js')]);
   const inv = ps.inv;
   const pcfg = json(path.join(root, 'config', 'people-searches.json')) ?? {};
-  const q = pace.quietNow();
-  const toQuiet = pace.minutesToQuiet();
+  const q = pace.quietNow(undefined, null, login);
+  const toQuiet = pace.minutesToQuiet(undefined, null, login);
 
   // background runner: what each kind still has to do
   // what is left to do changes slowly and costs a full scan of companies and people: reuse it for 30 s
@@ -80,8 +83,8 @@ export async function opsState() {
   const planned = ps.db.prepare(`SELECT q.not_before AS at, q.source, p.name, q.person_key, q.reason FROM connect_queue q LEFT JOIN people p USING (person_key)
     WHERE q.state IN ${inv.sql(inv.IN_QUEUE)} AND q.source = 'fill' ORDER BY q.not_before`).all().filter((r) => !r.at || r.at < end.toISOString());
   const waiting = ps.db.prepare(`SELECT source, count(*) n FROM connect_queue WHERE state = 'queued' AND source <> 'fill' GROUP BY source`).all();
-  const counts = ps.connectCounts();
-  const plan = await safe(() => cp.todayTarget(), {});
+  const counts = ps.connectCounts(login);
+  const plan = await safe(() => cp.todayTarget(login), {});
 
   return {
     at: new Date().toISOString(),
@@ -89,15 +92,16 @@ export async function opsState() {
     problems: await safe(() => memo('ops.problems', codeStamp(), async () => (await fresh('problems.js')).problems(), { maxAgeMs: 15000 }), []),
     quiet: q ? { label: q.label, until: q.until } : null,
     minutesToQuiet: Number.isFinite(toQuiet) ? toQuiet : null,
-    cooldown: pace.cooldown(),
-    connectLimit: cp.connectLimit(),
-    peopleLimit: pace.peopleLimit(),
+    login,
+    cooldown: pace.cooldown(login),
+    connectLimit: cp.connectLimit(login),
+    peopleLimit: pace.peopleLimit(login),
     // the control plane: one conductor starts all browser work from one queue (docs/design/control-plane.md)
     runner: { pid: alive('conductor.lock'), log: tail(data('control.log'), 16), pending, conductor: true },
     fill: { pid: alive('conductor.lock'), cfg: pcfg.fill ?? {}, log: tail(data('control.log'), 40).filter((l) => /fill|invite/.test(l)).slice(-6) },
     queue: await safe(async () => {
       const Q = await import(pathToFileURL(path.join(root, 'src', 'control', 'queue.js')).href);
-      const plan = (await fresh('scheduler.js')).plan();
+      const plan = (await fresh('scheduler.js')).plan(login);
       return { running: Q.running(), queued: Q.queued().slice(0, 12), recent: Q.recent(10), plan: plan.nextRuns() };
     }),
     invitations: {
@@ -118,7 +122,7 @@ export async function opsState() {
       const due = (await fresh('tasks/accept-check.js')).dueChecks(ps).length;
       return { accepted: a.connected, pending: a.pending, notAccepted: a.gone, unknown: a.unknown, decided: a.decided, read: a.read, due, rate: a.rate == null ? null : Math.round(100 * a.rate) };
     }),
-    quota: await safe(() => qt.summary()),
+    quota: await safe(() => qt.summary(login)),
     // account coverage (docs/design/account-coverage.md): contacted accounts per ladder stage
     coverage: await safe(async () => {
       // one computation for both views: contacted accounts, and the Focus tier
@@ -139,8 +143,8 @@ export async function opsState() {
       return { stages: r.stages, byStage: r.stages.map((_, i) => r.accounts.filter((a) => a.stage === i).length), accounts: r.accounts.length, accepted: r.accounts.reduce((n, a) => n + a.counts.accepted, 0), focus };
     }),
     // allowance pacer: today's targets with catch-up, and how each allowance stands against its pace
-    allowances: await safe(async () => (await fresh('control/allowances.js')).summary()),
-    pages: { today: cs.viewsToday(), budget: pcfg.dailyPageBudget ?? null },
+    allowances: await safe(async () => (await fresh('control/allowances.js')).summary(login)),
+    pages: { today: cs.viewsToday(login), budget: pcfg.dailyPageBudget ?? null },
     nowLog: tail(data('now.log'), 8),
   };
 }

@@ -6,6 +6,7 @@
 //                 room; the gap between invitations shrinks (down to minGapFloorMinutes) when time is short
 //   page views    per day: dailyPageBudget + unused of the last carryDays days, at most maxFactor × base
 //   monthly views (people tabs / searches, profile re-checks): expected pace by day of month; behind = do it first
+// Every allowance is one login's: the functions take a login, by default this process's.
 // Nothing here opens pages: it only answers "how much today, how fast, what first". Settings: config/pacing.json
 // "allowances". Quiet windows (night, lunch, evening) are never skipped.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -64,20 +65,20 @@ const peopleDb = () => (pdb ??= open('people.db'));
 const companiesDb = () => (cdb ??= open('companies.db'));
 
 /** minutes between a and b that are outside quiet windows (by interval arithmetic) */
-export async function activeMinutes(a, b) {
+export async function activeMinutes(a, b, login = logins.must()) {
   const { pace } = await load();
   const lo = a.getTime();
   const hi = b.getTime();
   if (hi <= lo) return 0;
   let quiet = 0;
-  for (const [f, t] of pace.quietIntervals(a, b, pace.loadPacing())) quiet += Math.min(t, hi) - Math.max(f, lo);
+  for (const [f, t] of pace.quietIntervals(a, b, null, login)) quiet += Math.min(t, hi) - Math.max(f, lo);
   return Math.round((hi - lo - quiet) / 60000);
 }
 /** share of today's active minutes already behind us (0..1) */
-async function dayProgress(now = new Date()) {
+async function dayProgress(now = new Date(), login = logins.must()) {
   const s = startOf(now);
-  const total = await activeMinutes(s, new Date(s.getTime() + DAY));
-  return total ? (await activeMinutes(s, now)) / total : 1;
+  const total = await activeMinutes(s, new Date(s.getTime() + DAY), login);
+  return total ? (await activeMinutes(s, now, login)) / total : 1;
 }
 
 // ---------------------------------------------------------------- stretch days
@@ -93,53 +94,57 @@ const hash01 = (s) => {
 };
 const minute = () => Math.floor(Date.now() / 60000);
 /** the stretch-day answer, reused for 5 minutes (it only changes with the day and the hours worked) */
-export function stretch(now) {
-  if (now) return stretchBuild(now);
-  return memo('alw.stretch', `${codeStamp()}|${ymd(new Date())}|${Math.floor(Date.now() / 300000)}`, () => stretchBuild(new Date()));
+export function stretch(now, login = logins.must()) {
+  if (now) return stretchBuild(now, login);
+  return memo(`alw.stretch.${login}`, `${codeStamp()}|${ymd(new Date())}|${Math.floor(Date.now() / 300000)}`, () => stretchBuild(new Date(), login));
 }
-function stretchBuild(now) {
+function stretchBuild(now, login) {
   const cfg = settings().stretch;
   const day = ymd(now);
+  const draw = (k) => hash01(day + k + logins.seedOf(login)); // each login has its own long days
   const none = { active: false, day, hours: 0, picked: false, invitesExtra: 0, pagesFactor: 1, weekExtra: 0 };
   if (!cfg.enabled) return none;
   let hours = 0;
   try {
     const cdb2 = open('control.db');
-    const rows = cdb2.prepare("SELECT started_at FROM work WHERE started_at >= ? AND kind IN ('invite','people','companies','assets','network','jobs','posts','person-posts')").all(startOf(now).toISOString());
+    const rows = cdb2.prepare("SELECT started_at FROM work WHERE started_at >= ? AND login = ? AND kind IN ('invite','people','companies','assets','network','jobs','posts','person-posts')").all(startOf(now).toISOString(), login);
     hours = new Set(rows.map((r) => new Date(r.started_at).getHours())).size;
   } catch {}
-  const picked = (cfg.force ?? []).includes(day) || hash01(day + 'stretch') < cfg.chance; // force: dates the team chose by hand
+  const picked = (cfg.force ?? []).includes(day) || draw('stretch') < cfg.chance; // force: dates the team chose by hand
   const lerp = ([a, b], u) => a + (b - a) * u;
   const out = {
     active: picked && hours >= cfg.minHours,
     day,
     hours,
     picked,
-    invitesExtra: Math.floor(lerp(cfg.invitesExtra, hash01(day + 'inv')) + 0.5),
-    pagesFactor: Math.round(lerp(cfg.pagesFactor, hash01(day + 'pg')) * 100) / 100,
+    invitesExtra: Math.floor(lerp(cfg.invitesExtra, draw('inv')) + 0.5),
+    pagesFactor: Math.round(lerp(cfg.pagesFactor, draw('pg')) * 100) / 100,
     weekExtra: cfg.weekExtra,
   };
   // data/stretch.json is read by invitations.caps(); write it only when something in it changed
   const sig = JSON.stringify([out.active, out.day, out.invitesExtra, out.pagesFactor, out.weekExtra]);
-  if (day === ymd(new Date()) && state.stretchWritten !== sig) try {
-    writeFileSync(path.join(root, 'data', 'stretch.json'), JSON.stringify({ ...out, at: new Date().toISOString() }));
-    state.stretchWritten = sig;
+  state.stretchWritten ??= {};
+  if (day === ymd(new Date()) && state.stretchWritten[login] !== sig) try {
+    writeFileSync(logins.pathOf(login, 'stretch.json'), JSON.stringify({ ...out, at: new Date().toISOString() }));
+    state.stretchWritten[login] = sig;
   } catch {}
   return out;
 }
 
 // ---------------------------------------------------------------- invitations
 /** today's invitation target with catch-up, and how far apart they may go to make it */
-export const invites = (now) => (now ? invitesBuild(now) : memo('alw.invites', `${codeStamp()}|${version(peopleDb())}|${minute()}`, () => invitesBuild(new Date())));
-async function invitesBuild(now) {
+export const invites = (now, login = logins.must()) => (now ? invitesBuild(now, login) : memo(`alw.invites.${login}`, `${codeStamp()}|${version(peopleDb())}|${minute()}`, () => invitesBuild(new Date(), login)));
+async function invitesBuild(now, login) {
   const { inv } = await load();
   const cfg = settings().invites;
   const ps = json('config/people-searches.json');
-  const perDay = ps.fill?.perDay ?? 13;
-  const hardDay = ps.connectPerDay ?? 25;
-  const weekCap = ps.connectPerWeek ?? 90;
   const db = peopleDb();
-  const sentOn = (d) => db.prepare(`SELECT count(*) n FROM connect_queue WHERE state IN ${inv.sql(inv.SENT)} AND done_at >= ? AND done_at < ?`).get(startOf(d).toISOString(), new Date(startOf(d).getTime() + DAY).toISOString()).n;
+  const cap = inv.caps(db, login);
+  const own = logins.get(login).caps ?? {};
+  const hardDay = cap.day;
+  const perDay = Math.min(hardDay, own.perDay ?? ps.fill?.perDay ?? 13);
+  const weekCap = own.week ?? ps.connectPerWeek ?? 90;
+  const sentOn = (d) => inv.sentBetween(db, startOf(d).toISOString(), new Date(startOf(d).getTime() + DAY).toISOString(), login);
   let carry = 0;
   const days = [];
   for (let i = 1; i <= cfg.carryDays; i++) {
@@ -148,14 +153,14 @@ async function invitesBuild(now) {
     days.push({ day: ymd(d), sent: n });
     carry += Math.max(0, perDay - n);
   }
-  const c = inv.counts(db);
-  const st = Math.abs(now - Date.now()) < 60000 ? stretch() : stretch(now);
+  const c = inv.counts(db, login);
+  const st = Math.abs(now - Date.now()) < 60000 ? stretch(null, login) : stretch(now, login);
   const weekRoom = Math.max(0, weekCap + (st.active ? st.weekExtra : 0) - c.week);
   const extra = st.active ? st.invitesExtra : 0;
   const target = Math.min(hardDay, Math.floor(perDay * cfg.maxFactor) + extra, perDay + carry + extra, c.today + weekRoom);
   const left = Math.max(0, target - c.today);
   const end = atTime(ps.fill?.to ?? '23:50', now);
-  const minutesLeft = now < end ? await activeMinutes(now, end) : 0;
+  const minutesLeft = now < end ? await activeMinutes(now, end, login) : 0;
   const normalGap = ps.fill?.minGapMinutes ?? 8;
   // spread what is left over the active time left (with some slack), never closer than the floor
   const gap = left ? Math.max(cfg.minGapFloorMinutes, Math.min(normalGap, Math.floor((minutesLeft * 0.85) / left))) : normalGap;
@@ -163,24 +168,24 @@ async function invitesBuild(now) {
 }
 
 // ---------------------------------------------------------------- daily page views
-export const pages = (now) => (now ? pagesBuild(now) : memo('alw.pages', `${codeStamp()}|${version(companiesDb())}|${minute()}`, () => pagesBuild(new Date())));
-async function pagesBuild(now) {
+export const pages = (now, login = logins.must()) => (now ? pagesBuild(now, login) : memo(`alw.pages.${login}`, `${codeStamp()}|${version(companiesDb())}|${minute()}`, () => pagesBuild(new Date(), login)));
+async function pagesBuild(now, login) {
   const cfg = settings().pages;
-  const base = json('config/people-searches.json').dailyPageBudget ?? 260;
+  const base = logins.get(login).caps?.pagesPerDay ?? json('config/people-searches.json').dailyPageBudget ?? 260;
   const db = companiesDb();
-  const usedOn = (d) => db.prepare('SELECT sum(n) n FROM login_page_views WHERE day = ? AND login = ?').get(ymd(d), logins.current()).n ?? 0;
+  const usedOn = (d) => db.prepare('SELECT sum(n) n FROM login_page_views WHERE day = ? AND login = ?').get(ymd(d), login).n ?? 0;
   let carry = 0;
   for (let i = 1; i <= cfg.carryDays; i++) carry += Math.max(0, base - usedOn(new Date(startOf(now).getTime() - i * DAY + 3600000)));
-  const st = Math.abs(now - Date.now()) < 60000 ? stretch() : stretch(now);
+  const st = Math.abs(now - Date.now()) < 60000 ? stretch(null, login) : stretch(now, login);
   const cap = Math.round(Math.min(base * cfg.maxFactor, base + carry) * (st.active ? st.pagesFactor : 1));
   const used = usedOn(now);
-  const progress = await dayProgress(now);
+  const progress = await dayProgress(now, login);
   const expected = Math.round(cap * progress);
   return { base, carry, cap, factor: cap / base, used, expected, behind: cap ? Math.max(0, (expected - used) / cap) : 0, progress };
 }
 /** a kind's page budget today (companies has its own larger base; both scale by the same catch-up factor) */
-export async function pageCap(kind) {
-  const p = await pages();
+export async function pageCap(kind, login = logins.must()) {
+  const p = await pages(null, login);
   if (kind === 'companies') {
     const cb = json('config/company-searches.json').defaults?.dailyPageBudget ?? 300;
     return Math.round(Math.min(cb * settings().pages.maxFactor, cb + p.carry));
@@ -190,19 +195,19 @@ export async function pageCap(kind) {
 
 /** the page cap for a kind today: the batches (people, companies, assets) stop networkReserve pages before the day's cap,
  *  so the small network tasks (acceptance check, Sent-invitation tracker, inventory) always have pages left to run */
-export async function pageCapFor(kind) {
-  const cap = await pageCap(kind === 'companies' ? 'people' : kind); // one shared page counter: company searches stop where people searches do
+export async function pageCapFor(kind, login = logins.must()) {
+  const cap = await pageCap(kind === 'companies' ? 'people' : kind, login); // one shared page counter: company searches stop where people searches do
   return kind === 'network' ? cap : Math.max(0, cap - (settings().pages.networkReserve ?? 30));
 }
 
 // ---------------------------------------------------------------- monthly commercial-use shares
-export async function monthly(now) {
+export async function monthly(now, login = logins.must()) {
   const { qt } = await load();
-  if (now) return monthlyBuild(now, qt);
-  return memo('alw.monthly', `${codeStamp()}|${version(qt.db)}|${minute()}`, () => monthlyBuild(new Date(), qt));
+  if (now) return monthlyBuild(now, qt, login);
+  return memo(`alw.monthly.${login}`, `${codeStamp()}|${version(qt.db)}|${minute()}`, () => monthlyBuild(new Date(), qt, login));
 }
-function monthlyBuild(now, qt) {
-  const s = qt.summary();
+function monthlyBuild(now, qt, login) {
+  const s = qt.summary(login);
   const tz = json('config/visibility.json').quota?.monthTimeZone ?? 'America/Los_Angeles';
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(now).map((x) => [x.type, Number(x.value)]));
   const daysInMonth = new Date(p.year, p.month, 0).getDate();
@@ -219,20 +224,20 @@ function monthlyBuild(now, qt) {
 
 // ---------------------------------------------------------------- what the conductor does with it
 /** rest multiplier after a batch (1 = normal; smaller when today's pages are behind pace) and whether to skip a long break */
-export async function restAdvice() {
+export async function restAdvice(login = logins.must()) {
   const cfg = settings().rests;
-  const p = await pages();
+  const p = await pages(null, login);
   if (p.behind < cfg.behindFrom) return { factor: 1, skipLong: false, behind: p.behind };
   return { factor: Math.max(cfg.minFactor, 1 - p.behind * 2), skipLong: p.behind >= cfg.skipLongBreakFrom, behind: p.behind };
 }
 /** batch kinds to take first because their allowance is behind pace (people: monthly people share) */
-export async function behindKinds() {
-  const m = await monthly();
+export async function behindKinds(login = logins.must()) {
+  const m = await monthly(null, login);
   return m.people.behind >= settings().monthly.behindShare ? ['people'] : [];
 }
 
 /** everything, for the Operations page */
-export async function summary() {
-  const [i, p, m, r] = await Promise.all([invites(), pages(), monthly(), restAdvice()]);
+export async function summary(login = logins.must()) {
+  const [i, p, m, r] = await Promise.all([invites(null, login), pages(null, login), monthly(null, login), restAdvice(login)]);
   return { invites: i, pages: p, monthly: m, rests: r };
 }

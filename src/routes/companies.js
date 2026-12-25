@@ -31,8 +31,10 @@ export async function handle({ req, res, url, sendJson }) {
       return n + (((m(w.to) - m(w.from)) + 1440) % 1440) / 60;
     }, 0);
     const perDay = Math.max(1, Math.floor((24 - quietH) / 1.1));
-    const cd = pc.cooldown();
-    const quiet = pc.quietNow();
+    const st = await fresh('logins/state.js');
+    const login = st.acting(url.searchParams.get('login')) ?? st.cleared()[0]; // whose limits the page shows
+    const cd = pc.cooldown(login);
+    const quiet = pc.quietNow(undefined, null, login);
     const estimate = { pendingQueries: pendingQ, pendingAbout, batches, batchesPerDay: perDay, days: +(batches / perDay).toFixed(1), cooldown: cd, quiet: quiet ? { label: quiet.label, until: quiet.until } : null };
     // people at each company (compact), for the hover card and the detail panel
     const people = {};
@@ -52,7 +54,7 @@ export async function handle({ req, res, url, sendJson }) {
       });
     } catch {}
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ at: new Date().toISOString(), campaign: cfg.campaign, viewsToday: cs.viewsToday(), budget: d.dailyPageBudget ?? null, estimate, companies: rows, queries, people }));
+    res.end(JSON.stringify({ at: new Date().toISOString(), campaign: cfg.campaign, viewsToday: cs.viewsToday(login), budget: d.dailyPageBudget ?? null, estimate, companies: rows, queries, people }));
     return true;
   }
   return false;

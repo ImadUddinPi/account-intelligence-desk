@@ -246,7 +246,7 @@ export async function kpis() {
     unhiddenPerAccepted: Object.fromEntries(Object.entries(uplift).map(([d, u]) => [d, accepted ? u.unhidden / accepted : null])),
     coverage: cov,
     concentration: { archetype: top('archetype'), company: top('company_key') },
-    negative: { oldPending, closed: counts.closed ?? 0, limitHit: !!(await fresh('tasks/connect-people.js')).connectLimit() },
+    negative: { oldPending, closed: counts.closed ?? 0, limitHit: !!(await fresh('tasks/connect-people.js')).connectLimit(await asLogin()) },
     guard: await guardState(),
   };
 }

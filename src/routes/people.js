@@ -6,6 +6,12 @@ import { fresh, readBody, queueMod } from './util.js';
 import { unchanged } from './etag.js';
 import { FIRST } from '../logins.js';
 
+/** the login a page acts or looks as: the one it names, else the only one that may act. show: any will do to look at figures */
+const loginOf = async (chosen, show = false) => {
+  const st = await fresh('logins/state.js');
+  return st.acting(chosen) ?? (show ? st.cleared()[0] : null);
+};
+
 export async function handle({ req, res, url, sendJson }) {
   if (url.pathname === '/people') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
@@ -21,15 +27,16 @@ export async function handle({ req, res, url, sendJson }) {
     const pcfg = JSON.parse(readFileSync(path.join(root, 'config', 'people-searches.json'), 'utf8'));
     const left = (await pst.toVisit(pcfg, 100000)).length;
     const pc = await fresh('pacing.js');
+    const login = await loginOf(url.searchParams.get('login'), true); // whose limits the page shows
     const pause = pc.paused('people');
-    const q = pc.quietNow();
+    const q = pc.quietNow(undefined, null, login);
     const qt = await fresh('quota.js');
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
       at: new Date().toISOString(),
       people,
       statuses: pst.STATUSES,
-      progress: { ...pst.progress(), quota: qt.summary(), companiesLeft: left, viewsToday: cs.viewsToday(), budget: pcfg.dailyPageBudget, paused: !!pause, limit: pc.peopleLimit(), cooldown: pc.cooldown(), quiet: q ? { label: q.label, until: q.until } : null },
+      progress: { ...pst.progress(), quota: qt.summary(login), companiesLeft: left, viewsToday: cs.viewsToday(login), budget: pcfg.dailyPageBudget, paused: !!pause, limit: pc.peopleLimit(login), cooldown: pc.cooldown(login), quiet: q ? { label: q.label, until: q.until } : null },
     }));
     return true;
   }
@@ -60,16 +67,18 @@ export async function handle({ req, res, url, sendJson }) {
       pst.db.prepare(`DELETE FROM connect_queue WHERE person_key = ? AND state IN ${pst.inv.sql(pst.inv.CANCELABLE)}`).run(b.key);
       return reply(200, { ok: true, state: null }), true;
     }
-    const q = pst.queueConnect(b.key);
+    const login = await loginOf(b.login);
+    if (!login) return reply(400, { ok: false, error: 'choose a login first' }), true;
+    const q = pst.queueConnect(b.key, { login });
     if (!q.ok) return reply(400, q), true;
     if (q.state !== 'queued') return reply(200, { ...q, note: `already ${q.state}` }), true;
     // your click goes to the top of the work queue; the conductor sends it as soon as the running work reaches a
     // safe step (no separate path: same rules, same log)
-    const blocked = cp.connectBlocked(pst, pc);
+    const blocked = cp.connectBlocked(pst, pc, login);
     let note = blocked ? `queued — ${blocked}` : 'queued';
     if (!blocked) {
       const Q = await queueMod();
-      const r = Q.enqueue({ kind: 'invite', task: 'src/tasks/connect-people.js', args: { max: 8, source: 'button', ignoreQuiet: true }, priority: Q.PRIORITY.button, source: 'button', dedupe: 'invite-button' });
+      const r = Q.enqueue({ login, kind: 'invite', task: 'src/tasks/connect-people.js', args: { max: 8, source: 'button', ignoreQuiet: true }, priority: Q.PRIORITY.button, source: 'button', dedupe: 'invite-button' });
       Q.wake?.();
       note = Q.running() ? 'queued — goes out when the running work reaches a safe step' : `sending shortly (#${r.id})`;
     }
@@ -79,9 +88,10 @@ export async function handle({ req, res, url, sendJson }) {
     const pst = await fresh('people-store.js');
     const pc = await fresh('pacing.js');
     const cp = await fresh('tasks/connect-people.js');
+    const login = await loginOf(url.searchParams.get('login'), true);
     const states = Object.fromEntries([...pst.connectStates()].map(([k, v]) => [k, { state: v.state, at: v.done_at ?? v.requested_at, error: v.error }]));
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ states, counts: pst.connectCounts(), blocked: cp.connectBlocked(pst, pc) }));
+    res.end(JSON.stringify({ states, counts: pst.connectCounts(login), blocked: cp.connectBlocked(pst, pc, login) }));
     return true;
   }
   // ---------------------------------------------------------------- connect strategy (Network view)
@@ -102,16 +112,17 @@ export async function handle({ req, res, url, sendJson }) {
     const sub = url.pathname.slice('/api/network/'.length);
     if (sub === 'candidates') return reply(200, await ns.candidates({ limit: Number(url.searchParams.get('limit') ?? 60), login: url.searchParams.get('login') }));
     if (sub === 'kpis') return reply(200, await ns.kpis());
-    if (sub === 'quota') return reply(200, qt.summary());
+    if (sub === 'quota') return reply(200, qt.summary(await loginOf(url.searchParams.get('login'), true)));
     if (sub === 'plan') {
       const cp = await fresh('tasks/connect-people.js');
       const pc = await fresh('pacing.js');
-      const t = await cp.todayTarget();
-      return reply(200, { target: t.target, guard: t.guard, sentToday: { ...pst.sentToday(), companies: undefined }, counts: pst.connectCounts(), blocked: cp.connectBlocked(pst, pc), networkBlocked: await cp.networkBlocked(pst, null, true), quota: qt.summary() });
+      const login = await loginOf(url.searchParams.get('login'), true);
+      const t = await cp.todayTarget(login);
+      return reply(200, { target: t.target, guard: t.guard, sentToday: { ...pst.sentToday(login), companies: undefined }, counts: pst.connectCounts(login), blocked: cp.connectBlocked(pst, pc, login), networkBlocked: await cp.networkBlocked(pst, null, true, login), quota: qt.summary(login) });
     }
     if (sub === 'approve' && req.method === 'POST') {
       const b = await readBody();
-      const login = (await fresh('logins/state.js')).acting(b.login);
+      const login = await loginOf(b.login);
       if (!login) return reply(400, { ok: false, error: 'choose a login first' });
       const cands = new Map((await ns.candidates({ limit: 100000, login })).list.map((c) => [c.person_key, c]));
       const out = [];

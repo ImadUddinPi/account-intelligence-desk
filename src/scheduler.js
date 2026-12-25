@@ -7,6 +7,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './settings.js';
+import * as logins from './logins.js';
 
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -18,17 +19,17 @@ function seeded(str) {
 }
 
 /** Actual fire moment of entry@time on the day of `day`. */
-function fireAt(entry, time, day) {
+function fireAt(entry, time, day, seed = '') {
   const [hh, mm] = time.split(':').map(Number);
   const d = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm, 0);
-  const jitterMs = seeded(`${ymd(day)}|${entry.name}|${time}`) * (entry.jitterMinutes ?? 0) * 60_000;
+  const jitterMs = seeded(`${ymd(day)}|${entry.name}|${time}${seed}`) * (entry.jitterMinutes ?? 0) * 60_000;
   return new Date(d.getTime() + jitterMs);
 }
 
 const runsOn = (entry, day) => !entry.days || entry.days.includes(day.getDay()); // 0=Sun … 6=Sat
 
-/** a timetable over `file`, remembering what fired in `stateFile` */
-export function timetable(file, stateFile) {
+/** a timetable over `file`, remembering what fired in `stateFile`; seed: shifts the minutes (one per login) */
+export function timetable(file, stateFile, seed = '') {
   const load = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { entries: [] });
   const save = (s) => writeFileSync(file, JSON.stringify(s, null, 2) + '\n');
   const loadState = () => (existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : {});
@@ -46,7 +47,7 @@ export function timetable(file, stateFile) {
       if (!entry.enabled || !runsOn(entry, now)) continue;
       for (const time of entry.times ?? []) {
         const key = `${ymd(now)}|${entry.name}|${time}`;
-        const at = fireAt(entry, time, now);
+        const at = fireAt(entry, time, now, seed);
         const grace = (entry.graceMinutes ?? 90) * 60_000;
         if (!state[key] && now >= at && now - at <= grace) out.push({ entry, key, time });
       }
@@ -62,7 +63,7 @@ export function timetable(file, stateFile) {
         const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + add);
         if (!runsOn(entry, day)) continue;
         const times = (entry.times ?? [])
-          .map((t) => ({ t, at: fireAt(entry, t, day) }))
+          .map((t) => ({ t, at: fireAt(entry, t, day, seed) }))
           .filter(({ t, at }) => !state[`${ymd(day)}|${entry.name}|${t}`] && at > now)
           .sort((a, b) => a.at - b.at);
         if (times.length) next = times[0].at.toLocaleString('sv-SE').slice(0, 16);
@@ -80,5 +81,5 @@ export const saveSchedule = bridgeTable.save;
 export const markFired = bridgeTable.markFired;
 export const dueEntries = bridgeTable.dueEntries;
 export const nextRuns = bridgeTable.nextRuns;
-/** the conductor's timetable */
-export const plan = () => timetable(path.join(root, 'config', 'plan.json'), path.join(root, 'data', 'plan-state.json'));
+/** the workers' timetable: one set of entries, and each login fires them at its own minutes and remembers what it fired */
+export const plan = (login = logins.must()) => timetable(path.join(root, 'config', 'plan.json'), logins.pathOf(login, 'plan-state.json'), logins.seedOf(login));

@@ -109,7 +109,6 @@ export function acceptance(db, { since = null, until = null, where = () => true,
 }
 
 const cfgFile = path.join(root, 'config', 'people-searches.json');
-const limitFile = path.join(root, 'data', 'connect-limit.json');
 const cfg = () => {
   try {
     return JSON.parse(readFileSync(cfgFile, 'utf8'));
@@ -118,15 +117,27 @@ const cfg = () => {
   }
 };
 
-export function caps() {
+/** one login's caps: its own (data/logins.json caps) or the shared settings, and for an added login never more than its
+ *  ramp allows so soon after its first invitation */
+export function caps(db, login = logins.must()) {
+  const own = logins.get(login).caps ?? {};
   const c = cfg();
   // a long, randomly chosen day may stretch the weekly cap a little (allowances.stretch writes data/stretch.json)
   let wk = 0;
   try {
-    const s = JSON.parse(readFileSync(path.join(root, 'data', 'stretch.json'), 'utf8'));
+    const s = JSON.parse(readFileSync(logins.pathOf(login, 'stretch.json'), 'utf8'));
     if (s.active && s.day === new Date().toLocaleDateString('sv-SE')) wk = s.weekExtra ?? 0;
   } catch {}
-  return { day: c.connectPerDay ?? 25, week: (c.connectPerWeek ?? 90) + wk, fillPerDay: c.fill?.perDay ?? null, minGapMinutes: c.fill?.minGapMinutes ?? 8 };
+  const day = own.day ?? c.connectPerDay ?? 25;
+  const ramp = rampOf(db, login);
+  return { day: ramp == null ? day : Math.min(day, ramp), week: (own.week ?? c.connectPerWeek ?? 90) + wk, fillPerDay: own.perDay ?? c.fill?.perDay ?? null, minGapMinutes: c.fill?.minGapMinutes ?? 8, ramp };
+}
+/** an added login starts at a few invitations a day and may send a few more each week (AS7); null for the first login */
+export function rampOf(db, login) {
+  if (login === logins.FIRST) return null;
+  const { startPerDay, addPerWeek } = logins.registry().ramp;
+  const first = db.prepare(`SELECT min(at) t FROM invite_log WHERE login = ? AND voided_at IS NULL AND how = 'system'`).get(login).t;
+  return startPerDay + addPerWeek * (first ? Math.floor((Date.now() - new Date(first).getTime()) / (7 * 86400000)) : 0);
 }
 
 const dayStart = () => {
@@ -154,27 +165,31 @@ export function logSent(db, key, more = {}) {
 export const voidSent = (db, login, key, why) => db.prepare(`UPDATE invite_log SET voided_at = ?, void_why = ? WHERE id = (SELECT id FROM invite_log WHERE login = ? AND person_key = ? AND voided_at IS NULL ORDER BY at DESC LIMIT 1)`).run(new Date().toISOString(), why, login, key).changes;
 
 /** sent today / in the last 7 days (for the caps), queued now */
-export function counts(db) {
-  const q = (since) => db.prepare(`SELECT count(*) n FROM connect_queue WHERE state IN ${sql(SENT)} AND done_at >= ?`).get(since.toISOString()).n;
+export function counts(db, login = logins.current()) {
+  const q = (since) => db.prepare('SELECT count(*) n FROM invite_log WHERE voided_at IS NULL AND at >= ? AND (? IS NULL OR login = ?)').get(since.toISOString(), login, login).n;
   return {
     today: q(dayStart()),
     week: q(new Date(Date.now() - 7 * 86400000)),
-    queued: db.prepare(`SELECT count(*) n FROM connect_queue WHERE state IN ${sql(IN_QUEUE)}`).get().n,
+    queued: db.prepare(`SELECT count(*) n FROM connect_queue WHERE state IN ${sql(IN_QUEUE)} AND (? IS NULL OR login = ?)`).get(login, login).n,
   };
 }
 
-/** sent today, by source, and the companies invited today (one per company per day) */
-export function sentToday(db) {
-  const rows = db.prepare(`SELECT q.source, coalesce(q.company_key, (SELECT company_key FROM people_links l WHERE l.person_key = q.person_key LIMIT 1)) AS company
-    FROM connect_queue q WHERE q.state IN ${sql(SENT)} AND q.done_at >= ?`).all(dayStart().toISOString());
-  return { network: rows.filter((r) => r.source === 'network').length, all: rows.length, companies: new Set(rows.map((r) => r.company).filter(Boolean)) };
+/** sent today by this login, by source, and the companies any login invited someone at today (one per company per day) */
+export function sentToday(db, login = logins.current()) {
+  const rows = db.prepare(`SELECT i.login, i.source, coalesce(i.company_key, (SELECT company_key FROM connect_queue q WHERE q.person_key = i.person_key), (SELECT company_key FROM people_links l WHERE l.person_key = i.person_key LIMIT 1)) AS company
+    FROM invite_log i WHERE i.voided_at IS NULL AND i.at >= ?`).all(dayStart().toISOString());
+  const mine = rows.filter((r) => !login || r.login === login);
+  return { network: mine.filter((r) => r.source === 'network').length, all: mine.length, companies: new Set(rows.map((r) => r.company).filter(Boolean)) };
 }
 
-export const lastSentAt = (db) => db.prepare(`SELECT max(done_at) t FROM connect_queue WHERE state IN ${sql(SENT)} AND done_at IS NOT NULL`).get().t;
+export const lastSentAt = (db, login = logins.must()) => db.prepare('SELECT max(at) t FROM invite_log WHERE voided_at IS NULL AND login = ?').get(login).t;
+/** how many went out from this login between two moments */
+export const sentBetween = (db, from, to, login = logins.must()) => db.prepare('SELECT count(*) n FROM invite_log WHERE voided_at IS NULL AND login = ? AND at >= ? AND at < ?').get(login, from, to).n;
 
 /** LinkedIn said the weekly invitation limit is reached: no more tries until this time */
-export function connectLimit() {
-  // the limit is the account's: a marker written by the other system holds this one back too
+export const limitFileOf = (login = logins.must()) => logins.pathOf(login, 'connect-limit.json');
+export function connectLimit(login = logins.must()) {
+  const limitFile = limitFileOf(login);
   let own = null;
   try {
     if (existsSync(limitFile)) {
@@ -182,28 +197,29 @@ export function connectLimit() {
       own = new Date(l.until) > new Date() ? l : null;
     }
   } catch {}
-  return own ?? peerMarker('connect-limit.json');
+  // the limit is the account's: deal-flow-desk shares the first login, so its marker holds that one back too
+  return own ?? (login === logins.FIRST ? peerMarker('connect-limit.json') : null);
 }
 
 /** minimum gap since the last invitation of any kind: { ok, waitMs, lastAt }. gapMinutes: the allowance pacer's
  *  gap for today (shorter when time is short, src/control/allowances.js); default fill.minGapMinutes */
-export function spacing(db, gapMinutes = null) {
-  const gap = (gapMinutes ?? caps().minGapMinutes) * 60000;
-  const lastAt = lastSentAt(db);
+export function spacing(db, gapMinutes = null, login = logins.must()) {
+  const gap = (gapMinutes ?? caps(db, login).minGapMinutes) * 60000;
+  const lastAt = lastSentAt(db, login);
   const wait = lastAt ? new Date(lastAt).getTime() + gap - Date.now() : 0;
   return { ok: wait <= 0, waitMs: Math.max(0, wait), lastAt };
 }
 
 /** why invitations can't go out right now (null = they can); cooldown is the policy's, passed in */
-export function blocked(db, cooldown = null) {
-  const lim = connectLimit();
+export function blocked(db, cooldown = null, login = logins.must()) {
+  const lim = connectLimit(login);
   if (lim) return `LinkedIn invitation limit until ${new Date(lim.until).toLocaleString()}`;
   if (cooldown) return `LinkedIn cooldown until ${new Date(cooldown.until ?? cooldown).toLocaleString()}`;
-  const n = counts(db);
-  const cap = caps();
-  const peer = peerSent7d();
-  if (peer.total + n.week >= SHARED_WEEK) return `shared LinkedIn account: ${peer.by.map((x) => `${x.sent} from ${x.name}`).join(', ')} + ${n.week} from this one in 7 days (limit ${SHARED_WEEK})`;
-  if (n.today >= cap.day) return `daily cap reached (${n.today}/${cap.day})`;
+  const n = counts(db, login);
+  const cap = caps(db, login);
+  const peer = login === logins.FIRST ? peerSent7d() : null;
+  if (peer && peer.total + n.week >= SHARED_WEEK) return `shared LinkedIn account: ${peer.by.map((x) => `${x.sent} from ${x.name}`).join(', ')} + ${n.week} from this one in 7 days (limit ${SHARED_WEEK})`;
+  if (n.today >= cap.day) return `daily cap reached (${n.today}/${cap.day}${cap.ramp === cap.day ? ', a new login starts slowly' : ''})`;
   if (n.week >= cap.week) return `weekly cap reached (${n.week}/${cap.week})`;
   return null;
 }

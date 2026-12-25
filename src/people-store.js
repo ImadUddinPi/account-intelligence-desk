@@ -100,7 +100,7 @@ export const connectQueued = (limit = 50, { source = null } = {}) =>
       AND (q.not_before IS NULL OR q.not_before <= ?)
     ORDER BY (q.source = 'button') DESC, q.score DESC, q.requested_at LIMIT ?`).all(source, source, new Date().toISOString(), limit);
 /** network invitations sent today (for the daily plan) and companies already invited today */
-export const sentToday = () => inv.sentToday(db);
+export const sentToday = (login) => inv.sentToday(db, login);
 
 // ---------------------------------------------------------------- visibility capture (no extra pages)
 db.exec(`
@@ -282,7 +282,7 @@ export function markConnect(key, state, error = null) {
 }
 export const connectStates = () => new Map(db.prepare('SELECT * FROM connect_queue').all().map((r) => [r.person_key, r]));
 /** invitations sent today / in the last 7 days (for the daily and weekly caps) */
-export const connectCounts = () => inv.counts(db);
+export const connectCounts = (login) => inv.counts(db, login);
 
 /** canonical profile key from any /in/ href; null for anonymous "LinkedIn Member" cards */
 export function canonPerson(href) {

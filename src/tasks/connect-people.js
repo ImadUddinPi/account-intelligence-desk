@@ -12,18 +12,17 @@ import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
 import { tx } from '../db.js';
+import * as logins from '../logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const rand = (a, b) => a + Math.random() * (b - a);
 const chance = (p) => Math.random() < p;
-const limitFile = path.join(root, 'data', 'connect-limit.json');
 
 // caps, limit, counts and spacing: the one definition in src/control/invitations.js
 const inv = await fresh('control/invitations.js');
-const caps = () => inv.caps();
-export const connectLimit = () => inv.connectLimit();
+export const connectLimit = (login) => inv.connectLimit(login);
 /** why invitations can't go out right now (null = they can) */
-export const connectBlocked = (ps, pace) => inv.blocked(ps.db, pace.cooldown());
+export const connectBlocked = (ps, pace, login = logins.must()) => inv.blocked(ps.db, pace.cooldown(login), login);
 
 /** the invitation that should go out next, by the one selection order: your clicks, then the approved network plan,
  *  then the daily fill — { source, person } or { none: reason } (used by the conductor) */
@@ -173,7 +172,7 @@ async function afterClick(page, h, expectDialog) {
   const dialog = page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible').last();
   const dText = (await dialog.innerText().catch(() => '')) || '';
   if (/weekly invitation limit|reached the (weekly )?limit|too many invitations/i.test(dText)) {
-    writeFileSync(limitFile, JSON.stringify({ since: new Date().toISOString(), until: new Date(Date.now() + 4 * 86400000).toISOString(), reason: dText.slice(0, 200) }, null, 2));
+    writeFileSync(inv.limitFileOf(), JSON.stringify({ since: new Date().toISOString(), until: new Date(Date.now() + 4 * 86400000).toISOString(), reason: dText.slice(0, 200) }, null, 2));
     await page.keyboard.press('Escape');
     return ['failed', 'LinkedIn weekly invitation limit'];
   }
@@ -197,7 +196,7 @@ async function afterClick(page, h, expectDialog) {
   const after = await page.locator('main').innerText().catch(() => '');
   const toast = await page.locator('[role="alert"], .artdeco-toast-item').innerText().catch(() => '');
   if (/weekly invitation limit/i.test(after + toast)) {
-    writeFileSync(limitFile, JSON.stringify({ since: new Date().toISOString(), until: new Date(Date.now() + 4 * 86400000).toISOString(), reason: 'weekly invitation limit' }, null, 2));
+    writeFileSync(inv.limitFileOf(), JSON.stringify({ since: new Date().toISOString(), until: new Date(Date.now() + 4 * 86400000).toISOString(), reason: 'weekly invitation limit' }, null, 2));
     return ['failed', 'LinkedIn weekly invitation limit'];
   }
   if (/invitation (was )?sent|invitation to .* sent/i.test(toast)) return ['sent', null];
@@ -207,29 +206,29 @@ async function afterClick(page, h, expectDialog) {
 // ---------------------------------------------------------------- the daily plan for approved (network) invitations
 const vis = async () => (await fresh('quota.js')).loadVisibility();
 /** today's number of approved invitations: random within the weekday/weekend range, fixed for the day */
-export async function todayTarget() {
+export async function todayTarget(login = logins.must()) {
   const v = await vis();
   const d = new Date();
   const [lo, hi] = [0, 6].includes(d.getDay()) ? v.send?.weekendTarget ?? [0, 2] : v.send?.weekdayTarget ?? [4, 6];
-  const seed = [...d.toLocaleDateString('sv-SE')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const seed = [...(d.toLocaleDateString('sv-SE') + logins.seedOf(login))].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   let t = lo + (seed % (hi - lo + 1));
-  const g = await (await fresh('network-score.js')).guardState();
+  const g = await (await fresh('network-score.js')).guardState(login);
   if (g.state === 'halve') t = Math.floor(t / 2);
   if (g.state === 'stop') t = 0;
   return { target: t, guard: g };
 }
 /** why an approved (network) invitation can't go out now; null = it can. Your own Connect clicks skip this. */
-export async function networkBlocked(ps, p = null, viaProfile = true) {
+export async function networkBlocked(ps, p = null, viaProfile = true, login = logins.must()) {
   const v = await vis();
   const ns = await fresh('network-score.js');
   if (ns.groupsWindow(v)) return 'groups test running: approved invitations wait until the day-42 re-check';
-  const { target, guard } = await todayTarget();
+  const { target, guard } = await todayTarget(login);
   if (guard.state === 'stop') return guard.note;
-  const st = ps.sentToday();
+  const st = ps.sentToday(login);
   if (st.network >= target) return `today's plan done (${st.network}/${target})`;
   if (p?.company && st.companies.has(p.company) && (v.send?.maxPerCompanyPerDay ?? 1) <= 1) return 'someone at this company was already invited today';
   if (viaProfile) {
-    const qw = (await fresh('quota.js')).why('invite');
+    const qw = (await fresh('quota.js')).why('invite', login);
     if (qw) return qw;
   }
   return null;
@@ -253,12 +252,13 @@ const atTime = (hhmm, base = new Date()) => {
   d.setHours(hh, mm, 0, 0);
   return d;
 };
-export async function planFill(log = () => {}) {
+/** plans the day for one login; companies any login invited someone at today are left alone */
+export async function planFill(log = () => {}, login = logins.must()) {
   const f = fillCfg();
   if (f.enabled === false) return { planned: 0, note: 'fill disabled' };
   const [ps, pace, ns] = await Promise.all([fresh('people-store.js'), fresh('pacing.js'), fresh('network-score.js')]);
-  const cap = caps();
-  const n = ps.connectCounts();
+  const cap = inv.caps(ps.db, login);
+  const n = ps.connectCounts(login);
   const now = new Date();
   const end = atTime(f.to ?? '23:50');
   const start = new Date(Math.max(now.getTime() + 3 * 60000, atTime(f.from ?? '09:15').getTime()));
@@ -272,8 +272,8 @@ export async function planFill(log = () => {}) {
   const old =ps.db.prepare(`SELECT person_key FROM connect_queue WHERE state = 'queued' AND source = 'fill'`).all().map((r) => r.person_key);
   // today's target from the allowance pacer: perDay plus what the last days left unused (computer off), within the
   // daily hard cap and the weekly room (src/control/allowances.js)
-  const alw = await fresh('control/allowances.js').then((m) => m.invites()).catch(() => null);
-  const want = Math.max(0, (alw?.target ?? Math.min(f.perDay ?? cap.day, cap.day, cap.week - n.week)) - n.today);
+  const alw = await fresh('control/allowances.js').then((m) => m.invites(null, login)).catch(() => null);
+  const want = Math.max(0, (alw?.target ?? Math.min(cap.fillPerDay ?? cap.day, cap.day, cap.week - n.week)) - n.today);
   if (start >= end || !want) {
     // nothing more today: push leftovers to tomorrow's window
     const tmr = atTime(f.from ?? '09:15', new Date(now.getTime() + 86400000));
@@ -297,7 +297,7 @@ export async function planFill(log = () => {}) {
     return !(r.not_before >= now.toISOString() && r.not_before <= end.toISOString());
   });
   // new picks: the allocator (Phase E: Focus / Watch by waves) first, then Explore = the random pick
-  const st = ps.sentToday();
+  const st = ps.sentToday(login);
   const usedCo = new Set([...st.companies, ...ps.db.prepare(`SELECT company_key FROM connect_queue WHERE state = 'queued' AND source = 'fill' AND company_key IS NOT NULL`).all().map((r) => r.company_key)]);
   const fresh_ = [];
   let exploreN = Math.max(0, want - planned - keys.length);
@@ -313,7 +313,7 @@ export async function planFill(log = () => {}) {
   } catch (e) {
     log(`allocator failed (random fill instead): ${e.message.split('\n')[0]}`);
   }
-  const pool = (await ns.candidates({ limit: 2000, includeBelow: false })).list.filter((c) => c.company && !usedCo.has(c.company));
+  const pool = (await ns.candidates({ limit: 2000, includeBelow: false, login })).list.filter((c) => c.company && !usedCo.has(c.company));
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -335,7 +335,7 @@ export async function planFill(log = () => {}) {
   const all = [...keys, ...fresh_].slice(0, Math.max(0, want - planned));
   // slots: evenly spread over the free minutes, each moved randomly within its share, never in a quiet window
   const free = [];
-  for (let t = start.getTime(); t < end.getTime(); t += 60000) if (!pace.quietNow(new Date(t))) free.push(t);
+  for (let t = start.getTime(); t < end.getTime(); t += 60000) if (!pace.quietNow(new Date(t), null, login)) free.push(t);
   if (!free.length) return { planned: 0, note: 'no free minutes left today' };
   const share = free.length / Math.max(1, all.length);
   const minGap = (alw?.gapMinutes ?? f.minGapMinutes ?? 8) * 60000;

@@ -14,6 +14,7 @@
     "backup": "node scripts/backup.js",
     "config:check": "node scripts/config-check.js",
     "conductor": "node --max-semi-space-size=1 scripts/conductor.js",
+    "stop": "node scripts/stop.js",
     "hold": "node scripts/now.js hold",
     "resume": "node scripts/now.js resume",
     "focus": "node scripts/focus-account.js",

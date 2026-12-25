@@ -27,6 +27,11 @@ export function loadVisibility() {
   }
 }
 const qcfg = () => loadVisibility().quota ?? {};
+// The allowance is one login's: the one passed, else this process's; in a process without a login, all of them together.
+// A login may have its own plan (data/logins.json caps.monthly), when its account allows more or less.
+const who = (login) => login ?? logins.current();
+const planOf = (login) => (login ? logins.get(login).caps?.monthly : null) ?? qcfg().plan ?? { people: 220, recheck: 50, invite: 40, reserve: 30 };
+const MINE = '(? IS NULL OR login = ?)';
 
 function tzParts(d, tz) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d).map((x) => [x.type, x.value]));
@@ -45,9 +50,10 @@ export function record(share, pageClass, ref = null, login = null) {
 }
 
 /** views that used the allowance this month, by share; use past a share's plan is shown as reserve */
-export function used(month = monthKey()) {
-  const plan = qcfg().plan ?? { people: 220, recheck: 50, invite: 40, reserve: 30 };
-  const raw = Object.fromEntries(q(db, 'SELECT share, count(*) n FROM quota WHERE month = ? AND counts = 1 GROUP BY share').all(month).map((r) => [r.share, r.n]));
+export function used(month = monthKey(), login = null) {
+  const l = who(login);
+  const plan = planOf(l);
+  const raw = Object.fromEntries(q(db, `SELECT share, count(*) n FROM quota WHERE month = ? AND counts = 1 AND ${MINE} GROUP BY share`).all(month, l, l).map((r) => [r.share, r.n]));
   const out = { people: 0, recheck: 0, invite: 0, reserve: 0, other: 0, total: 0 };
   for (const [s, n] of Object.entries(raw)) {
     out.total += n;
@@ -61,26 +67,28 @@ export function used(month = monthKey()) {
 }
 
 /** null when the share may use another view; otherwise why not */
-export function why(share) {
+export function why(share, login = null) {
   const qc = qcfg();
-  const plan = qc.plan ?? { people: 220, recheck: 50, invite: 40, reserve: 30 };
+  const l = who(login);
+  const plan = planOf(l);
   if (!plan[share]) return null; // no plan (or 0): this share's pages don't use the allowance
-  const u = used();
-  const raw = q(db, 'SELECT count(*) n FROM quota WHERE month = ? AND counts = 1 AND share = ?').get(monthKey(), share).n;
+  const u = used(monthKey(), l);
+  const rawOf = (s) => q(db, `SELECT count(*) n FROM quota WHERE month = ? AND counts = 1 AND share = ? AND ${MINE}`).get(monthKey(), s, l, l).n;
+  const raw = rawOf(share);
   if (raw < plan[share]) return null;
   const opens = qc.reserveOpensDay ?? 22;
   if (dayOfMonth() < opens) return `${share} share used ${raw}/${plan[share]} this month; the reserve opens on the ${opens}th`;
   if (u.reserve >= (plan.reserve ?? 0)) return `${share} share and reserve used up this month (${u.total} views)`;
   // the people search has first call on the reserve
   if (share !== 'people') {
-    const peopleRaw = q(db, 'SELECT count(*) n FROM quota WHERE month = ? AND counts = 1 AND share = ?').get(monthKey(), 'people').n;
+    const peopleRaw = rawOf('people');
     if (peopleRaw >= plan.people && (plan.reserve ?? 0) - u.reserve < 10) return `reserve kept for the people search (${u.reserve}/${plan.reserve} used)`;
   }
   return null;
 }
-export const allowed = (share) => !why(share);
+export const allowed = (share, login = null) => !why(share, login);
 
-export function summary() {
-  const qc = qcfg();
-  return { month: monthKey(), plan: qc.plan ?? {}, used: used(), blocked: { people: why('people'), recheck: why('recheck'), invite: why('invite') } };
+export function summary(login = null) {
+  const l = who(login);
+  return { month: monthKey(), plan: planOf(l), used: used(monthKey(), l), blocked: { people: why('people', l), recheck: why('recheck', l), invite: why('invite', l) } };
 }

@@ -5,6 +5,7 @@ import { existsSync, readFileSync, statSync, openSync, readSync, closeSync } fro
 import { pathToFileURL } from 'node:url';
 import { root } from './settings.js';
 import { codeStamp } from './stamp.js';
+import * as logins from './logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const data = (f) => path.join(root, 'data', f);
@@ -89,22 +90,24 @@ export async function problems({ hours = 24 } = {}) {
     if (bad.length) out.push({ level: 'bad', text: `rows without a login: ${bad.map(([k, v]) => `${v} ${k}`).join(', ')}` });
   } catch {} // the desk has not been opened yet
 
-  // LinkedIn limit markers (own or the other system's)
-  try {
+  // LinkedIn limit markers, per login (the first login's also from the other system)
+  const working = await fresh('logins/state.js').then((m) => m.cleared()).catch(() => []);
+  const of = (l) => (logins.ids().length > 1 ? `${logins.labelOf(l)}: ` : '');
+  for (const l of working) try {
     const inv = await fresh('control/invitations.js');
-    const cl = inv.connectLimit?.();
-    if (cl) out.push({ level: 'bad', text: `LinkedIn invitation limit marker is set${cl.until ? ` until ${cl.until}` : ''}${cl.reason ? `: ${cl.reason}` : ''}` });
+    const cl = inv.connectLimit(l);
+    if (cl) out.push({ level: 'bad', text: `${of(l)}LinkedIn invitation limit marker is set${cl.until ? ` until ${cl.until}` : ''}${cl.reason ? `: ${cl.reason}` : ''}` });
   } catch {}
-  try {
-    const pl = (await fresh('pacing.js')).peopleLimit?.();
-    if (pl) out.push({ level: 'bad', text: `LinkedIn page-view limit marker is set${pl.until ? ` until ${pl.until}` : ''}` });
+  for (const l of working) try {
+    const pl = (await fresh('pacing.js')).peopleLimit(l);
+    if (pl) out.push({ level: 'bad', text: `${of(l)}LinkedIn page-view limit marker is set${pl.until ? ` until ${pl.until}` : ''}` });
   } catch {}
 
   // the shared weekly ceiling across both systems
   try {
     const sa = await fresh('control/shared-account.js');
     const ps = await fresh('people-store.js');
-    const own = ps.connectCounts?.().week ?? 0;
+    const own = ps.connectCounts(logins.FIRST).week ?? 0; // only the first login is shared with deal-flow-desk
     const L = sa.ledger(own);
     if (L.left <= 0) out.push({ level: 'warn', text: `shared weekly invitation ceiling reached: ${L.combined7d} of ${L.weekCeiling} (${L.peers.map((p) => `${p.name} ${p.sent}`).join(', ')} + this system ${own})` });
     else if (L.left <= 10) out.push({ level: 'warn', text: `shared weekly invitations nearly used: ${L.left} left of ${L.weekCeiling}` });
