@@ -1,12 +1,12 @@
 // Reads your own Connections list (My Network -> Connections, "Recently added" first) into people.db
-// my_connections (docs/design/connect-strategy-spec.md §5). Read-only. Browsing your own 1st-degree connections
+// login_connections, for the login whose browser runs this (docs/design/connect-strategy-spec.md §5). Read-only. Browsing your own 1st-degree connections
 // doesn't use the monthly commercial-use allowance (LinkedIn help a564226).
 // Each run reads from the top until it meets `knownStop` already-stored connections in a row; the first full
 // inventory is spread over days (`maxRounds` scroll rounds per run, plus "Show more" clicks).
 // Full mode (args.mode 'full', weekly in config/plan.json): no early stop, reads to the end of the list. Every read is
 // recorded in inventory_reads. It counts as complete only when it reached the end of the list and holds as many people
 // as the page says you have; only a complete read can prove that an invitation was not accepted.
-// Effects: people.degree -> '1st'; invitations in sent/pending/left_sent -> 'accepted'.
+// Effects: person_login says connected; this login's invitations in sent/pending/left_sent -> 'accepted'.
 //   args: { mode: 'short' | 'full', maxRounds: 10, knownStop: 5, ignoreQuiet: true }
 import * as logins from '../logins.js';
 import { browser, readCards, agoToDate, fresh, rand, chance } from '../net-browse.js';
@@ -20,7 +20,7 @@ export default async ({ page, h, log, args = {} }) => {
   const knownStop = full ? Infinity : args.knownStop ?? 5;
   const endAfter = full ? 4 : 2; // rounds without a new person before we call it the end of the list
   const startedAt = new Date().toISOString();
-  const known = new Set(ps.db.prepare('SELECT slug FROM my_connections').all().map((r) => r.slug));
+  const known = new Set(ps.db.prepare('SELECT slug FROM login_connections WHERE login = ?').all(login).map((r) => r.slug));
   const firstRun = known.size === 0;
   const found = new Map();
   let stopped = null;
@@ -79,17 +79,16 @@ export default async ({ page, h, log, args = {} }) => {
   let accepted = 0;
   for (const c of found.values()) {
     const isNew = !known.has(c.key);
-    ps.db.prepare(`INSERT INTO my_connections (slug, name, headline, first_seen, last_seen, connected_on, member_id) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(slug) DO UPDATE SET last_seen = excluded.last_seen, name = coalesce(excluded.name, name), headline = coalesce(excluded.headline, headline),
-        connected_on = coalesce(connected_on, excluded.connected_on), member_id = coalesce(excluded.member_id, member_id)`).run(c.key, c.name, c.headline, now, now, agoToDate(c.when), c.member ?? null);
+    ps.db.prepare(`INSERT INTO login_connections (login, slug, name, headline, first_seen, last_seen, connected_on, member_id) VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(login, slug) DO UPDATE SET last_seen = excluded.last_seen, name = coalesce(excluded.name, name), headline = coalesce(excluded.headline, headline),
+        connected_on = coalesce(connected_on, excluded.connected_on), member_id = coalesce(excluded.member_id, member_id)`).run(login, c.key, c.name, c.headline, now, now, agoToDate(c.when), c.member ?? null);
     if (isNew) fresh1++;
-    ps.db.prepare(`UPDATE people SET degree = '1st' WHERE person_key = ?`).run(c.key);
-    ps.db.prepare(`UPDATE seen_cards SET degree = '1st' WHERE person_key = ?`).run(c.key);
-    const r = ps.db.prepare(`UPDATE connect_queue SET state = 'accepted', accepted_at = coalesce(accepted_at, ?) WHERE person_key = ? AND state IN ${ps.inv.sql(ps.inv.CHECKABLE)}`).run(agoToDate(c.when) ?? now, c.key);
+    ps.connectedBy(login, c.key, agoToDate(c.when));
+    const r = ps.db.prepare(`UPDATE connect_queue SET state = 'accepted', accepted_at = coalesce(accepted_at, ?) WHERE person_key = ? AND login = ? AND state IN ${ps.inv.sql(ps.inv.CHECKABLE)}`).run(agoToDate(c.when) ?? now, c.key, login);
     accepted += r.changes;
     if (r.changes) ps.inv.logSent(ps.db, c.key); // found already pending: it went out by hand
   }
-  const total = ps.db.prepare('SELECT count(*) n FROM my_connections').get().n;
+  const total = ps.db.prepare('SELECT count(*) n FROM login_connections WHERE login = ?').get(login).n;
   // recorded last, so nobody is judged gone before the people just read are stored
   ps.db.prepare('INSERT INTO inventory_reads (started_at, finished_at, mode, rows, page_total, complete, stopped, login) VALUES (?,?,?,?,?,?,?,?)').run(
     startedAt, new Date().toISOString(), full ? 'full' : 'short', found.size, pageTotal, complete ? 1 : 0, stopped, login);

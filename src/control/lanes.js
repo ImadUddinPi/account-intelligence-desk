@@ -8,6 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root, settings } from '../settings.js';
 import { codeStamp } from '../stamp.js';
+import * as logins from '../logins.js';
 import { FLAGS } from '../node-flags.js';
 import { state } from '../state.js';
 
@@ -143,10 +144,10 @@ export async function runLanes({ Q, say, notify, mods, SHADOW }) {
       const hour = new Date().getHours();
       if (cfg.enabled && hour >= cfg.fromHour && hour < cfg.toHour) {
         const { db } = await fresh('people-store.js');
-        const last = new Date(Math.max(new Date(db.prepare('SELECT max(started_at) t FROM conversation_reads').get().t ?? 0), Number(Q.kvGet('conversations') ?? 0)));
+        const last = new Date(Math.max(new Date(db.prepare('SELECT max(started_at) t FROM conversation_reads WHERE login = ?').get(logins.must()).t ?? 0), Number(Q.kvGet('conversations') ?? 0)));
         let paste = null;
         try {
-          paste = db.prepare(`SELECT min(pasted_at) t FROM outreach_channel WHERE pasted_at > ?`).get(last.toISOString()).t;
+          paste = db.prepare(`SELECT min(pasted_at) t FROM outreach_channel WHERE pasted_at > ? AND login = ?`).get(last.toISOString(), logins.must()).t;
         } catch {} // the desk has not been opened yet
         const [lo, hi] = cfg.afterPasteMinutes;
         const wait = paste ? lo + (new Date(paste).getSeconds() / 60) * (hi - lo) : 0;

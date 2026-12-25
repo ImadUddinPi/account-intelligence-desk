@@ -12,6 +12,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../settings.js';
+import * as logins from '../logins.js';
 import { browser, fresh, rand, chance } from '../net-browse.js';
 
 const H = 3600000;
@@ -24,12 +25,12 @@ const cfgOf = () => {
 };
 
 /** invitations whose next check is due: first at 24 h, then daily for 2 weeks, every 3 days to 30 days, weekly to 90 */
-export function dueChecks(ps, cfg = cfgOf(), now = Date.now()) {
+export function dueChecks(ps, cfg = cfgOf(), now = Date.now(), login = logins.current()) {
   const first = (cfg.firstAfterHours ?? 24) * H;
   const rows = ps.db.prepare(`SELECT q.person_key, q.state, q.done_at, q.check_at, q.checks, p.name, p.profile_url FROM connect_queue q LEFT JOIN people p USING (person_key)
-    WHERE q.state IN ${ps.inv.sql(ps.inv.CHECKABLE)} AND q.done_at IS NOT NULL AND coalesce(q.check_result, '') <> 'not_accepted'`).all();
+    WHERE q.state IN ${ps.inv.sql(ps.inv.CHECKABLE)} AND q.done_at IS NOT NULL AND coalesce(q.check_result, '') <> 'not_accepted' AND (? IS NULL OR q.login = ?)`).all(login, login);
   // proven gone by a complete read of your connections: nothing left to check
-  const known = ps.inv.answers(ps.db);
+  const known = ps.inv.answers(ps.db, login);
   return rows.filter((r) => {
     if (known.get(r.person_key)?.state === 'gone') return false;
     const age = now - new Date(r.done_at).getTime();
@@ -43,7 +44,8 @@ export function dueChecks(ps, cfg = cfgOf(), now = Date.now()) {
 export default async ({ page, h, log, args = {} }) => {
   const ps = await fresh('people-store.js');
   const cfg = cfgOf();
-  const due = args.force ? dueChecks(ps, { ...cfg, firstAfterHours: 0 }) : dueChecks(ps, cfg);
+  const login = logins.must(args.__login, 'the acceptance check');
+  const due = args.force ? dueChecks(ps, { ...cfg, firstAfterHours: 0 }, Date.now(), login) : dueChecks(ps, cfg, Date.now(), login);
   if (!due.length) return { summary: 'accept check: nothing due (each invitation is first checked 24 h after sending)' };
   log(`accept check: ${due.length} invitation(s) due`);
   const sub = { page, h, log, args: { ...args, kind: 'network' } };
@@ -64,7 +66,7 @@ export default async ({ page, h, log, args = {} }) => {
   const rc = profilesCount ? await fresh('control/allowances.js').then((m) => m.monthly()).then((m) => m.recheck).catch(() => null) : null;
   const perRun = args.profiles ?? (rc && rc.behind >= 0.1 ? Math.min(12, Math.max(cfg.profilesPerRun ?? 5, rc.perDayLeft)) : cfg.profilesPerRun ?? 5);
   // a complete read of your connections in the last 8 days answers everyone at once: no profile pages then
-  const lastFull = ps.inv.evidence(ps.db).read;
+  const lastFull = ps.inv.evidence(ps.db, login).read;
   const covered = lastFull && Date.now() - new Date(lastFull).getTime() < 8 * 24 * H;
   const unclear = covered ? [] : due.filter((r) => ['left_sent', 'closed'].includes(stateOf(r.person_key)) && r.profile_url).slice(0, perRun);
   const viaProfile = new Map();
@@ -117,7 +119,7 @@ export default async ({ page, h, log, args = {} }) => {
     if (pv === 'accepted' && st !== 'accepted') {
       ps.db.prepare(`UPDATE connect_queue SET state = 'accepted', accepted_at = coalesce(accepted_at, ?) WHERE person_key = ?`).run(now, r.person_key);
       ps.inv.logSent(ps.db, r.person_key);
-      ps.db.prepare(`UPDATE people SET degree = '1st' WHERE person_key = ?`).run(r.person_key);
+      ps.connectedBy(login, r.person_key, now);
       st = 'accepted';
     } else if (pv === 'pending') {
       ps.db.prepare(`UPDATE connect_queue SET state = 'sent' WHERE person_key = ?`).run(r.person_key);

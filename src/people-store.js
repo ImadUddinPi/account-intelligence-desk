@@ -224,7 +224,7 @@ function saveSeen1(cards, companyKey, login) {
   for (const p of cards) {
     const k = canonPerson(p.url);
     if (!k) continue;
-    st.run(k.key, companyKey, p.name ?? null, p.headline ?? null, p.location ?? null, p.degree ?? null, p.mutual ?? null, p.memberId ?? null, now, now, login);
+    st.run(k.key, companyKey, p.name ?? null, p.headline ?? null, p.location ?? null, login === logins.FIRST ? p.degree ?? null : null, login === logins.FIRST ? p.mutual ?? null : null, p.memberId ?? null, now, now, login);
     seenBy(login, k.key, p, now);
     n++;
   }
@@ -237,14 +237,28 @@ export function seenBy(login, key, { degree = null, mutual = null }, at = new Da
     ON CONFLICT(login, person_key) DO UPDATE SET degree = coalesce(excluded.degree, degree), mutual = coalesce(excluded.mutual, mutual), seen_at = excluded.seen_at`).run(login, key, degree, mutual, at);
 }
 
+/** this login is connected to the person (its own list or their profile said so) */
+export function connectedBy(login, key, on = null) {
+  db.prepare(`INSERT INTO person_login (login, person_key, degree, connected, connected_on, seen_at) VALUES (?,?,'1st',1,?,?)
+    ON CONFLICT(login, person_key) DO UPDATE SET degree = '1st', connected = 1, connected_on = coalesce(connected_on, excluded.connected_on), seen_at = excluded.seen_at`).run(login, key, on, new Date().toISOString());
+  if (login !== logins.FIRST) return; // people.degree and seen_cards.degree stay what the first login saw; no decision reads them
+  db.prepare(`UPDATE people SET degree = '1st' WHERE person_key = ?`).run(key);
+  db.prepare(`UPDATE seen_cards SET degree = '1st' WHERE person_key = ?`).run(key);
+}
+/** an invitation to the person was on this login's Sent page */
+export function onSentOf(login, key, sentAt, at) {
+  db.prepare(`INSERT INTO person_login (login, person_key, invited_at, last_on_sent) VALUES (?,?,?,?)
+    ON CONFLICT(login, person_key) DO UPDATE SET invited_at = coalesce(invited_at, excluded.invited_at), last_on_sent = excluded.last_on_sent`).run(login, key, sentAt, at);
+}
+
 /** the person named in a "X is a mutual connection" / "X, Y and 3 other mutual connections" line */
 export const mutualName = (line) =>
   /mutual/i.test(line ?? '') ? String(line).replace(/ (is a|are) mutual.*$/i, '').replace(/,? and \d+ others?.*$/i, '').replace(/ and .*$/, '').split(',')[0].trim() || null : null;
-/** mutual-connection name -> set of companies where it links you to someone */
-export function mutualNames() {
+/** mutual-connection name -> set of companies where it links this login to someone */
+export function mutualNames(login = logins.must()) {
   const m = new Map();
-  for (const r of db.prepare(`SELECT company_key, mutual FROM seen_cards WHERE mutual IS NOT NULL UNION ALL
-    SELECT l.company_key, p.mutual FROM people p JOIN people_links l USING (person_key) WHERE p.mutual IS NOT NULL`).all()) {
+  for (const r of db.prepare(`SELECT x.company_key, l.mutual FROM person_login l JOIN (SELECT person_key, company_key FROM seen_cards UNION SELECT person_key, company_key FROM people_links) x USING (person_key)
+    WHERE l.login = ? AND l.mutual IS NOT NULL`).all(login)) {
     const n = mutualName(r.mutual);
     if (!n) continue;
     if (!m.has(n)) m.set(n, new Set());
@@ -284,15 +298,17 @@ export function savePerson(p, companyKey, source, keyword, rank) {
   const login = p.degree || p.mutual ? logins.must(p.login, 'a distance on LinkedIn') : null;
   const k = canonPerson(p.url);
   if (!k) return null;
+  // people.degree and people.mutual stay what the first login saw; each login's own is in person_login
+  const [degree, mutual] = login === logins.FIRST ? [p.degree ?? null, p.mutual ?? null] : [null, null];
   const now = new Date().toISOString();
   const old = q(db, 'SELECT person_key FROM people WHERE person_key = ?').get(k.key);
   if (!old) {
     q(db, `INSERT INTO people (person_key, name, profile_url, headline, location, degree, mutual, member_id, current_role, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
-      k.key, p.name ?? null, k.url, p.headline ?? null, p.location ?? null, p.degree ?? null, p.mutual ?? null, p.memberId ?? null, p.current ?? null, now, now);
+      k.key, p.name ?? null, k.url, p.headline ?? null, p.location ?? null, degree, mutual, p.memberId ?? null, p.current ?? null, now, now);
   } else {
     q(db, `UPDATE people SET last_seen = ?, name = coalesce(?, name), headline = coalesce(?, headline), location = coalesce(?, location),
       degree = coalesce(?, degree), mutual = coalesce(?, mutual), member_id = coalesce(?, member_id), current_role = coalesce(?, current_role) WHERE person_key = ?`).run(
-      now, p.name ?? null, p.headline ?? null, p.location ?? null, p.degree ?? null, p.mutual ?? null, p.memberId ?? null, p.current ?? null, k.key);
+      now, p.name ?? null, p.headline ?? null, p.location ?? null, degree, mutual, p.memberId ?? null, p.current ?? null, k.key);
   }
   if (login) seenBy(login, k.key, p, now);
   q(db, `INSERT INTO people_links (person_key, company_key, source, keyword, rank, seen_at) VALUES (?,?,?,?,?,?)
@@ -364,7 +380,7 @@ export async function fillFocusFromSeen(focusKeys, cfg = {}) {
       .sort((a, b) => Number(fits.has(a.cl.fit)) - Number(fits.has(b.cl.fit)) || FIT_ORDER.indexOf(a.cl.fit) - FIT_ORDER.indexOf(b.cl.fit) || b.cl.score - a.cl.score)
       .slice(0, max - linked.length);
     for (const { s } of cands) {
-      const r = savePerson({ url: `https://www.linkedin.com/${s.person_key}/`, name: s.name, headline: s.headline, location: s.location, degree: s.degree, mutual: s.mutual, memberId: s.member_id, login: s.login }, co, 'people-tab', null, null);
+      const r = savePerson({ url: `https://www.linkedin.com/${s.person_key}/`, name: s.name, headline: s.headline, location: s.location, degree: s.degree, mutual: s.mutual, memberId: s.member_id, login: logins.FIRST }, co, 'people-tab', null, null);
       if (r) added++;
     }
   }
@@ -471,6 +487,7 @@ async function buildAllPeople(companiesByKey) {
   const rows = [];
   const all = db.prepare('SELECT * FROM people').all();
   const cq = connectStates();
+  const linked = inv.connections(db);
   const answer = inv.answers(db); // the one answer per invitation; `closed` alone does not say they declined
   // names already found on LinkedIn per company, so a website entry for the same person is not shown twice
   const onLinkedIn = new Set();
@@ -496,6 +513,7 @@ async function buildAllPeople(companiesByKey) {
         company_size: c.size ?? null,
         source: l.source === 'website' ? 'website' : 'linkedin',
         message_url: messageUrl(p),
+        connected_to: [...(linked.get(p.person_key) ?? [])].sort(), // the logins connected to them
         connect: cq.get(p.person_key) ? { state: cq.get(p.person_key).state, answer: answer.get(p.person_key)?.state ?? null, at: cq.get(p.person_key).done_at ?? cq.get(p.person_key).requested_at, error: cq.get(p.person_key).error } : null,
         found_by: l.source === 'website' ? 'company website (team/about page)' : l.keyword ? `LinkedIn employee search “${l.keyword}”` : 'LinkedIn People tab',
         // overall priority: the person's outreach score, nudged by how relevant their company is
@@ -559,10 +577,12 @@ export async function prune(max = 5) {
       removed++;
     }
   }
-  // people with no company left go, unless an invitation, the outreach desk or your connections refer to them
+  // people with no company left go, unless an invitation, the outreach desk, an owner or a login's own connections, Sent
+  // page or conversations refer to them. A distance alone does not keep anyone: every card that is seen has one.
   // (daily-fill picks and Sent-page finds have no company link; deleting them orphaned their invitations)
   const keep = ['SELECT person_key FROM connect_queue'];
-  for (const t of ['outreach', 'my_connections']) if (db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(t)) keep.push(t === 'outreach' ? 'SELECT person_key FROM outreach' : `SELECT CASE WHEN slug LIKE 'in/%' THEN slug ELSE 'in/' || slug END FROM my_connections`);
+  keep.push('SELECT slug FROM login_connections', 'SELECT person_key FROM person_owner', 'SELECT person_key FROM person_login WHERE connected = 1 OR invited_at IS NOT NULL OR talk_at IS NOT NULL');
+  if (db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'outreach'`).get()) keep.push('SELECT person_key FROM outreach');
   db.exec(`DELETE FROM people WHERE person_key NOT IN (SELECT person_key FROM people_links) AND person_key NOT IN (${keep.join(' UNION ')})`);
   });
   return removed;

@@ -120,6 +120,7 @@ async function computeFresh(attributed) {
     outreach = new Map(ps.db.prepare('SELECT person_key, stage, step, last_sent_at, stage_at, hold_code FROM outreach').all().map((r) => [r.person_key, r]));
   } catch {} // outreach desk not used yet
   const meta = as.all();
+  const linked = inv.connections(ps.db); // connected to any login: the company counts the person once
   const answer = inv.answers(ps.db); // the one answer per invitation (src/control/invitations.js)
   const now = Date.now();
 
@@ -151,12 +152,12 @@ async function computeFresh(attributed) {
       let state = 'known';
       if (q) {
         const ans = answer.get(p.person_key)?.state;
-        if (ans === 'connected' || p.degree === '1st') state = 'accepted';
+        if (ans === 'connected' || linked.has(p.person_key)) state = 'accepted';
         else if (inv.IN_QUEUE.includes(q.state)) state = 'queued';
         else if (ans === 'gone') state = 'not_accepted';
         else if (ans === 'unknown') state = 'unknown'; // left Sent, not proven either way
         else if (ans === 'pending') state = q.done_at && now - new Date(q.done_at).getTime() > UNANSWERED_DAYS * DAY ? 'unanswered' : 'pending';
-      } else if (p.degree === '1st') state = 'accepted';
+      } else if (linked.has(p.person_key)) state = 'accepted';
       return {
         person_key: p.person_key, name: p.name, title: p.title || p.headline || '', fit: p.fit ?? null, slot: SLOT_OF_FIT[p.fit] ?? 'CO',
         score: p.score ?? 0, function: p.function ?? null, state, invited_at: q?.done_at ?? null, accepted_at: q?.accepted_at ?? null, source: q?.source ?? null,

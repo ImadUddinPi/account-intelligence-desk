@@ -4,6 +4,7 @@ import path from 'node:path';
 import { root } from '../settings.js';
 import { fresh, readBody, queueMod } from './util.js';
 import { unchanged } from './etag.js';
+import { FIRST } from '../logins.js';
 
 export async function handle({ req, res, url, sendJson }) {
   if (url.pathname === '/people') {
@@ -99,7 +100,7 @@ export async function handle({ req, res, url, sendJson }) {
     const pst = await fresh('people-store.js');
     const qt = await fresh('quota.js');
     const sub = url.pathname.slice('/api/network/'.length);
-    if (sub === 'candidates') return reply(200, await ns.candidates({ limit: Number(url.searchParams.get('limit') ?? 60) }));
+    if (sub === 'candidates') return reply(200, await ns.candidates({ limit: Number(url.searchParams.get('limit') ?? 60), login: url.searchParams.get('login') }));
     if (sub === 'kpis') return reply(200, await ns.kpis());
     if (sub === 'quota') return reply(200, qt.summary());
     if (sub === 'plan') {
@@ -110,7 +111,9 @@ export async function handle({ req, res, url, sendJson }) {
     }
     if (sub === 'approve' && req.method === 'POST') {
       const b = await readBody();
-      const cands = new Map((await ns.candidates({ limit: 100000 })).list.map((c) => [c.person_key, c]));
+      const login = (await fresh('logins/state.js')).acting(b.login);
+      if (!login) return reply(400, { ok: false, error: 'choose a login first' });
+      const cands = new Map((await ns.candidates({ limit: 100000, login })).list.map((c) => [c.person_key, c]));
       const out = [];
       for (const key of b.keys ?? []) {
         const c = cands.get(key);
@@ -121,11 +124,11 @@ export async function handle({ req, res, url, sendJson }) {
         // people seen only on a card (not among the 5 saved per company) get a people row first
         if (!pst.db.prepare('SELECT 1 FROM people WHERE person_key = ?').get(key)) {
           pst.upsertBare(key, c.name, c.headline);
-          pst.db.prepare('UPDATE people SET location = coalesce(location, ?), degree = coalesce(degree, ?) WHERE person_key = ?').run(c.location ?? null, c.degree ?? null, key);
+          pst.db.prepare('UPDATE people SET location = coalesce(location, ?), degree = coalesce(degree, ?) WHERE person_key = ?').run(c.location ?? null, login === FIRST ? c.degree ?? null : null, key);
           if (c.company) pst.db.prepare(`INSERT OR IGNORE INTO people_links (person_key, company_key, source, seen_at) VALUES (?,?, 'network', ?)`).run(key, c.company, new Date().toISOString());
         }
         const cohort = ((qt.loadVisibility().experiment?.cohort) ?? []).includes(c.company) ? 1 : 0;
-        const q = pst.queueConnect(key, { source: 'network', archetype: c.archetype, score: c.score, reason: c.reason, company_key: c.company, cohort });
+        const q = pst.queueConnect(key, { source: 'network', archetype: c.archetype, score: c.score, reason: c.reason, company_key: c.company, cohort, login });
         out.push({ key, ok: q.ok, state: q.state, error: q.error });
       }
       return reply(200, { ok: true, results: out });

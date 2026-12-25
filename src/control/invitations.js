@@ -7,6 +7,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { root } from '../settings.js';
+import * as logins from '../logins.js';
 import { SHARED_WEEK, peerSent7d, peerMarker } from './shared-account.js';
 
 /** invitations that went out from us (count towards the caps, the spacing and the acceptance check) */
@@ -37,17 +38,15 @@ export const sql = (states) => `(${states.map((s) => `'${s}'`).join(',')})`;
 //   connected  accepted, or the person is in your connections
 //   gone       left Sent at least GONE_AFTER_DAYS ago and a complete read of your connections, finished after that, does not hold them
 //   unknown    left Sent, not proven either way yet
-// Stored states stay as they are; every figure and the desk derive the answer here.
+// Stored states stay as they are; every figure and the desk derive the answer here. An invitation belongs to one login,
+// and only what that login's own LinkedIn shows can answer it: another login's connection says nothing about it.
 export const GONE_AFTER_DAYS = 3;
 const nameKey = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** what the answers rest on: the last complete read and who is in your connections */
-export function evidence(db) {
-  let read = null;
-  try {
-    read = db.prepare('SELECT max(finished_at) t FROM inventory_reads WHERE complete = 1').get().t ?? null;
-  } catch {} // no read recorded yet
-  const conns = db.prepare('SELECT * FROM my_connections').all();
+/** what one login's answers rest on: its last complete read and who is in its connections */
+export function evidence(db, login = logins.must()) {
+  const read = db.prepare('SELECT max(finished_at) t FROM inventory_reads WHERE complete = 1 AND login = ?').get(login).t ?? null;
+  const conns = db.prepare('SELECT slug, member_id, name FROM login_connections WHERE login = ?').all(login);
   return {
     read,
     slugs: new Set(conns.map((c) => c.slug)),
@@ -56,10 +55,22 @@ export function evidence(db) {
   };
 }
 
-/** r: a connect_queue row with the person's name, member_id and degree. null = no invitation went out. */
+/** person_key -> the logins connected to that person, by profile address, member id or what the login saw */
+export function connections(db) {
+  const out = new Map();
+  for (const r of db.prepare(`SELECT login, person_key k FROM person_login WHERE connected = 1 OR degree = '1st' UNION SELECT login, slug FROM login_connections
+    UNION SELECT c.login, p.person_key FROM login_connections c JOIN people p ON p.member_id = c.member_id`).all()) {
+    if (!out.has(r.k)) out.set(r.k, new Set());
+    out.get(r.k).add(r.login);
+  }
+  return out;
+}
+
+/** r: a connect_queue row with the person's name and member_id, and `seen_1st` when its login saw them as a connection.
+ *  ev: the evidence of the row's own login. null = no invitation went out. */
 export function derive(r, ev) {
   if (['queued', 'sending', 'failed'].includes(r.state)) return null;
-  if (r.state === 'accepted' || r.state === 'connected' || r.degree === '1st' || ev.slugs.has(r.person_key) || (r.member_id && ev.members.has(r.member_id))) return { state: 'connected' };
+  if (r.state === 'accepted' || r.state === 'connected' || r.seen_1st || ev.slugs.has(r.person_key) || (r.member_id && ev.members.has(r.member_id))) return { state: 'connected' };
   if (r.state === 'sent' || r.state === 'pending') return { state: 'pending' };
   if (!ev.read) return { state: 'unknown', why: 'no complete read of your connections yet' };
   if (!r.closed_at || r.closed_at >= ev.read) return { state: 'unknown', why: 'left Sent after the last complete read' };
@@ -68,29 +79,32 @@ export function derive(r, ev) {
   return { state: 'gone' };
 }
 
-/** person_key -> { state, why, row } for every invitation that went out */
-export function answers(db) {
-  const ev = evidence(db);
+/** person_key -> { state, why, row } for every invitation that went out, or only for one login's */
+export function answers(db, login = null) {
+  const evs = new Map();
+  const evOf = (l) => evs.get(l) ?? evs.set(l, evidence(db, l)).get(l);
   const out = new Map();
-  for (const r of db.prepare(`SELECT q.*, p.name, p.member_id, p.degree FROM connect_queue q LEFT JOIN people p USING (person_key) WHERE q.state IN ${sql([...ANSWERABLE, 'connected'])}`).all()) {
-    out.set(r.person_key, { ...derive(r, ev), row: r });
+  for (const r of db.prepare(`SELECT q.*, p.name, p.member_id, (l.connected = 1 OR l.degree = '1st') AS seen_1st FROM connect_queue q LEFT JOIN people p USING (person_key)
+    LEFT JOIN person_login l ON l.login = q.login AND l.person_key = q.person_key WHERE q.state IN ${sql([...ANSWERABLE, 'connected'])} AND (? IS NULL OR q.login = ?)`).all(login, login)) {
+    out.set(r.person_key, { ...derive(r, evOf(r.login)), row: r });
   }
   return out;
 }
 
 /** connected / (connected + gone), with pending and unknown beside it. No rate until a complete read exists: before
  *  that nobody can be proven gone. since / until limit it by the day the invitation went out. */
-export function acceptance(db, { since = null, until = null, where = () => true } = {}) {
+export function acceptance(db, { since = null, until = null, where = () => true, login = null } = {}) {
   const n = { connected: 0, gone: 0, pending: 0, unknown: 0 };
   const sameName = [];
-  for (const a of answers(db).values()) {
+  for (const a of answers(db, login).values()) {
     if (a.row.state === 'connected' || !a.row.done_at) continue; // already connected before we looked: not an answer to an invitation
     if ((since && a.row.done_at < since) || (until && a.row.done_at >= until) || !where(a.row)) continue;
     n[a.state]++;
     if (a.sameName) sameName.push(a.row.person_key);
   }
   const decided = n.connected + n.gone;
-  const read = evidence(db).read;
+  // of several logins the latest complete read: each invitation was judged by its own login's
+  const read = db.prepare('SELECT max(finished_at) t FROM inventory_reads WHERE complete = 1 AND (? IS NULL OR login = ?)').get(login, login).t ?? null;
   return { ...n, decided, read, rate: read && decided ? n.connected / decided : null, sameName };
 }
 

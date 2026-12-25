@@ -104,7 +104,7 @@ export default async ({ page, h, log, args = {} }) => {
   const [ps, talks, store] = await Promise.all([fresh('people-store.js'), fresh('outreach/talks.js'), fresh('outreach/store.js')]);
   const b = await browser('network');
   const startedAt = new Date().toISOString();
-  const last = store.lastRead();
+  const last = store.lastRead(login);
   const baseline = !last;
   store.sync();
   const save = (rows, complete, stopped) => ps.db.prepare('INSERT INTO conversation_reads (started_at, finished_at, mode, rows, complete, stopped, login) VALUES (?,?,?,?,?,?,?)').run(startedAt, new Date().toISOString(), mode, rows, complete ? 1 : 0, stopped, login);
@@ -161,15 +161,22 @@ export default async ({ page, h, log, args = {} }) => {
       if (chance(0.1)) await h.pause('read');
     }
     // ---- what it means, one conversation at a time
-    const who = talks.matcher();
+    const who = talks.matcher(login);
     let unsettled = 0;
     const toOpen = [];
     for (const item of items.values()) {
+      item.login = login;
       const m = who(item.name);
-      if (!m) continue;
+      if (!m) {
+        talks.note(item, null); // the name is kept: they may turn out to be someone another login wants to write to
+        continue;
+      }
       if (m.ask) {
-        if (baseline) continue; // old conversations of people who share a name: nothing to ask about yet
         if (talks.ask(item, m.ask)) counts['asked you who it was'] = (counts['asked you who it was'] ?? 0) + 1;
+        continue;
+      }
+      if (!talks.keeps(m.key, login)) { // not on the desk, or held by another login: noted, never opened
+        talks.note(item, m.key);
         continue;
       }
       const need = talks.needsOpening(m.key, item, { baseline });

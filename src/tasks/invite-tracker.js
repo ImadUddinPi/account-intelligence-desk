@@ -1,5 +1,6 @@
 // Reads your Sent invitations page once a day (docs/design/connect-strategy-spec.md §4). Read-only: never
-// withdraws or clicks anything on the rows. Updates connect_queue:
+// withdraws or clicks anything on the rows. Updates connect_queue, only for the login whose page this is; an invitation
+// to someone whose queue row belongs to another login is noted for this login (person_login, invite_log) and no more:
 //   on the page            -> last_on_sent = now (state sent; 'pending' rows become 'sent')
 //   not known yet          -> added as source 'manual' (invitations you sent by hand), state sent
 //   gone from the page     -> 'left_sent' (network-inventory then marks it 'accepted'; after 3 days -> 'closed')
@@ -53,16 +54,23 @@ export default async ({ page, h, log, args = {} }) => {
   const now = new Date().toISOString();
   let added = 0;
   let seen = 0;
+  let others = 0; // the same person was also invited by another login
   for (const c of found.values()) {
     const row = ps.db.prepare('SELECT * FROM connect_queue WHERE person_key = ?').get(c.key);
     const sentAt = agoToDate(c.when) ?? now;
-    if (row) {
+    if (row && row.login !== login) {
+      ps.onSentOf(login, c.key, sentAt, now);
+      ps.inv.logSent(ps.db, c.key, { login, at: sentAt, how: 'seen' });
+      others++;
+    } else if (row) {
+      ps.onSentOf(login, c.key, row.done_at ?? sentAt, now);
       ps.db.prepare(`UPDATE connect_queue SET last_on_sent = ?, state = CASE WHEN state IN ${ps.inv.sql(ps.inv.REVIVE_ON_SENT)} THEN 'sent' ELSE state END,
         done_at = coalesce(done_at, ?) WHERE person_key = ?`).run(now, sentAt, c.key);
       ps.inv.logSent(ps.db, c.key);
       seen++;
     } else {
       ps.upsertBare(c.key, c.name, c.headline);
+      ps.onSentOf(login, c.key, sentAt, now);
       ps.db.prepare(`INSERT INTO connect_queue (person_key, requested_at, state, done_at, tries, source, last_on_sent, login) VALUES (?,?, 'sent', ?, 0, 'manual', ?, ?)`).run(c.key, sentAt, sentAt, now, login);
       ps.inv.logSent(ps.db, c.key);
       ps.db.prepare(`UPDATE people SET status = 'invited', status_at = ? WHERE person_key = ? AND coalesce(status,'new') IN ('new','shortlist')`).run(now, c.key);
@@ -74,7 +82,7 @@ export default async ({ page, h, log, args = {} }) => {
   let closed = 0;
   let requeued = 0;
   if (!stopped && complete && found.size) {
-    for (const r of ps.db.prepare(`SELECT person_key, state, last_on_sent, error, tries, done_at FROM connect_queue WHERE state IN ${ps.inv.sql(ps.inv.ON_SENT)}`).all()) {
+    for (const r of ps.db.prepare(`SELECT person_key, state, last_on_sent, error, tries, done_at FROM connect_queue WHERE login = ? AND state IN ${ps.inv.sql(ps.inv.ON_SENT)}`).all(login)) {
       if (found.has(r.person_key)) continue;
       // a send that was never confirmed and never appeared on Sent did not go out: queue it again (max 3 tries)
       if (!r.last_on_sent && /not seen to confirm|unconfirmed/i.test(r.error ?? '') && (r.tries ?? 0) < 3 && Date.now() - new Date(r.done_at).getTime() > 3600000) {
@@ -87,9 +95,9 @@ export default async ({ page, h, log, args = {} }) => {
       left++;
     }
     const cutoff = new Date(Date.now() - 3 * 86400000).toISOString();
-    closed = ps.db.prepare(`UPDATE connect_queue SET state = 'closed' WHERE state = 'left_sent' AND closed_at < ?`).run(cutoff).changes;
+    closed = ps.db.prepare(`UPDATE connect_queue SET state = 'closed' WHERE login = ? AND state = 'left_sent' AND closed_at < ?`).run(login, cutoff).changes;
   }
-  const s = `invite tracker: ${found.size} on Sent (${seen} known, ${added} added from manual sends), ${left} left Sent, ${closed} closed${requeued ? `, ${requeued} never sent (queued again)` : ''}${stopped ? ` (stopped: ${stopped})` : ''}`;
+  const s = `invite tracker: ${found.size} on Sent (${seen} known, ${added} added from manual sends${others ? `, ${others} whose invitation here belongs to another login` : ''}), ${left} left Sent, ${closed} closed${requeued ? `, ${requeued} never sent (queued again)` : ''}${stopped ? ` (stopped: ${stopped})` : ''}`;
   log(s);
   return { summary: s };
 };
