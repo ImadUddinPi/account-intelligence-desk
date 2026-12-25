@@ -195,6 +195,9 @@ export function startCooldown(reason, login = null) {
   return until;
 }
 
+/** the holder has signed in or answered the check: this login may try again now */
+export const clearCooldown = (login) => rmSync(fileOf(login, 'cooldown.json'), { force: true });
+
 /** LinkedIn pages that mean "slow down / prove you are human": stop, never try to get past them */
 export async function blockedPage(page) {
   const url = page.url();

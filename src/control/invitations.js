@@ -26,6 +26,9 @@ export const ANSWERABLE = ['sent', 'pending', 'accepted', 'left_sent', 'closed']
 export const ON_SENT = ['sent', 'pending'];
 /** seen on the Sent page again → back to 'sent' */
 export const REVIVE_ON_SENT = ['pending', 'left_sent', 'failed', 'queued', 'sending'];
+/** in the error of an invitation whose send was cut off and that the Sent page then did not show: it is tried again, and if
+ *  LinkedIn already says "Pending" it had gone out after all */
+export const CUT_OFF = 'cut off while sending';
 /** left the Sent page (accepted, withdrawn or expired; not yet confirmed) */
 export const LEFT_SENT = ['left_sent', 'closed'];
 /** a Connect click can be taken back while in these */

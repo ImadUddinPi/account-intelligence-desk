@@ -432,7 +432,7 @@ export async function sendInPlace(page, h, log, companyKey, { dry = false } = {}
       continue;
     }
     if (!m.found || !m.connect) {
-      if (m.pending) ps.markConnect(p.person_key, 'pending');
+      if (m.pending) ps.markConnect(p.person_key, ...wentOutBefore(p, ['pending', null]));
       continue;
     }
     if (m.first) {
@@ -457,6 +457,9 @@ export async function sendInPlace(page, h, log, companyKey, { dry = false } = {}
   }
   return done;
 }
+
+/** "Pending" on someone whose earlier try was cut off: that try did go out, so it counts as a sent invitation */
+const wentOutBefore = (p, r) => (r[0] === 'pending' && String(p.error ?? '').startsWith(inv.CUT_OFF) ? ['sent', 'it had gone out in the try that was cut off'] : r);
 
 /** sends up to `max` queued invitations from profiles; returns how many were handled */
 export async function drainConnects(page, h, log, { max = 3, gap, source = null } = {}) {
@@ -514,6 +517,7 @@ export async function drainConnects(page, h, log, { max = 3, gap, source = null 
       }
       [state, err] = ['failed', e.message.split('\n')[0].slice(0, 160)];
     }
+    [state, err] = wentOutBefore(p, [state, err]);
     if (p.memberId) ps.db.prepare('UPDATE people SET member_id = coalesce(member_id, ?) WHERE person_key = ?').run(p.memberId, p.person_key);
     ps.db.prepare(`UPDATE connect_queue SET path = 'profile', company_key = coalesce(company_key, ?) WHERE person_key = ?`).run(p.company ?? null, p.person_key);
     ps.markConnect(p.person_key, state, err);

@@ -65,6 +65,15 @@ export function liftRest(id) {
   return true;
 }
 
+/** "Try again" on the card: the person did what was asked. Its own cooldown ends and its worker may start again. */
+export async function tryAgain(id) {
+  const { clearCooldown } = await import('../pacing.js' + new URL(import.meta.url).search);
+  clearCooldown(logins.get(id).id);
+  db.prepare(`UPDATE logins SET restarts = '[]' WHERE id = ?`).run(id);
+  if (row(id).cause === 'keeps_stopping') set(id, 'stopped');
+  event(id, 'try_again');
+}
+
 // ---------------------------------------------------------------- what each login is doing (written by its worker)
 // The states a card can show. Paused is the owner's word and shows over any of them; "no signal" is worked out from the
 // heartbeat, never stored.

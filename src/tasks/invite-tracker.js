@@ -3,6 +3,7 @@
 // to someone whose queue row belongs to another login is noted for this login (person_login, invite_log) and no more:
 //   on the page            -> last_on_sent = now (state sent; 'pending' rows become 'sent')
 //   not known yet          -> added as source 'manual' (invitations you sent by hand), state sent
+//   cut off while sending  -> on the page: sent. Not on a complete read begun 10 minutes after: queued again, 3 tries at most
 //   gone from the page     -> 'left_sent' (network-inventory then marks it 'accepted'; after 3 days -> 'closed')
 // One page plus a few scrolls; doesn't use the monthly commercial-use allowance.
 //   args: { ignoreQuiet: true }
@@ -13,6 +14,7 @@ export default async ({ page, h, log, args = {} }) => {
   const b = await browser(args.kind ?? 'network');
   const ps = await fresh('people-store.js');
   const login = logins.must(args.__login, 'the Sent invitations read');
+  const startedAt = Date.now();
   let stopped = null;
   let complete = false;
   const found = new Map();
@@ -65,7 +67,7 @@ export default async ({ page, h, log, args = {} }) => {
     } else if (row) {
       ps.onSentOf(login, c.key, row.done_at ?? sentAt, now);
       ps.db.prepare(`UPDATE connect_queue SET last_on_sent = ?, state = CASE WHEN state IN ${ps.inv.sql(ps.inv.REVIVE_ON_SENT)} THEN 'sent' ELSE state END,
-        done_at = coalesce(done_at, ?) WHERE person_key = ?`).run(now, sentAt, c.key);
+        done_at = CASE WHEN state = 'sending' THEN coalesce(sending_at, ?) ELSE coalesce(done_at, ?) END, error = CASE WHEN state = 'sending' THEN NULL ELSE error END WHERE person_key = ?`).run(now, sentAt, sentAt, c.key);
       ps.inv.logSent(ps.db, c.key);
       seen++;
     } else {
@@ -93,6 +95,13 @@ export default async ({ page, h, log, args = {} }) => {
       }
       ps.db.prepare(`UPDATE connect_queue SET state = 'left_sent', closed_at = ? WHERE person_key = ?`).run(now, r.person_key);
       left++;
+    }
+    // the click was about to happen when the work was stopped, and it is not on the page: it did not go out
+    for (const r of ps.db.prepare(`SELECT person_key, sending_at, requested_at, tries FROM connect_queue WHERE login = ? AND state = 'sending'`).all(login)) {
+      if (found.has(r.person_key) || startedAt - new Date(r.sending_at ?? r.requested_at).getTime() < 10 * 60000) continue;
+      const again = (r.tries ?? 0) < 3;
+      ps.db.prepare(`UPDATE connect_queue SET state = ?, not_before = NULL, error = ? WHERE person_key = ? AND state = 'sending'`).run(again ? 'queued' : 'failed', `${ps.inv.CUT_OFF}: not on the Sent page${again ? ', queued again' : ' after 3 tries'}`, r.person_key);
+      if (again) requeued++;
     }
     const cutoff = new Date(Date.now() - 3 * 86400000).toISOString();
     closed = ps.db.prepare(`UPDATE connect_queue SET state = 'closed' WHERE login = ? AND state = 'left_sent' AND closed_at < ?`).run(login, cutoff).changes;

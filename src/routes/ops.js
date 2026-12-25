@@ -89,6 +89,17 @@ export async function handle({ req, res, url, sendJson }) {
     if (login) return sendJson(200, { ok: true, note: left ? `${login} resumed, but everything is still on hold` : `${login} carries on` });
     return sendJson(200, { ok: true, note: left ? `resumed; still paused from before: ${(left.kinds ?? []).join(', ')}` : 'resumed' });
   }
+  // one login's card: pause · resume · retry (the person did what was asked) · lift (a rest put on it by another login)
+  if (url.pathname === '/api/ops/login' && req.method === 'POST') {
+    const { login, action } = await readBody(req);
+    const state = await fresh('logins/state.js');
+    if (!state.row(login)) return sendJson(404, { ok: false, error: 'no such login' });
+    const act = { pause: () => state.pause(login), resume: () => state.resume(login), retry: () => state.tryAgain(login), lift: () => state.liftRest(login) }[action];
+    if (!act) return sendJson(400, { ok: false, error: 'unknown action' });
+    await act();
+    (await queueMod()).wake(login);
+    return sendJson(200, { ok: true, login: state.view(login) });
+  }
   // Stop: the running item stops at its next safe step (policy check). If it hasn't after 2 minutes (a task
   // without safe steps in a long loop), its browser calls are made to fail until the bridge is idle (last resort).
   if (url.pathname === '/api/ops/stop' && req.method === 'POST') {

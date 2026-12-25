@@ -4,6 +4,8 @@
 //   node scripts/now.js hold      everything stops at its next safe step and stays stopped (Do now still runs)
 //   node scripts/now.js resume    lift the hold
 //   node scripts/now.js status    hold, running item, queue
+//   node scripts/now.js retry --login L2     its holder signed in or answered LinkedIn's check: end its cooldown and try again
+//   node scripts/now.js lift --login L2      end a rest it was given because another login was restricted
 // With --login L2, hold and resume pause and resume that login alone (others carry on), and run and status are for it.
 // The conductor (scripts/conductor.js) starts the item; this script only waits and streams its log to
 // data/now.log. Jobs get ignoreQuiet: true unless the args say otherwise.
@@ -71,6 +73,12 @@ if (!direct) {
   Q.wake(only);
   const own = logins.ids().filter((l) => state.pausedLogin(l));
   out((left ? (left.reason === 'hold' ? `${only} resumed, but everything is still on hold` : `resumed; still paused from before: ${(left.kinds ?? []).join(', ')}`) : only ? `${only} resumed` : 'resumed: all work carries on') + (own.length ? `. Paused on their own: ${own.join(', ')} (resume --login)` : ''));
+} else if (cmd === 'retry' || cmd === 'lift') {
+  if (!only) throw new Error('say which login: --login L2');
+  if (cmd === 'retry') await state.tryAgain(only);
+  else state.liftRest(only);
+  Q.wake(only);
+  out(`${only}: ${cmd === 'retry' ? 'its cooldown is over, it tries again' : 'its rest is lifted'}`);
 } else if (cmd === 'run') {
   if (!file || !existsSync(path.resolve(root, file))) throw new Error(`no such task file: ${file}`);
   const { id, kind, login } = runNow(file, json ? JSON.parse(json) : {}, { keepHold, login: only });
