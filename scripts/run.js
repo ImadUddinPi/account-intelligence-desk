@@ -1,7 +1,8 @@
-// node scripts/run.js <task.js> [json-args] — starts a task on the running bridge (npm run bridge) and streams its log.
-import { settings } from '../src/settings.js';
+// node scripts/run.js <task.js> [json-args] [--login L2] — starts a task on the running bridge (npm run bridge) and streams its log.
+import * as logins from '../src/logins.js';
 
-const base = `http://127.0.0.1:${settings.ports.api}`;
+const login = logins.fromArgs(); // --login L2, else the only one with a browser
+const base = `http://127.0.0.1:${logins.get(login).ports.api}`;
 const args = process.argv[3] ? JSON.parse(process.argv[3]) : {};
 const start = await fetch(`${base}/run`, { method: 'POST', body: JSON.stringify({ file: process.argv[2], args }) }).catch(() => null);
 if (!start) {

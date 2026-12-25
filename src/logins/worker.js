@@ -1,0 +1,132 @@
+// What one login's worker (scripts/conductor.js --login) does besides the queue: keep its browser up, work out the state it
+// is in, and settle what a stop left half done. Loaded with fresh() every pass, so it can change without a restart; what
+// must outlive a reload is kept in src/state.js.
+import { spawn } from 'node:child_process';
+import dns from 'node:dns/promises';
+import net from 'node:net';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { root } from '../settings.js';
+import { codeStamp } from '../stamp.js';
+import { state as kept } from '../state.js';
+import { powershell } from '../proc.js';
+import { browserOf, debugEndpoint, liveEndpoint } from '../cdp-endpoint.js';
+import * as logins from '../logins.js';
+
+const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
+const W = (kept.worker ??= { disconnectedSince: null, startedBrowserAt: 0, running: { at: 0, v: null }, online: { at: 0, v: true } });
+
+// ---------------------------------------------------------------- the browser
+const STABLE_EDGE = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean).map((d) => path.join(d, 'Microsoft', 'Edge', 'Application', 'msedge.exe')).find((p) => existsSync(p)) ?? 'msedge.exe';
+const programOf = (login) => (login === logins.FIRST ? STABLE_EDGE : browserOf(login).program ?? STABLE_EDGE);
+
+/** is this login's own browser open? Told apart by the data folder on its command line; L1's has none. */
+export async function browserRunning(login) {
+  if (Date.now() - W.running.at < 15000) return W.running.v;
+  const exe = path.basename(programOf(login)).replace(/'/g, '');
+  const lines = (await powershell(`Get-CimInstance Win32_Process -Filter "Name='${exe}'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }`)).toLowerCase().split(/\r?\n/).filter(Boolean);
+  const own = (l) => browserOf(l).folder.toLowerCase();
+  const v = login === logins.FIRST
+    ? lines.some((x) => !/--headless/.test(x) && !logins.workable().some((l) => l.id !== login && x.includes(own(l.id))) && (!/--user-data-dir/.test(x) || x.includes(own(login))))
+    : lines.some((x) => x.includes(own(login)));
+  W.running = { at: Date.now(), v };
+  return v;
+}
+function openBrowser(login) {
+  W.running = { at: 0, v: null };
+  W.startedBrowserAt = Date.now();
+  const b = browserOf(login);
+  // L1: stable Edge by full path on the main profile (never `start msedge`: that resolves through App Paths, which can point
+  // at Edge Beta). An added login: its own folder and a port of its own; the last three keep a covered window working.
+  const args = b.attach === 'launch'
+    ? [`--user-data-dir=${b.folder}`, ...(b.profileDirectory ? [`--profile-directory=${b.profileDirectory}`] : []), '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling']
+    : [`--profile-directory=${b.profileDirectory ?? 'Default'}`, ...(login === logins.FIRST ? [] : [`--user-data-dir=${b.folder}`])];
+  spawn(programOf(login), args, { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref();
+}
+const portOpen = (port) => new Promise((r) => {
+  const s = net.connect({ host: '127.0.0.1', port }, () => (s.destroy(), r(true)));
+  s.on('error', () => r(false));
+  s.setTimeout(3000, () => (s.destroy(), r(false)));
+});
+async function accepts(login) {
+  try {
+    return !!(await liveEndpoint(login)) || (login === logins.FIRST && (await portOpen(debugEndpoint(login).port)));
+  } catch {
+    return false; // no port was ever opened
+  }
+}
+
+/** the broker is not connected: say why, and open the browser when it is closed */
+async function disconnected({ login, st, say, notify, state }) {
+  W.disconnectedSince ??= Date.now();
+  const mins = (Date.now() - W.disconnectedSince) / 60000;
+  const launch = browserOf(login).attach === 'launch';
+  if (!(await browserRunning(login))) {
+    state.set(login, 'browser_closed');
+    // an added login's browser belongs to the system and opens at once; the owner's Edge gets two minutes
+    if ((launch || mins >= 2) && Date.now() - W.startedBrowserAt > 2 * 60000) {
+      say(`${launch ? 'the browser' : 'Edge'} is not running: starting it`);
+      openBrowser(login);
+      W.disconnectedSince = Date.now();
+    }
+    return;
+  }
+  const open = await accepts(login);
+  if (mins < 0.5 || (launch && open)) return state.set(login, 'starting');
+  const cause = open ? 'allow' : launch ? 'opened_by_hand' : 'debugging_off';
+  state.set(login, 'waiting_for_person', cause);
+  if (mins >= 2) notify(`${state.CAUSES[cause][0]}: ${state.CAUSES[cause][1]}.`);
+}
+
+// ---------------------------------------------------------------- the internet
+const NETWORK = /ERR_NAME_NOT_RESOLVED|ERR_INTERNET|ERR_NETWORK_CHANGED|ERR_ADDRESS_UNREACHABLE|ERR_CONNECTION_(?:RESET|TIMED_OUT|CLOSED)|ERR_PROXY|no internet/i;
+/** does LinkedIn's address resolve, or answer? Asked at most once a minute, and at once after a job failed on the network. */
+export async function online(force = false) {
+  if (!force && Date.now() - W.online.at < 60000) return W.online.v;
+  const wait = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('no answer')), ms).unref())]);
+  const v = await wait(new dns.Resolver().resolve4('www.linkedin.com'), 5000).then(() => true, () => wait(new Promise((ok, no) => {
+    const s = net.connect({ host: 'www.linkedin.com', port: 443 }, () => (s.destroy(), ok(true)));
+    s.on('error', no);
+  }), 5000).then(() => true, () => false));
+  W.online = { at: Date.now(), v };
+  return v;
+}
+/** a job ended: when the network was the reason, look at once */
+export async function afterJob(j) {
+  if (NETWORK.test(`${j.error ?? ''} ${(j.log ?? []).join(' ')} ${JSON.stringify(j.result?.results ?? '')}`)) await online(true);
+}
+
+// ---------------------------------------------------------------- every pass
+/** works out and writes the login's state. true = this pass may plan and start work */
+export async function pass(ctx) {
+  const { login, st } = ctx;
+  const [state, pace] = await Promise.all([fresh('logins/state.js'), fresh('pacing.js')]);
+  if (!st) return state.set(login, 'starting'), false;
+  if (!st.connected) return await disconnected({ ...ctx, state }), false;
+  W.disconnectedSince = null;
+  const cd = pace.cooldown(login);
+  const person = ['signed_out', 'security_check'].includes(cd?.cause);
+  if (cd && W.cooldownSeen !== cd.until) {
+    W.cooldownSeen = cd.until;
+    ctx.say(`cooldown until ${new Date(cd.until).toLocaleString()} (${cd.reason})`);
+    ctx.notify(person ? `${state.CAUSES[cd.cause][0]}: ${state.CAUSES[cd.cause][1]}.` : `LinkedIn showed a check/limit page (${cd.reason}). Paused until ${new Date(cd.until).toLocaleTimeString()}. Open the browser to see it; work resumes by itself.`, true);
+  }
+  if (!(await online())) return state.set(login, 'offline'), false;
+  if (person) state.set(login, 'waiting_for_person', cd.cause);
+  else if (cd) state.set(login, 'cooling', cd.cause ?? 'limit');
+  else if (state.resting(login)) state.set(login, 'cooling', 'rest');
+  else if (!state.row(login).cleared_at) return await (await fresh('logins/first-run.js')).step({ ...ctx, state }), true;
+  else state.set(login, 'ready');
+  return true;
+}
+
+/** at start: what this login's last worker left running is over, unless the broker is still at it (then it is followed) */
+export async function sweep({ login, Q, say, base }) {
+  const w = Q.running(login);
+  if (!w) return;
+  const j = await fetch(`${base}/job`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => null);
+  if (j && j.id === w.bridge_job && (!w.instance || !j.instance || w.instance === j.instance)) return say(`#${w.id} ${w.kind}: ${j.done ? 'ended' : 'still running'}, following it`);
+  Q.finish(w.id, { ok: false, error: 'interrupted' });
+  say(`#${w.id} ${w.kind}: interrupted by a stop; it is planned again`);
+}

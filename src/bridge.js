@@ -14,12 +14,15 @@ import { connect } from './browser.js';
 import { ownTab } from './tab.js';
 import * as h from './human.js';
 import { settings, root } from './settings.js';
+import * as logins from './logins.js';
 import { loadSchedule, saveSchedule, dueEntries, nextRuns, markFired } from './scheduler.js';
 import { stats as storeStats, recentJobs } from './store.js';
 import { codeStamp } from './stamp.js';
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
-const historyFile = path.join(root, 'data', 'history.jsonl');
+const LOGIN = logins.must(null, 'the browser connection');
+const PORTS = logins.get(LOGIN).ports;
+const historyFile = logins.pathOf(LOGIN, 'history.jsonl');
 const stamp = () => new Date().toLocaleString('sv-SE');
 const say = (m) => console.log(`${stamp()} [bridge] ${m}`);
 
@@ -87,7 +90,7 @@ function startJob(file, args = {}, trigger = 'manual') {
       j.finished = stamp();
       busy = false;
       // tell the conductor the bridge is free, so the next queued item starts at once (it keeps its normal cadence otherwise)
-      try { fetch(`http://127.0.0.1:${settings.ports.spare}/wake`, { method: 'POST', signal: AbortSignal.timeout(500) }).catch(() => {}); } catch {}
+      try { fetch(`http://127.0.0.1:${PORTS.wake}/wake`, { method: 'POST', signal: AbortSignal.timeout(500) }).catch(() => {}); } catch {}
       const rec = { id: j.id, file, args, trigger, started: j.started, finished: j.finished, ok: j.ok, error: j.error, summary: j.result?.summary ?? null };
       history.push(rec);
       if (history.length > 30) history.shift();
@@ -185,7 +188,7 @@ const handler = async (req, res) => {
 };
 
 // the dashboard port belongs to scripts/web-server.js once data/web.enabled exists (the bridge then serves only the API)
-const ports = [['api', settings.ports.api]];
+const ports = [['api', PORTS.api]];
 if (!existsSync(path.join(root, 'data', 'web.enabled'))) ports.push(['dashboard', settings.ports.dashboard]);
 for (const [name, port] of ports) {
   http.createServer(handler).listen(port, '127.0.0.1', () => say(`${name} on http://127.0.0.1:${port}`));

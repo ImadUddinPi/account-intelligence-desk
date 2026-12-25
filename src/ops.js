@@ -6,21 +6,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { root } from './settings.js';
 import { codeStamp } from './stamp.js';
 import { memo } from './memo.js';
+import { pidOf } from './proc.js';
+import * as logins from './logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const data = (f) => path.join(root, 'data', f);
 const json = (f) => {
   try {
     return JSON.parse(readFileSync(f, 'utf8'));
-  } catch {
-    return null;
-  }
-};
-const alive = (lock) => {
-  try {
-    const pid = Number(readFileSync(data(lock), 'utf8'));
-    process.kill(pid, 0);
-    return pid;
   } catch {
     return null;
   }
@@ -96,9 +89,12 @@ export async function opsState(chosen = null) {
     cooldown: pace.cooldown(login),
     connectLimit: cp.connectLimit(login),
     peopleLimit: pace.peopleLimit(login),
-    // the control plane: one conductor starts all browser work from one queue (docs/design/control-plane.md)
-    runner: { pid: alive('conductor.lock'), log: tail(data('control.log'), 16), pending, conductor: true },
-    fill: { pid: alive('conductor.lock'), cfg: pcfg.fill ?? {}, log: tail(data('control.log'), 40).filter((l) => /fill|invite/.test(l)).slice(-6) },
+    // every login: its state, what it is doing and since when (src/logins/state.js)
+    logins: logins.ids().map((id) => st.view(id)).filter(Boolean),
+    system: { pid: pidOf(logins.systemLock) },
+    // the control plane: this login's worker starts all its browser work from the queue (docs/design/control-plane.md)
+    runner: { pid: login ? pidOf(logins.lockOf(login)) : null, log: tail(data('control.log'), 16), pending, conductor: true },
+    fill: { pid: login ? pidOf(logins.lockOf(login)) : null, cfg: pcfg.fill ?? {}, log: tail(data('control.log'), 40).filter((l) => /fill|invite/.test(l)).slice(-6) },
     queue: await safe(async () => {
       const Q = await import(pathToFileURL(path.join(root, 'src', 'control', 'queue.js')).href);
       const plan = (await fresh('scheduler.js')).plan(login);

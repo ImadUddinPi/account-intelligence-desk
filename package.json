@@ -13,7 +13,7 @@
     "copy:check": "node scripts/copy-check.js",
     "backup": "node scripts/backup.js",
     "config:check": "node scripts/config-check.js",
-    "conductor": "node --max-semi-space-size=1 scripts/conductor.js",
+    "start": "node scripts/start.js",
     "stop": "node scripts/stop.js",
     "hold": "node scripts/now.js hold",
     "resume": "node scripts/now.js resume",

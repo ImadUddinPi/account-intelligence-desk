@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 try {
   db.exec('ALTER TABLE work ADD COLUMN login TEXT'); // whose browser does it; empty for work that needs no LinkedIn (kind 'web')
 } catch {} // already there
+try {
+  db.exec('ALTER TABLE work ADD COLUMN instance TEXT'); // which run of the broker gave bridge_job its number
+} catch {} // already there
 logins.register(db); // tables logins and login_events, and a row for each login in data/logins.json
 
 const now = () => new Date().toISOString();
@@ -63,8 +66,8 @@ export const hasOpen = (kind, login = logins.current()) => !!q(db, `SELECT 1 FRO
 export const hasOpenBatch = (kind, login = logins.current()) => !!q(db, `SELECT 1 FROM work WHERE dedupe = ? AND (? IS NULL OR login = ?) AND state IN ('queued','running')`).get(`batch:${kind}`, login, login);
 export const recent = (n = 15, login = logins.current()) => q(db, `SELECT * FROM work WHERE state NOT IN ('queued','running') AND (? IS NULL OR login = ?) ORDER BY finished_at DESC LIMIT ?`).all(login, login, n).map(row);
 
-export function start(id, bridgeJob) {
-  q(db, `UPDATE work SET state = 'running', started_at = ?, bridge_job = ?, waiting = NULL WHERE id = ?`).run(now(), bridgeJob ?? null, id);
+export function start(id, bridgeJob, instance = null) {
+  q(db, `UPDATE work SET state = 'running', started_at = ?, bridge_job = ?, instance = ?, waiting = NULL WHERE id = ?`).run(now(), bridgeJob ?? null, instance, id);
 }
 export function finish(id, { ok, summary = null, error = null, cancelled = false }) {
   q(db, `UPDATE work SET state = ?, finished_at = ?, summary = ?, error = ? WHERE id = ?`).run(cancelled ? 'cancelled' : ok ? 'done' : 'failed', now(), summary, error, id);

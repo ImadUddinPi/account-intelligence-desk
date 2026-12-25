@@ -6,7 +6,7 @@
 // while a lock names a live process or one of our ports answers. Each step has a number in control.db kv 'schema'; a
 // step that is done is skipped, so running it twice changes nothing. To go back: stop everything and copy the files of
 // the backup it names over data/ (delete the matching *-wal and *-shm files first).
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -76,7 +76,8 @@ const answers = (port) => new Promise((r) => {
 });
 async function running() {
   const out = [];
-  for (const f of ['conductor.lock', 'conductor-shadow.lock', 'system.lock', 'web.lock', 'web-assets.lock']) {
+  const own = existsSync(data('logins')) ? readdirSync(data('logins')).map((id) => `logins/${id}/conductor.lock`) : [];
+  for (const f of ['conductor.lock', 'conductor-shadow.lock', 'system.lock', 'web.lock', 'web-assets.lock', ...own]) {
     const pid = alive(f);
     if (pid) out.push(`data/${f} names a running process (${pid})`);
   }
