@@ -5,8 +5,9 @@
 // Which login is acting: AID_LOGIN, set by a login's worker for itself, its broker and every job. The system process
 // (dashboard, research) has none, so there every act names its login. Nothing falls back to L1.
 // Loads once per process and imports only settings, so the broker can use it. State and rules live in src/logins/*.js.
-import { readFileSync, statSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { root, settings } from './settings.js';
 
 export const FIRST = 'L1';
@@ -112,6 +113,34 @@ export function register(db) {
       db.prepare(`INSERT INTO login_events (login, at, kind, state) VALUES (?,?,'state',?)`).run(l.id, now, state);
     }
   }
+}
+
+/** the schema this code needs (scripts/migrate-logins.js brings the databases there, step by step) */
+export const SCHEMA = 2;
+let checked = false;
+/** called by src/db.js before it opens the first database: a process never runs against data it does not fit */
+export function checkSchema() {
+  if (checked || process.env.AID_MIGRATING) return;
+  checked = true;
+  const at = (f) => path.join(root, 'data', f);
+  const put = (d) => {
+    d.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)');
+    d.prepare(`INSERT INTO kv (k, v) VALUES ('schema', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(String(SCHEMA));
+  };
+  // a new installation has nothing to migrate
+  const empty = !existsSync(at('people.db')) && !existsSync(at('control.db'));
+  if (empty) mkdirSync(path.join(root, 'data'), { recursive: true });
+  const d = new DatabaseSync(at('control.db'), { timeout: 5000 });
+  let have = 1;
+  try {
+    if (empty) put(d);
+    have = Number(JSON.parse(d.prepare(`SELECT v FROM kv WHERE k = 'schema'`).get()?.v ?? '1'));
+  } catch {} finally {
+    d.close();
+  }
+  if (have >= SCHEMA) return;
+  console.error(`The databases are at version ${have} and this code needs version ${SCHEMA}. Stop every process, then run: node scripts/migrate-logins.js`);
+  process.exit(3);
 }
 
 /** what is wrong in the registry file, for the configuration check: [{ level, text }] */

@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS work (
 CREATE INDEX IF NOT EXISTS work_state ON work (state, priority, requested_at);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 `);
+try {
+  db.exec('ALTER TABLE work ADD COLUMN login TEXT'); // whose browser does it; empty for work that needs no LinkedIn (kind 'web')
+} catch {} // already there
 logins.register(db); // tables logins and login_events, and a row for each login in data/logins.json
 
 const now = () => new Date().toISOString();
@@ -39,13 +42,14 @@ export const PRIORITY = { now: 10, button: 10, invite: 20, network: 30, schedule
 const row = (r) => (r ? { ...r, args: r.args ? JSON.parse(r.args) : {} } : null);
 
 /** add work; with `dedupe`, nothing is added while an item with the same key is queued or running */
-export function enqueue({ kind, task, args = {}, priority = 50, source = 'dashboard', dedupe = null, notBefore = null }) {
+export function enqueue({ kind, task, args = {}, priority = 50, source = 'dashboard', dedupe = null, notBefore = null, login = null }) {
+  login = kind === 'web' ? null : logins.must(login, 'work in the browser');
   if (dedupe) {
     const dup = q(db, `SELECT id FROM work WHERE dedupe = ? AND state IN ('queued','running')`).get(dedupe);
     if (dup) return { id: dup.id, duplicate: true };
   }
-  const r = q(db, `INSERT INTO work (kind, task, args, priority, source, dedupe, not_before, requested_at) VALUES (?,?,?,?,?,?,?,?)`).run(
-    kind, task, JSON.stringify(args), priority, source, dedupe, notBefore, now());
+  const r = q(db, `INSERT INTO work (kind, task, args, priority, source, dedupe, not_before, requested_at, login) VALUES (?,?,?,?,?,?,?,?,?)`).run(
+    kind, task, JSON.stringify(args), priority, source, dedupe, notBefore, now(), login);
   return { id: Number(r.lastInsertRowid) };
 }
 

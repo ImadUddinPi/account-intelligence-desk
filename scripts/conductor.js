@@ -25,6 +25,7 @@ import { startWebHost } from '../src/web-host.js';
 import { rotate } from '../src/upkeep.js';
 import { FLAGS } from '../src/node-flags.js';
 
+process.env.AID_LOGIN ??= 'L1'; // the one login so far: this process, its broker and every job act for it (src/logins.js)
 const SHADOW = process.argv.includes('--shadow');
 const base = `http://127.0.0.1:${settings.ports.api}`;
 const dataDir = path.join(root, 'data');

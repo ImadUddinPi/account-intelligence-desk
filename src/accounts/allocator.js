@@ -269,7 +269,7 @@ export async function queuePicks(picks) {
     const r = ps.queueConnect(p.person_key, { source: 'fill', score: Math.round(x.ev * 100), company_key: x.account.company_key, reason: `allocator: ${x.tier} wave ${x.wave} ${x.slot} at ${x.account.name} (EV ${x.ev}, P ${x.p_accept})${p.signal ? ` [first in ${x.slot}: ${p.signal.type.replace('person.', '')} ${String(p.signal.at).slice(0, 10)}]` : ''}${x.hot ? ` [fresh signal: ${x.hot}]` : ''}` });
     if (!r.ok || r.state !== 'queued') continue;
     ps.db.prepare('UPDATE connect_queue SET wave = ?, slot = ? WHERE person_key = ?').run(x.wave, x.slot, p.person_key);
-    as.db.prepare('INSERT INTO allocator_log (at, person_key, company_key, tier, wave, slot, expected_value, p_accept, reason, arm) VALUES (?,?,?,?,?,?,?,?,?,?)').run(now, p.person_key, x.account.company_key, x.tier, x.wave, x.slot, x.ev, x.p_accept, `${p.name} (${p.title ?? ''})${p.signal ? ` · ${p.signal.type.replace('person.', '')} ${String(p.signal.at).slice(0, 10)}` : ''}`.slice(0, 200), x.tier === 'focus' ? x.arm ?? null : null);
+    as.db.prepare('INSERT INTO allocator_log (at, person_key, company_key, tier, wave, slot, expected_value, p_accept, reason, arm, login) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(now, p.person_key, x.account.company_key, x.tier, x.wave, x.slot, x.ev, x.p_accept, `${p.name} (${p.title ?? ''})${p.signal ? ` · ${p.signal.type.replace('person.', '')} ${String(p.signal.at).slice(0, 10)}` : ''}`.slice(0, 200), x.tier === 'focus' ? x.arm ?? null : null, r.login);
     as.event(x.account.company_key, 'invite-planned', `wave ${x.wave}: ${p.name} (${x.slot}${p.title ? ', ' + p.title.slice(0, 60) : ''})`);
     keys.push(p.person_key);
   }

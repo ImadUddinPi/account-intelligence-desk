@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
 import { tx } from '../db.js';
+import * as logins from '../logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 export const config = () => JSON.parse(readFileSync(path.join(root, 'config', 'outreach.json'), 'utf8'));
@@ -93,6 +94,8 @@ for (const sql of [
   `ALTER TABLE outreach ADD COLUMN hold_last TEXT`,           // the last hold there was, kept after it ends
   ...['cycle INTEGER', 'touch INTEGER', 'source TEXT', 'occurred_at TEXT', 'occurred_precision TEXT', 'observed_at TEXT', 'confidence TEXT', 'message_id TEXT',
     'fingerprint TEXT', 'opening TEXT', 'signal_type TEXT', 'signal_ref TEXT', 'account_key TEXT', 'tier TEXT', 'role TEXT', 'hold_reason TEXT', 'days_held REAL'].map((c) => `ALTER TABLE outreach_events ADD COLUMN ${c}`),
+  `ALTER TABLE outreach_events ADD COLUMN login TEXT`,        // the login that pasted, sent or was answered; may be empty for the owner's own notes
+  `ALTER TABLE outreach_channel ADD COLUMN login TEXT`,       // the login whose chat box holds the pasted message
   `ALTER TABLE outreach_suppress ADD COLUMN email TEXT`,
   `ALTER TABLE outreach_suppress ADD COLUMN name_company TEXT`, // the same person under another profile key
   `ALTER TABLE outreach_suppress ADD COLUMN origin TEXT`,       // reply · owner
@@ -138,11 +141,15 @@ export function addBusinessDays(d, n) {
 }
 
 const EVENT_COLS = ['person_key', 'at', 'kind', 'channel', 'step', 'template', 'variant', 'text', 'reason', 'reply_class', 'cycle', 'touch', 'source', 'occurred_at', 'occurred_precision', 'observed_at',
-  'confidence', 'message_id', 'fingerprint', 'opening', 'signal_type', 'signal_ref', 'account_key', 'tier', 'role', 'hold_reason', 'days_held'];
+  'confidence', 'message_id', 'fingerprint', 'opening', 'signal_type', 'signal_ref', 'account_key', 'tier', 'role', 'hold_reason', 'days_held', 'login'];
+const ACTS = ['pasted', 'sent', 'replied']; // what happens in one login's LinkedIn
+/** the login an act on this person belongs to: the one passed, else the login that holds them, else this process's */
+const actor = (key, login = null) => logins.must(login ?? db.prepare('SELECT login FROM person_owner WHERE person_key = ?').get(key)?.login ?? null, 'a message');
 /** one line in the log. `at` is when it was written down; occurred_at is when it happened, as far as we know */
 function event(key, kind, extra = {}) {
   const t = now();
   const e = { channel: 'linkedin', source: 'click', occurred_at: t, occurred_precision: 'time', observed_at: t, ...extra, person_key: key, at: t, kind };
+  e.login = ACTS.includes(kind) ? actor(key, e.login) : e.login ?? logins.current();
   e.cycle ??= db.prepare('SELECT cycle FROM outreach WHERE person_key = ?').get(key)?.cycle ?? 1;
   db.prepare(`INSERT INTO outreach_events (${EVENT_COLS.join(', ')}) VALUES (${EVENT_COLS.map(() => '?').join(',')})`).run(...EVENT_COLS.map((c) => e[c] ?? null));
 }
@@ -177,10 +184,10 @@ function mirrorChannels() {
       state = CASE WHEN outreach_channel.pasted_at IS NOT NULL AND excluded.state = 'due' THEN 'pasted' ELSE excluded.state END`);
 }
 export const pasteOf = (key) => {
-  const r = db.prepare(`SELECT pasted_at, draft_ref FROM outreach_channel WHERE person_key = ? AND channel = 'linkedin' AND pasted_at IS NOT NULL`).get(key);
-  return r ? { at: r.pasted_at, ...JSON.parse(r.draft_ref ?? '{}') } : null;
+  const r = db.prepare(`SELECT pasted_at, draft_ref, login FROM outreach_channel WHERE person_key = ? AND channel = 'linkedin' AND pasted_at IS NOT NULL`).get(key);
+  return r ? { ...JSON.parse(r.draft_ref ?? '{}'), at: r.pasted_at, login: r.login } : null;
 };
-const clearPaste = (key) => db.prepare(`UPDATE outreach_channel SET pasted_at = NULL, draft_ref = NULL WHERE person_key = ? AND channel = 'linkedin'`).run(key);
+const clearPaste = (key) => db.prepare(`UPDATE outreach_channel SET pasted_at = NULL, draft_ref = NULL, login = NULL WHERE person_key = ? AND channel = 'linkedin'`).run(key);
 
 /** the last time the conversation list was read in full (src/tasks/read-conversations.js); null = never */
 export function lastRead() {
@@ -676,7 +683,7 @@ export function recordSent(key, b = {}, row = null) {
       answered ? o.stage : 'waiting', now(), step, at, answered ? null : addBusinessDays(new Date(at), gap).toISOString(), key);
     const held = (o.hold_days ?? 0) + (o.hold_code && o.hold_since ? (Date.now() - new Date(o.hold_since).getTime()) / DAYMS : 0);
     event(key, 'sent', {
-      channel, step, cycle: o.cycle ?? 1, touch: (o.touches ?? 0) + 1, template: b.template ?? null, variant: b.variant ?? null, text: b.text ?? null,
+      login: b.login ?? null, channel, step, cycle: o.cycle ?? 1, touch: (o.touches ?? 0) + 1, template: b.template ?? null, variant: b.variant ?? null, text: b.text ?? null,
       source: b.source ?? 'click', occurred_at: at, occurred_precision: b.precision ?? 'time', confidence: b.confidence ?? null,
       message_id: b.message_id ?? null, fingerprint: b.fp ?? null, opening: b.opens_with ?? null,
       signal_type: b.signal_type ?? row?.why?.type ?? null, signal_ref: b.signal_ref ?? row?.why?.url ?? null,
@@ -697,9 +704,10 @@ export function recordPaste(key, b = {}) {
   if (!o) return { ok: false, error: 'not on the desk' };
   mirrorChannels();
   const { text, step, template, variant, message_id, fp, opens_with, claims, drafted, edited, reason, signal_type, signal_ref, account_key, tier, role } = b;
-  db.prepare(`UPDATE outreach_channel SET state = 'pasted', pasted_at = ?, draft_ref = ? WHERE person_key = ? AND channel = 'linkedin'`).run(
-    now(), JSON.stringify({ text, step: step ?? o.step + 1, template, variant, message_id, fp, opens_with, claims, drafted, edited, reason, signal_type, signal_ref, account_key, tier, role }), key);
-  event(key, 'pasted', { step: step ?? o.step + 1, template, variant, message_id, fingerprint: fp, text, confidence: b.pasted === false ? 'copied' : 'pasted' });
+  const login = actor(key, b.login);
+  db.prepare(`UPDATE outreach_channel SET state = 'pasted', pasted_at = ?, login = ?, draft_ref = ? WHERE person_key = ? AND channel = 'linkedin'`).run(
+    now(), login, JSON.stringify({ text, step: step ?? o.step + 1, template, variant, message_id, fp, opens_with, claims, drafted, edited, reason, signal_type, signal_ref, account_key, tier, role }), key);
+  event(key, 'pasted', { login, step: step ?? o.step + 1, template, variant, message_id, fingerprint: fp, text, confidence: b.pasted === false ? 'copied' : 'pasted' });
   return { ok: true };
 }
 
@@ -710,17 +718,17 @@ export function alreadyTalking(key, detail) {
 }
 
 /** they wrote back. Every message to them stops until the owner says what kind of reply it is */
-export function recordReply(key, { text = null, occurred_at = null, precision = 'time', source = 'click', confidence = null } = {}) {
+export function recordReply(key, { text = null, occurred_at = null, precision = 'time', source = 'click', confidence = null, login = null } = {}) {
   return tx(db, () => {
     const o = db.prepare('SELECT * FROM outreach WHERE person_key = ?').get(key);
     if (!o) return { ok: false, error: 'not on the desk' };
     if (source !== 'click' && text && db.prepare(`SELECT 1 FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND text = ?`).get(key, text)) return { ok: true, already: true };
     // still in the chat box as far as we know, but they answered: it went out
     const paste = source === 'click' ? null : pasteOf(key);
-    if (paste) recordSent(key, { ...paste, source: 'inferred', confidence: 'they replied after it was pasted', occurred_at: paste.at, precision: 'day' });
+    if (paste) recordSent(key, { ...paste, login, source: 'inferred', confidence: 'they replied after it was pasted', occurred_at: paste.at, precision: 'day' });
     const last = lastSent(key);
     db.prepare(`UPDATE outreach SET stage = CASE WHEN stage IN ('meeting', 'client') THEN stage ELSE 'replied' END, stage_at = ?, next_due_at = NULL, snoozed_until = NULL, closed_reason = NULL, reply_open = 1 WHERE person_key = ?`).run(now(), key);
-    event(key, 'replied', { ...last, text, source, occurred_at: occurred_at ?? now(), occurred_precision: precision, confidence, account_key: best_company(key) });
+    event(key, 'replied', { ...last, login, text, source, occurred_at: occurred_at ?? now(), occurred_precision: precision, confidence, account_key: best_company(key) });
     clearPaste(key);
     mirrorChannels();
     setStatus(key, 'replied');

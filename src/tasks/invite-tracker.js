@@ -5,11 +5,13 @@
 //   gone from the page     -> 'left_sent' (network-inventory then marks it 'accepted'; after 3 days -> 'closed')
 // One page plus a few scrolls; doesn't use the monthly commercial-use allowance.
 //   args: { ignoreQuiet: true }
+import * as logins from '../logins.js';
 import { browser, readCards, agoToDate, fresh, rand, chance } from '../net-browse.js';
 
 export default async ({ page, h, log, args = {} }) => {
   const b = await browser(args.kind ?? 'network');
   const ps = await fresh('people-store.js');
+  const login = logins.must(args.__login, 'the Sent invitations read');
   let stopped = null;
   let complete = false;
   const found = new Map();
@@ -57,10 +59,12 @@ export default async ({ page, h, log, args = {} }) => {
     if (row) {
       ps.db.prepare(`UPDATE connect_queue SET last_on_sent = ?, state = CASE WHEN state IN ${ps.inv.sql(ps.inv.REVIVE_ON_SENT)} THEN 'sent' ELSE state END,
         done_at = coalesce(done_at, ?) WHERE person_key = ?`).run(now, sentAt, c.key);
+      ps.inv.logSent(ps.db, c.key);
       seen++;
     } else {
       ps.upsertBare(c.key, c.name, c.headline);
-      ps.db.prepare(`INSERT INTO connect_queue (person_key, requested_at, state, done_at, tries, source, last_on_sent) VALUES (?,?, 'sent', ?, 0, 'manual', ?)`).run(c.key, sentAt, sentAt, now);
+      ps.db.prepare(`INSERT INTO connect_queue (person_key, requested_at, state, done_at, tries, source, last_on_sent, login) VALUES (?,?, 'sent', ?, 0, 'manual', ?, ?)`).run(c.key, sentAt, sentAt, now, login);
+      ps.inv.logSent(ps.db, c.key);
       ps.db.prepare(`UPDATE people SET status = 'invited', status_at = ? WHERE person_key = ? AND coalesce(status,'new') IN ('new','shortlist')`).run(now, c.key);
       added++;
     }
@@ -75,6 +79,7 @@ export default async ({ page, h, log, args = {} }) => {
       // a send that was never confirmed and never appeared on Sent did not go out: queue it again (max 3 tries)
       if (!r.last_on_sent && /not seen to confirm|unconfirmed/i.test(r.error ?? '') && (r.tries ?? 0) < 3 && Date.now() - new Date(r.done_at).getTime() > 3600000) {
         ps.db.prepare(`UPDATE connect_queue SET state = 'queued', not_before = NULL, error = 'not sent (never appeared in Sent): queued again', done_at = NULL WHERE person_key = ?`).run(r.person_key);
+        ps.inv.voidSent(ps.db, login, r.person_key, 'never appeared on the Sent page');
         requeued++;
         continue;
       }

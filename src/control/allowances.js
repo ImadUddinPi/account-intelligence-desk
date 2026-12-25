@@ -16,6 +16,7 @@ import { memo } from '../memo.js';
 import { state } from '../state.js';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
+import * as logins from '../logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const json = (rel, d = {}) => {
@@ -167,7 +168,7 @@ async function pagesBuild(now) {
   const cfg = settings().pages;
   const base = json('config/people-searches.json').dailyPageBudget ?? 260;
   const db = companiesDb();
-  const usedOn = (d) => db.prepare('SELECT n FROM page_views WHERE day = ?').get(ymd(d))?.n ?? 0;
+  const usedOn = (d) => db.prepare('SELECT sum(n) n FROM login_page_views WHERE day = ? AND login = ?').get(ymd(d), logins.current()).n ?? 0;
   let carry = 0;
   for (let i = 1; i <= cfg.carryDays; i++) carry += Math.max(0, base - usedOn(new Date(startOf(now).getTime() - i * DAY + 3600000)));
   const st = Math.abs(now - Date.now()) < 60000 ? stretch() : stretch(now);

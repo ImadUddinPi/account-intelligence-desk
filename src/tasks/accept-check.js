@@ -116,13 +116,16 @@ export default async ({ page, h, log, args = {} }) => {
     const pv = viaProfile.get(r.person_key);
     if (pv === 'accepted' && st !== 'accepted') {
       ps.db.prepare(`UPDATE connect_queue SET state = 'accepted', accepted_at = coalesce(accepted_at, ?) WHERE person_key = ?`).run(now, r.person_key);
+      ps.inv.logSent(ps.db, r.person_key);
       ps.db.prepare(`UPDATE people SET degree = '1st' WHERE person_key = ?`).run(r.person_key);
       st = 'accepted';
     } else if (pv === 'pending') {
       ps.db.prepare(`UPDATE connect_queue SET state = 'sent' WHERE person_key = ?`).run(r.person_key);
+      ps.inv.logSent(ps.db, r.person_key);
       st = 'sent';
     } else if (pv === 'not_accepted') {
       ps.db.prepare(`UPDATE connect_queue SET state = 'closed', closed_at = coalesce(closed_at, ?) WHERE person_key = ?`).run(now, r.person_key);
+      ps.inv.logSent(ps.db, r.person_key);
       st = 'not_accepted';
     }
     const verdict = st === 'queued' ? 'not_sent' : st === 'accepted' ? 'accepted' : st === 'not_accepted' ? 'not_accepted' : ['sent', 'pending'].includes(st) ? 'pending' : 'unknown';

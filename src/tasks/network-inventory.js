@@ -8,11 +8,13 @@
 // as the page says you have; only a complete read can prove that an invitation was not accepted.
 // Effects: people.degree -> '1st'; invitations in sent/pending/left_sent -> 'accepted'.
 //   args: { mode: 'short' | 'full', maxRounds: 10, knownStop: 5, ignoreQuiet: true }
+import * as logins from '../logins.js';
 import { browser, readCards, agoToDate, fresh, rand, chance } from '../net-browse.js';
 
 export default async ({ page, h, log, args = {} }) => {
   const b = await browser(args.kind ?? 'network');
   const ps = await fresh('people-store.js');
+  const login = logins.must(args.__login, 'the connections read');
   const full = args.mode === 'full';
   const maxRounds = args.maxRounds ?? (full ? 150 : 10);
   const knownStop = full ? Infinity : args.knownStop ?? 5;
@@ -85,11 +87,12 @@ export default async ({ page, h, log, args = {} }) => {
     ps.db.prepare(`UPDATE seen_cards SET degree = '1st' WHERE person_key = ?`).run(c.key);
     const r = ps.db.prepare(`UPDATE connect_queue SET state = 'accepted', accepted_at = coalesce(accepted_at, ?) WHERE person_key = ? AND state IN ${ps.inv.sql(ps.inv.CHECKABLE)}`).run(agoToDate(c.when) ?? now, c.key);
     accepted += r.changes;
+    if (r.changes) ps.inv.logSent(ps.db, c.key); // found already pending: it went out by hand
   }
   const total = ps.db.prepare('SELECT count(*) n FROM my_connections').get().n;
   // recorded last, so nobody is judged gone before the people just read are stored
-  ps.db.prepare('INSERT INTO inventory_reads (started_at, finished_at, mode, rows, page_total, complete, stopped) VALUES (?,?,?,?,?,?,?)').run(
-    startedAt, new Date().toISOString(), full ? 'full' : 'short', found.size, pageTotal, complete ? 1 : 0, stopped);
+  ps.db.prepare('INSERT INTO inventory_reads (started_at, finished_at, mode, rows, page_total, complete, stopped, login) VALUES (?,?,?,?,?,?,?,?)').run(
+    startedAt, new Date().toISOString(), full ? 'full' : 'short', found.size, pageTotal, complete ? 1 : 0, stopped, login);
   const s = `network inventory${full ? ` (full, ${complete ? 'complete' : 'NOT complete'}${pageTotal != null ? `, page says ${pageTotal}` : ''})` : ''}: ${found.size} read, ${fresh1} new (stored ${total}), ${accepted} invitations accepted${stopped ? ` (stopped: ${stopped})` : ''}`;
   log(s);
   return { summary: s };

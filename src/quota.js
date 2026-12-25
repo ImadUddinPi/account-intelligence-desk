@@ -7,6 +7,7 @@ import { open, q } from './db.js';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './settings.js';
+import * as logins from './logins.js';
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
 export const db = open('quota.db');
@@ -14,6 +15,9 @@ db.exec(`
 CREATE TABLE IF NOT EXISTS quota (at TEXT, month TEXT, share TEXT, page_class TEXT, counts INTEGER, ref TEXT);
 CREATE INDEX IF NOT EXISTS quota_month ON quota (month, share);
 `);
+try {
+  db.exec('ALTER TABLE quota ADD COLUMN login TEXT'); // the limit is LinkedIn's per account: every view belongs to a login
+} catch {} // already there
 
 export function loadVisibility() {
   try {
@@ -34,9 +38,9 @@ export function monthKey(d = new Date()) {
 }
 const dayOfMonth = (d = new Date()) => Number(tzParts(d, qcfg().monthTimeZone ?? 'America/Los_Angeles').day);
 
-export function record(share, pageClass, ref = null) {
+export function record(share, pageClass, ref = null, login = null) {
   const counts = (qcfg().counts ?? { people_tab: 1, people_search: 1, profile: 1 })[pageClass] ? 1 : 0;
-  q(db, 'INSERT INTO quota (at, month, share, page_class, counts, ref) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), monthKey(), share, pageClass, counts, ref);
+  q(db, 'INSERT INTO quota (at, month, share, page_class, counts, ref, login) VALUES (?,?,?,?,?,?,?)').run(new Date().toISOString(), monthKey(), share, pageClass, counts, ref, logins.must(login, 'a page view'));
   return counts;
 }
 

@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
+import * as logins from '../logins.js';
 
 const store = await import(pathToFileURL(path.join(root, 'src', 'outreach', 'store.js')).href + `?t=${codeStamp()}`);
 const { db } = await import(pathToFileURL(path.join(root, 'src', 'people-store.js')).href + `?t=${codeStamp()}`);
@@ -53,7 +54,7 @@ export function matcher() {
 /** the owner decides who it was; asked once per message */
 export function ask(item, keys) {
   if (db.prepare('SELECT 1 FROM conversation_questions WHERE name = ? AND snippet = ?').get(item.name, item.snippet)) return false;
-  db.prepare('INSERT INTO conversation_questions (name, candidates, snippet, last_at, last_by, asked_at) VALUES (?,?,?,?,?,?)').run(item.name, JSON.stringify(keys), item.snippet, item.at, item.by, new Date().toISOString());
+  db.prepare('INSERT INTO conversation_questions (name, candidates, snippet, last_at, last_by, asked_at, login) VALUES (?,?,?,?,?,?,?)').run(item.name, JSON.stringify(keys), item.snippet, item.at, item.by, new Date().toISOString(), logins.must(item.login, 'a conversation'));
   return true;
 }
 /** the owner's answer: this person (key), or none of them (no key) */

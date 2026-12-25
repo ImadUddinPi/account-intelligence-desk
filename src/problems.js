@@ -80,6 +80,15 @@ export async function problems({ hours = 24 } = {}) {
   } catch {}
   if (!alive('conductor.lock')) out.push({ level: 'bad', text: 'the conductor is not running: nothing will start (node scripts/conductor.js)' });
 
+  // rows that must say which login they belong to and do not (scripts/migrate-logins.js, src/logins.js)
+  try {
+    const [ps, qt, Q] = await Promise.all([fresh('people-store.js'), fresh('quota.js'), import('./control/queue.js')]);
+    const n = (db, sql) => db.prepare(`SELECT count(*) n FROM ${sql}`).get().n;
+    const none = { invitations: n(ps.db, 'connect_queue WHERE login IS NULL'), messages: n(ps.db, `outreach_events WHERE login IS NULL AND kind IN ('pasted','sent','replied')`), 'page views': n(qt.db, 'quota WHERE login IS NULL'), 'work items': n(Q.db, `work WHERE login IS NULL AND kind <> 'web'`) };
+    const bad = Object.entries(none).filter(([, k]) => k);
+    if (bad.length) out.push({ level: 'bad', text: `rows without a login: ${bad.map(([k, v]) => `${v} ${k}`).join(', ')}` });
+  } catch {} // the desk has not been opened yet
+
   // LinkedIn limit markers (own or the other system's)
   try {
     const inv = await fresh('control/invitations.js');

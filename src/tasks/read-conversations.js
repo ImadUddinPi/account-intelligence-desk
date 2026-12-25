@@ -8,6 +8,7 @@
 import path from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { root } from '../settings.js';
+import * as logins from '../logins.js';
 import { browser, fresh, Stop, Blocked, rand, chance } from '../net-browse.js';
 
 const DAY = 86400000;
@@ -98,6 +99,7 @@ const firstLine = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim
 
 export default async ({ page, h, log, args = {} }) => {
   const cfg = config();
+  const login = logins.must(args.__login, 'the conversations read');
   const mode = args.mode === 'log' ? 'log' : 'read';
   const [ps, talks, store] = await Promise.all([fresh('people-store.js'), fresh('outreach/talks.js'), fresh('outreach/store.js')]);
   const b = await browser('network');
@@ -105,7 +107,7 @@ export default async ({ page, h, log, args = {} }) => {
   const last = store.lastRead();
   const baseline = !last;
   store.sync();
-  const save = (rows, complete, stopped) => ps.db.prepare('INSERT INTO conversation_reads (started_at, finished_at, mode, rows, complete, stopped) VALUES (?,?,?,?,?,?)').run(startedAt, new Date().toISOString(), mode, rows, complete ? 1 : 0, stopped);
+  const save = (rows, complete, stopped) => ps.db.prepare('INSERT INTO conversation_reads (started_at, finished_at, mode, rows, complete, stopped, login) VALUES (?,?,?,?,?,?,?)').run(startedAt, new Date().toISOString(), mode, rows, complete ? 1 : 0, stopped, login);
   const items = new Map();
   let stopped = null;
   let reached = false;

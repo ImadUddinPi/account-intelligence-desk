@@ -35,10 +35,25 @@ try {
   db.exec('ALTER TABLE allocator_log ADD COLUMN arm TEXT'); // Phase F: experiment arm of the choice
 } catch {}
 // Phase C (Focus 50): the team's decision on the shortlist, who set the owner, and the latest ranking
-for (const [col, type] of [['decision', 'TEXT'], ['decided_by', 'TEXT'], ['decided_at', 'TEXT'], ['reject_reason', 'TEXT'], ['owner_by', 'TEXT'], ['rank', 'INTEGER'], ['rank_score', 'REAL'], ['ranked_at', 'TEXT'], ['people_pass_at', 'TEXT'], ['people_passes', 'INTEGER'], ['warnings', 'TEXT']]) {
+for (const [col, type] of [['decision', 'TEXT'], ['decided_by', 'TEXT'], ['decided_at', 'TEXT'], ['reject_reason', 'TEXT'], ['owner_by', 'TEXT'], ['rank', 'INTEGER'], ['rank_score', 'REAL'], ['ranked_at', 'TEXT'], ['people_pass_at', 'TEXT'], ['people_passes', 'INTEGER'], ['warnings', 'TEXT'],
+  // the login that works this company: it reads the People tab and invites there (src/logins/owner.js)
+  ['login', 'TEXT'], ['login_since', 'TEXT'], ['login_by', 'TEXT']]) {
   try {
     db.exec(`ALTER TABLE accounts ADD COLUMN ${col} ${type}`);
   } catch {} // already there
+}
+
+try {
+  db.exec('ALTER TABLE allocator_log ADD COLUMN login TEXT'); // the login the choice was made for
+} catch {} // already there
+
+/** hand a company to a login, or to none (null); whoever changes it is written down */
+export function setLogin(key, login, by) {
+  const now = new Date().toISOString();
+  db.prepare(`INSERT INTO accounts (company_key, tier_since) VALUES (?, ?) ON CONFLICT(company_key) DO NOTHING`).run(key, now);
+  if (!db.prepare('UPDATE accounts SET login = ?, login_since = ?, login_by = ? WHERE company_key = ? AND login IS NOT ?').run(login, now, by, key, login).changes) return false;
+  if (by !== 'migration') event(key, 'login', `${login ?? 'none'} (${by})`);
+  return true;
 }
 
 export const get =(key) => q(db, 'SELECT * FROM accounts WHERE company_key = ?').get(key) ?? null;

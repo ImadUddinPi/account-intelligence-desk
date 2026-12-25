@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { open } from '../db.js';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
+import * as logins from '../logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const json = (rel, d = {}) => {
@@ -39,7 +40,7 @@ const pdb = () => (peopleDb ??= open('people.db'));
 const cdb = () => (companiesDb ??= open('companies.db'));
 const viewsToday = () => {
   try {
-    return cdb().prepare('SELECT n FROM page_views WHERE day = ?').get(new Date().toLocaleDateString('sv-SE'))?.n ?? 0;
+    return cdb().prepare('SELECT sum(n) n FROM login_page_views WHERE day = ? AND login = ?').get(new Date().toLocaleDateString('sv-SE'), logins.current()).n ?? 0;
   } catch {
     return 0;
   }

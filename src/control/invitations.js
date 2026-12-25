@@ -121,6 +121,24 @@ const dayStart = () => {
   return d;
 };
 
+// ---------------------------------------------------------------- the record of invitations (invite_log)
+// connect_queue keeps one working row per person, so it forgets an earlier invitation when the person is queued again and
+// cannot hold two logins' invitations. invite_log has a row for each one that went out; the limits count from there.
+/** note that the invitation in this person's queue row went out; the same one is written once. More for an invitation
+ *  without a row of its own (another login's, seen on its Sent page): { login, at, how } */
+export function logSent(db, key, more = {}) {
+  const r = more.login ? null : db.prepare('SELECT login, done_at, requested_at, source, company_key FROM connect_queue WHERE person_key = ?').get(key);
+  const x = r ? { login: r.login, at: r.done_at, how: r.source === 'manual' ? 'seen' : 'system', source: r.source, company_key: r.company_key, ...more } : more;
+  if (!x.login || !x.at) return false;
+  // the Sent page gives rounded dates ("2 weeks ago"), so one seen there is the same as any from the three weeks before
+  const from = r ? [r.requested_at, x.at].filter(Boolean).sort()[0] : new Date(new Date(x.at).getTime() - 21 * 86400000).toISOString();
+  if (db.prepare('SELECT 1 FROM invite_log WHERE login = ? AND person_key = ? AND voided_at IS NULL AND at >= ?').get(x.login, key, from)) return false;
+  db.prepare('INSERT INTO invite_log (login, person_key, at, how, source, company_key, noted_at) VALUES (?,?,?,?,?,?,?)').run(x.login, key, x.at, x.how ?? 'seen', x.source ?? null, x.company_key ?? null, new Date().toISOString());
+  return true;
+}
+/** the Sent page shows it never went out: it no longer counts */
+export const voidSent = (db, login, key, why) => db.prepare(`UPDATE invite_log SET voided_at = ?, void_why = ? WHERE id = (SELECT id FROM invite_log WHERE login = ? AND person_key = ? AND voided_at IS NULL ORDER BY at DESC LIMIT 1)`).run(new Date().toISOString(), why, login, key).changes;
+
 /** sent today / in the last 7 days (for the caps), queued now */
 export function counts(db) {
   const q = (since) => db.prepare(`SELECT count(*) n FROM connect_queue WHERE state IN ${sql(SENT)} AND done_at >= ?`).get(since.toISOString()).n;

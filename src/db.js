@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './settings.js';
 import { state } from './state.js';
+import { checkSchema } from './logins.js';
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
 
@@ -11,6 +12,7 @@ mkdirSync(path.join(root, 'data'), { recursive: true });
 export function open(file) {
   let db = state.db.get(file);
   if (db) return db;
+  checkSchema(); // exits when the data has not been migrated to what this code needs
   db = new DatabaseSync(path.join(root, 'data', file), { timeout: 5000 }); // wait up to 5 s for another process's lock
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 4194304;');
   state.db.set(file, db);
