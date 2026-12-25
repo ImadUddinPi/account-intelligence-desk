@@ -56,6 +56,15 @@ export async function humanScroll(page, locator, totalPx = 1200) {
   if (locator) {
     const box = await locator.boundingBox();
     if (box) await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 300), { steps: 7 });
+  } else {
+    // on some LinkedIn pages <main> scrolls and the page does not: the wheel does nothing unless the mouse is over it
+    const at = await page.evaluate(() => {
+      const m = document.querySelector('main');
+      if (!m || m.scrollHeight <= m.clientHeight + 50 || !/auto|scroll/.test(getComputedStyle(m).overflowY)) return null;
+      const r = m.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + Math.min(r.height / 2, 300) };
+    }).catch(() => null);
+    if (at) await page.mouse.move(at.x + rand(-60, 60), at.y + rand(-40, 40), { steps: 7 });
   }
   let done = 0;
   while (done < totalPx) {

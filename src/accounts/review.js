@@ -32,7 +32,7 @@ export async function review() {
   const inv = [];
   for (const a of r.accounts)
     for (const p of a.people) {
-      if (!p.invited_at || !['accepted', 'pending', 'unanswered', 'not_accepted'].includes(p.state)) continue;
+      if (!p.invited_at || !['accepted', 'pending', 'unanswered', 'unknown', 'not_accepted'].includes(p.state)) continue;
       const l = log.get(p.person_key);
       inv.push({ slot: p.slot, tier: l?.tier ?? (a.tier === 'explore' ? 'explore' : `${a.tier} (before the allocator)`), wave: l?.wave ? `wave ${l.wave}` : 'before the allocator', arm: l?.arm ?? null, state: p.state, age: (now - new Date(p.invited_at).getTime()) / DAY, days: p.accepted_at ? (new Date(p.accepted_at) - new Date(p.invited_at)) / DAY : null, at: p.invited_at });
     }
@@ -45,7 +45,7 @@ export async function review() {
       if (!m.has(g)) m.set(g, { yes: 0, no: 0, open: 0 });
       const s = m.get(g);
       if (x.state === 'accepted') s.yes++;
-      else if (x.state === 'pending') s.open++;
+      else if (x.state === 'pending' || x.state === 'unknown') s.open++;
       else s.no++;
     }
     return [...m].map(([g, s]) => ({ group: g, ...s, sent: s.yes + s.no + s.open, rate: s.yes + s.no + s.open ? s.yes / (s.yes + s.no + s.open) : null, post: beta(s.yes, s.no + s.open * 0.5, cfg.prior, cfg.priorWeight), decided: s.yes + s.no })).sort((a, b) => b.sent - a.sent);

@@ -13,3 +13,9 @@ config/registry.json
 
 # generated reports
 exports/
+
+# personal documents, raw research and plans that name accounts or tools in use
+loom-related/
+reports/
+research_notes/
+docs/plans/

@@ -1,110 +1,152 @@
 {
-  "_note": "Outreach desk settings (docs/design/outreach-desk.md). Read fresh on every request. Placeholders: {first} {company} {role} {type} {offer} {insight}. Edit freely; a placeholder with no value makes the draft fail its check instead of showing a blank.",
+  "_note": "Outreach desk settings (docs/design/outreach-desk.md, docs/outreach/copy-engine-plan.md). Read fresh on every request. Accounts with written copy use data/copy/<slug>.json; the questions below are for event contacts at accounts with none. Placeholders: {first} {company}. Each wording needs your approval once on the desk.",
   "agency": {
-    "offer": "outbound for event companies: sponsor and exhibitor pipeline on one side, delegates and buyers on the other",
-    "insights": [
-      "the sponsors most likely to buy are the ones who exhibited at a competing show in the last year, and very few organisers work that list systematically",
-      "the people who register late are usually reachable two to three months out if someone actually asks them directly",
-      "most sponsor pipelines run on last year's rebook list, so new logos only come from whoever has time to prospect"
-    ]
+    "offer": "outbound for event companies: we find and write to new exhibitors and sponsors on one side, and buyers and visitors on the other"
+  },
+  "offer": {
+    "_note": "What we sell and the order it comes up in, from the owner (2026-12-24). Shown on the campaign page. The owner agrees the fee and the percentage by hand in the conversation, so they stay empty here and no message names a number.",
+    "what": "We run outbound for event companies. We bring them exhibitors and sponsors, and buyers and visitors.",
+    "steps": [
+      {
+        "name": "A small list, at no charge",
+        "when": "First message, or as soon as they show interest",
+        "text": "Companies seen at comparable shows and not at theirs, each with the page it was seen on."
+      },
+      {
+        "name": "A campaign we run for them",
+        "when": "Once they have looked at the list",
+        "text": "We set up the outreach, write to companies like those, and pass on the ones who want to talk. A monthly fee."
+      },
+      {
+        "name": "Commission instead",
+        "when": "Only when they do not want the setup and a monthly fee",
+        "text": "No monthly fee. They pay a percentage of the deals we bring that close."
+      }
+    ],
+    "fee": null,
+    "percent": null
   },
   "cadence": {
     "firstWithinHours": 48,
-    "followUpBusinessDays": [],
+    "followUpBusinessDays": [
+      4,
+      5
+    ],
     "closeAfterBusinessDays": 7,
-    "includeUnconfirmed": true,
+    "includeUnconfirmed": false,
     "unconfirmedWithinDays": 14,
     "existingConnections": true,
     "monthlyAccountCapPct": 40,
     "notNowRevisitDays": 60,
-    "_capNote": "monthlyAccountCapPct: at most this share of the Focus accounts is opened (first message sent) per calendar month. 40 is a starting guess to tune once real replies are logged (Ramp keeps a monthly cap on the share of its market contacted; the number is theirs to set, not published). notNowRevisitDays: a 'not now' reply is closed and flagged for another look after this many days; nothing is ever sent automatically."
+    "_capNote": "monthlyAccountCapPct: at most this share of the Focus accounts is opened (first message sent) per calendar month. 40 is a starting guess to tune once real replies are logged (Ramp keeps a monthly cap on the share of its market contacted; the number is theirs to set, not published). notNowRevisitDays: a 'not now' reply is closed and flagged for another look after this many days; nothing is ever sent automatically.",
+    "restDays": 90,
+    "maxTouchesPerCycle": 5,
+    "replyCheckStaleHours": 36,
+    "pastedBackAfterBusinessDays": 3,
+    "colleagueReviewDays": 14,
+    "_note": "followUpBusinessDays: working days before follow-up 1, then before follow-up 2; after the last one and closeAfterBusinessDays with no answer the contact closes as 'no reply' and rests restDays. replyCheckStaleHours: no follow-up is offered when your conversations were last read longer ago than this. pastedBackAfterBusinessDays: a message put in the chat box and never seen as sent is due again after this. colleagueReviewDays: a paused account you chose to keep paused is shown again after this. includeUnconfirmed: false takes everyone who is not a confirmed connection off the desk (they come back when they accept); set it after the first complete read of your connections. Numbers are starting values, not findings."
   },
   "lint": {
-    "maxChars": 520,
-    "maxCharsFollowUp": 400
+    "target": 320,
+    "max": 400,
+    "followUpMax": 400,
+    "deliveryMax": 600,
+    "sentenceWords": 25,
+    "brands": 2
   },
   "templates": {
     "seller": {
       "1": [
-        "{first}, quick one on {company}: when a sponsor signs, is it usually a rebook or a new name? I build the new-name side for organisers. Is that a gap for you?",
+        "{first}, how many of the sponsors at {company} tend to be new names each year, rather than rebooks?",
         "{first}, which is harder to fill at {company} right now: sponsor packages or exhibitor space?"
-      ],
-      "2": [
-        "{first}, a pattern worth testing at {company}: {insight}. Want the list-building steps in three lines?"
-      ],
-      "3": [
-        "{first}, closing the loop so I am not a pest. If new sponsor pipeline is not a priority this season, ignore this. If it is, reply \"sponsors\" and I will send the breakdown."
       ]
     },
     "buyer": {
       "1": [
         "{first}, where do the best delegates at {company} come from today: campaigns, partners, or direct outreach?",
-        "{first}, is audience growth at {company} marketing-led, or does someone also reach out to buyers one by one?"
-      ],
-      "2": [
-        "{first}, a pattern worth testing at {company}: {insight}. Want a one-page breakdown of how I would run it?"
-      ],
-      "3": [
-        "{first}, last note. If delegate acquisition is sorted this year, ignore this. If it is not, reply \"delegates\" and I will send what is working for other event teams."
+        "{first}, is audience growth at {company} led by marketing, or does someone also reach out to buyers one by one?"
       ]
     },
     "both": {
       "1": [
-        "{first}, I build outbound for both sides of an event. Which is the bigger push at {company} right now: sponsors or audience?",
-        "{first}, if you could fix one thing at {company} this year, new sponsors or more of the right delegates?"
-      ],
-      "2": [
-        "{first}, a pattern across organisers: {insight}. Worth 15 minutes to see if it holds for {company}?"
-      ],
-      "3": [
-        "{first}, last note. If outbound is not on the agenda at {company} this season, ignore this. If it is, reply \"setup\" and I will show you how I would run it."
+        "{first}, which is the bigger push at {company} right now: sponsors or audience?",
+        "{first}, if you could fix one thing at {company} this year, would it be new sponsors or more of the right delegates?"
       ]
     },
     "systems": {
       "1": [
-        "{first}, I build the data and outbound layer for event companies (CRM, enrichment, sequencing). What does {company} run for sponsor and delegate prospecting today?"
-      ],
-      "2": [
-        "{first}, one gap I keep seeing: {insight}. Is that wired into the CRM at {company}, or still manual?"
-      ],
-      "3": [
-        "{first}, last note. If the prospecting stack at {company} is in good shape, great. If it ever needs a hand, reply and I will take a look."
+        "{first}, what does the team at {company} use today to find new sponsors and delegates?"
       ]
     },
     "supplier": {
       "1": [
         "{first}, where do most new client projects at {company} come from: referrals and repeat clients, or do you go out and find them?",
         "{first}, is new business at {company} mostly word of mouth, or does someone prospect actively?"
-      ],
-      "2": [
-        "{first}, the best leads for event suppliers are brands that just announced an event or a launch, and almost nobody reaches them in time. Want me to show how I would find them for {company}?"
-      ],
-      "3": [
-        "{first}, last note. If the pipeline at {company} is full for the season, great. If you want more new clients from outbound later, reply and I will send how I would do it."
       ]
     },
     "supplier_route": {
       "1": [
-        "{first}, I have one specific idea for whoever brings in new clients at {company}. Who would that be?"
-      ],
-      "2": [
-        "{first}, is there someone at {company} I should send this to? A name is plenty."
-      ],
-      "3": [
-        "{first}, last note. Good luck with the season at {company}."
+        "{first}, who looks after new clients at {company}?"
       ]
     },
     "route": {
       "1": [
-        "{first}, I have one specific idea for whoever brings in new sponsors at {company}. Who would that be?",
-        "{first}, is sponsor and delegate pipeline something your commercial team at {company} runs in-house?"
-      ],
-      "2": [
-        "{first}, is there someone at {company} I should send this to? A name is plenty."
-      ],
-      "3": [
-        "{first}, last note. Good luck with the next event at {company}."
+        "{first}, who looks after new sponsors and exhibitors at {company}?",
+        "{first}, does your team at {company} sell sponsorship in-house, or does someone else handle it?"
       ]
     }
+  },
+  "queue": {
+    "_note": "One day's work: at most perDay first messages and follow-ups together; the rest moves to the next working day in the same order. Replies are never capped. commentPosts: how many fresh posts to list for a comment by hand.",
+    "perDay": 12,
+    "commentPosts": 5
+  },
+  "followUps": {
+    "_note": "Follow-up wording per role, approved once each on the campaign page. {example} is a confirmed fact about one company seen at a comparable show ('Orange is listed at Africa Tech Festival 2026'); without one there is no first follow-up to send. {event} is their show. An account's own copy file can replace these with follow_ups.",
+    "dm": {
+      "follow-up-1": [
+        "{first}, one company you may want to speak to: {example}. Would one like that suit {event}?"
+      ],
+      "follow-up-2": [
+        "{first}, I won't keep writing. If finding new sponsors or exhibitors for {event} comes up later, a line here is enough. I hope the show goes well."
+      ]
+    },
+    "champion": {
+      "follow-up-1": [
+        "{first}, I noticed that {example}. Are you already talking to them for {event}?"
+      ],
+      "follow-up-2": [
+        "{first}, this is my last note for now. If you want more companies to approach for {event}, a line here is enough. I hope sales go well."
+      ]
+    },
+    "marketing": {
+      "follow-up-1": [
+        "{first}, I noticed that {example}. Would a company like that help you promote {event}?"
+      ],
+      "follow-up-2": [
+        "{first}, this is my last note for now. If partners for {event} become your topic later, a line here is enough. I hope it goes well."
+      ]
+    },
+    "route": {
+      "follow-up-1": [
+        "{first}, I noticed that {example}. Who on your team would want to know about companies like that?"
+      ],
+      "follow-up-2": [
+        "{first}, this is my last note. If someone else looks after sponsors and exhibitors at {company}, their name is all I need. If not, no problem."
+      ]
+    }
+  },
+  "replyLines": {
+    "_note": "What to send back, in the order a conversation usually goes. From docs/outreach/reply-playbook.md; the owner sends every one by hand.",
+    "interested": "Send the list the same day, with the delivery text on their row. If no list was offered, answer in one line, then: \"Would it help if I looked for a few companies that fit that?\"",
+    "proposal": "Glad it's useful. The list is the first step of what we do. We can also write to companies like these for you, and pass on the ones who want to talk. Would you like to hear how that would work?",
+    "price": "There are two ways. A monthly fee, where we set up the outreach and run it for you. Or commission, where you pay a percentage of the deals we bring that close. Which would suit you better?",
+    "commission": "That's fine. We can work on commission instead. There is no monthly fee, and you only pay a percentage when a deal we bring closes. Would that be easier to try?",
+    "who": "Fair question. We're a small new agency. We find new exhibitors, sponsors and buyers for event companies by writing to them one by one. The list shows how we work. Is that something your team needs help with?",
+    "notnow": "Understood, thanks for telling me. When would be a better time to ask?",
+    "wrongperson": "Thanks. Who would be the right person? I'll write to them directly.",
+    "referral": "Thanks, I'll write to them directly.",
+    "dnc": "Of course. I won't write again.",
+    "ooo": "No answer needed: the next message waits until they are back."
   }
 }

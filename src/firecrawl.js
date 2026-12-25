@@ -2,7 +2,8 @@
 // A fallback only: the callers try an ordinary fetch first and ask here when that gave nothing usable, so credits
 // go to the pages that need them. Key in data/secrets.json ({firecrawl}); the monthly cap is
 // config/accounts.json search.firecrawlMonthlyCap (default 300) and usage is counted with the other search lanes.
-// Only public company and event pages are sent. After a 401/402/429 the lane rests for 30 minutes.
+// Only public company and event pages are sent. After a 401/402 the lane rests for 30 minutes. A 429
+// (too many at once) is tried once more after the wait it asks for, and only then rests.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './settings.js';
@@ -21,7 +22,7 @@ let restUntil = 0;
 export const used = () => as.db.prepare('SELECT n FROM search_usage WHERE month = ? AND provider = ?').get(month(), 'firecrawl')?.n ?? 0;
 
 /** the page's rendered HTML, or null (no key, cap reached, resting, or the page could not be read) */
-export async function scrapeHtml(url) {
+export async function scrapeHtml(url, again = true) {
   const key = json('data/secrets.json').firecrawl;
   const cap = json('config/accounts.json').search?.firecrawlMonthlyCap ?? 300;
   if (!key || Date.now() < restUntil || used() >= cap) return null;
@@ -33,6 +34,10 @@ export async function scrapeHtml(url) {
       body: JSON.stringify({ url, formats: ['rawHtml'], onlyMainContent: false, timeout: 30000 }),
       signal: AbortSignal.timeout(45000),
     });
+    if (r.status === 429 && again) {
+      await new Promise((ok) => setTimeout(ok, Math.min(20, Number(r.headers.get('retry-after')) || 8) * 1000));
+      return scrapeHtml(url, false);
+    }
     if ([401, 402, 429].includes(r.status)) restUntil = Date.now() + 30 * 60000;
     if (!r.ok) return null;
     const j = await r.json();

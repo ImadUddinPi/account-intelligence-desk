@@ -87,6 +87,23 @@
       "enabled": true
     },
     {
+      "name": "network-inventory-full",
+      "_about": "once a week: reads your whole Connections list to the end, so an invitation that is not in it can be called not accepted (one page, a long scroll)",
+      "task": "src/tasks/network-inventory.js",
+      "args": {
+        "mode": "full"
+      },
+      "times": [
+        "14:30"
+      ],
+      "days": [
+        0
+      ],
+      "jitterMinutes": 40,
+      "graceMinutes": 300,
+      "enabled": true
+    },
+    {
       "name": "connect-drip",
       "_about": "Off: the conductor sends approved invitations itself, one at a time, within the daily plan and spacing",
       "task": "src/tasks/connect-people.js",

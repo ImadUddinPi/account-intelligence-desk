@@ -47,7 +47,7 @@
   .chip { display:inline-flex; align-items:center; gap:3px; font-size:11px; padding:1px 6px; border-radius:6px; border:1px solid var(--line); color:var(--ink2); margin-right:3px; white-space:nowrap; }
   .chip.accepted { border-color:var(--ok); color:var(--ok); }
   .chip.pending, .chip.queued { border-color:var(--accent); color:var(--accent); }
-  .chip.unanswered, .chip.not_accepted { border-style:dashed; color:var(--mute); }
+  .chip.unanswered, .chip.unknown, .chip.not_accepted { border-style:dashed; color:var(--mute); }
   .chip.none { color:var(--mute); opacity:.7; }
   /* funnel: one stacked bar per account, segments in the ordered ramp + neutral, 2px gaps */
   .fun { display:flex; gap:2px; width:120px; height:8px; }
@@ -68,9 +68,9 @@
   .person { display:inline-flex; flex-direction:column; gap:1px; border:1px solid var(--line); border-radius:8px; padding:5px 8px; margin:0 6px 6px 0; min-width:160px; max-width:240px; vertical-align:top; }
   .person b { font-size:13px; font-weight:600; }
   .person .t { font-size:11px; color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .person.accepted { border-color:var(--ok); } .person.pending, .person.queued { border-color:var(--accent); } .person.unanswered, .person.not_accepted { border-style:dashed; }
+  .person.accepted { border-color:var(--ok); } .person.pending, .person.queued { border-color:var(--accent); } .person.unanswered, .person.unknown, .person.not_accepted { border-style:dashed; }
   .st { font-size:11px; }
-  .st.accepted { color:var(--ok); } .st.pending, .st.queued { color:var(--accent); } .st.unanswered, .st.not_accepted, .st.known { color:var(--mute); }
+  .st.accepted { color:var(--ok); } .st.pending, .st.queued { color:var(--accent); } .st.unanswered, .st.unknown, .st.not_accepted, .st.known { color:var(--mute); }
   .tl { font-size:13px; }
   .tl div { display:grid; grid-template-columns:92px 1fr; gap:8px; padding:4px 0; border-top:1px solid var(--line); }
   .tl div:first-child { border-top:0; }
@@ -108,7 +108,7 @@
       <select id="sort" aria-label="Sort"><option value="stage">Sort: stage</option><option value="need">Sort: need score</option><option value="touch">Sort: last touch</option><option value="accepted">Sort: accepted</option><option value="name">Sort: name</option><option value="rank">Sort: rank</option></select><select id="ownerF" aria-label="Owner"><option value="">All owners</option></select><label class="mute"><input type="checkbox" id="attn"> Needs attention</label>
       <span class="mute" id="filt"></span>
       <span style="flex:1"></span>
-      <span class="legend" aria-label="Funnel legend"><span style="--c:var(--s6)">accepted</span><span style="--c:var(--s4)">pending</span><span style="--c:var(--s2)">queued</span><span style="--c:var(--line)">unanswered / not accepted</span></span>
+      <span class="legend" aria-label="Funnel legend"><span style="--c:var(--s6)">accepted</span><span style="--c:var(--s4)">pending</span><span style="--c:var(--s2)">queued</span><span style="--c:var(--line)">no answer yet / not accepted / not known</span></span>
     </div>
     <div class="tblwrap"><table>
       <thead id="head"></thead>
@@ -121,8 +121,8 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const SLOT = { DM: 'Decision-maker', CH: 'Champion', IN: 'Influencer', CO: 'Others (connectors)' };
-const STATE = { accepted: 'accepted', pending: 'pending', queued: 'queued', unanswered: 'unanswered', not_accepted: 'not accepted', known: 'not invited' };
-const ICON = { accepted: '✓', pending: '⏳', queued: '…', unanswered: '○', not_accepted: '✕', known: '•' };
+const STATE = { accepted: 'accepted', pending: 'pending', queued: 'queued', unanswered: 'unanswered', unknown: 'answer not known yet', not_accepted: 'not accepted', known: 'not invited' };
+const ICON = { accepted: '✓', pending: '⏳', queued: '…', unanswered: '○', unknown: '?', not_accepted: '✕', known: '•' };
 let data = null, stageFilter = null, sel = null, team = { owners: [], rejectReasons: [], cap: 50 };
 try { sel = sessionStorage.getItem('accounts.sel'); } catch {}
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
@@ -174,10 +174,10 @@ const chips = (slots) => ['DM', 'CH', 'IN'].map((k) => {
   return `<span class="chip ${st ?? 'none'}" title="${SLOT[k]}: ${st ? STATE[st] : 'none known'}">${k} ${st ? ICON[st] : '–'}</span>`;
 }).join('');
 function funnel(c) {
-  const parts = [['accepted', c.accepted, 's6'], ['pending', c.pending, 's4'], ['queued', c.queued, 's2'], ['unanswered / not accepted', c.unanswered + c.notAccepted, 'line']].filter((p) => p[1]);
+  const parts = [['accepted', c.accepted, 's6'], ['pending', c.pending, 's4'], ['queued', c.queued, 's2'], ['not accepted', c.notAccepted, 'line'], ['no answer yet', c.unanswered, 'line'], ['not known', c.unknown ?? 0, 'line']].filter((p) => p[1]);
   const tot = parts.reduce((a, p) => a + p[1], 0);
   if (!tot) return '<span class="mute">none</span>';
-  return `<span class="fun" title="${parts.map((p) => `${p[1]} ${p[0]}`).join(' · ')}">${parts.map((p) => `<i style="flex:${p[1]};background:var(--${p[2]})"></i>`).join('')}</span><div class="mute">${parts.map((p) => `${p[1]} ${p[0].split(' ')[0]}`).join(' · ')}</div>`;
+  return `<span class="fun" title="${parts.map((p) => `${p[1]} ${p[0]}`).join(' · ')}">${parts.map((p) => `<i style="flex:${p[1]};background:var(--${p[2]})"></i>`).join('')}</span><div class="mute">${parts.map((p) => `${p[1]} ${p[0]}`).join(' · ')}</div>`;
 }
 
 // need for an outbound agency: score, a bar, the first piece of evidence; provisional until researched
@@ -268,7 +268,7 @@ async function openDetail(key, scroll = true) {
       <div style="margin:10px 0">${steps(a.stage)}<div class="stg">Stage ${a.stage}: <b>${esc(a.stage_label)}</b> · covered at ${a.target} accepted including a decision-maker (${esc(a.size_band)} company)</div></div>
       <div class="facts">
         <div><b>${a.counts.people}</b>people known</div><div><b>${a.counts.invited}</b>invited</div><div><b>${a.counts.pending}</b>pending</div>
-        <div><b>${a.counts.accepted}</b>accepted</div><div><b>${a.counts.unanswered + a.counts.notAccepted}</b>no answer</div>
+        <div><b>${a.counts.accepted}</b>accepted</div><div><b>${a.counts.unanswered + a.counts.notAccepted + (a.counts.unknown ?? 0)}</b>no answer</div>
       </div>
       <div class="mute" style="margin-bottom:6px">Next step: <b style="color:var(--ink)">${esc(a.next.text)}</b></div>
       <h2 style="margin-top:14px">Focus</h2>

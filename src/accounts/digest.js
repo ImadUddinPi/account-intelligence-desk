@@ -25,8 +25,15 @@ export async function digest(now = new Date()) {
   const count = (rows) => rows.reduce((m, x) => ((m[tierOf(x.reason)] = (m[tierOf(x.reason)] ?? 0) + 1), m), {});
 
   let desk = [];
+  let waiting = { n: 0, oldest: null };
+  let reader = null;
   try {
-    desk = (await (await fresh('outreach/store.js')).list()).contacts.filter((c) => ['to_message', 'replied'].includes(c.stage) && !c.snoozed);
+    const l = await (await fresh('outreach/store.js')).list();
+    // today's queue: replies, then what is due within the day's number
+    desk = l.contacts.filter((c) => ['reply', 'overdue', 'first', 'follow'].includes(c.q));
+    const open = l.contacts.filter((c) => c.reply_open).map((c) => c.reply?.occurred_at ?? c.reply?.at ?? c.stage_at).filter(Boolean).sort();
+    waiting = { n: l.contacts.filter((c) => c.reply_open).length, oldest: open[0] ?? null };
+    reader = l.reader;
   } catch {}
   const stageMoves = as.db.prepare(`SELECT company_key, detail FROM account_events WHERE kind = 'stage' AND at >= ?`).all(since);
   const tierMoves = as.db.prepare(`SELECT company_key, detail FROM account_events WHERE kind = 'tier' AND at >= ?`).all(since);
@@ -37,6 +44,11 @@ export async function digest(now = new Date()) {
   const log = Qm.recent ? Qm.recent(200).filter((w) => w.finished_at >= since) : [];
   const problems = log.filter((w) => w.state === 'failed' || /blocked|limit/i.test(`${w.summary ?? ''} ${w.error ?? ''}`)).map((w) => `#${w.id} ${w.kind}: ${String(w.error ?? w.summary ?? w.state).slice(0, 100)}`);
 
+  // written copy the daily pass marked as out of date (src/control/lanes.js)
+  let refresh = [];
+  try {
+    refresh = Qm.kvGet('copyRefresh')?.items ?? [];
+  } catch {}
   // per owner: Focus accounts needing a person
   const owners = {};
   for (const a of r.accounts.filter((x) => x.tier === 'focus')) {
@@ -47,7 +59,7 @@ export async function digest(now = new Date()) {
     if (a.next.kind === 'message') owners[o].todo.push(`${a.name}: ${a.next.text}`);
     if (a.stage === 6) owners[o].todo.push(`${a.name}: reply waiting`);
   }
-  return { at: now.toISOString(), sent: { n: sent.length, byTier: count(sent) }, accepted: accepted.map((x) => ({ name: x.name ?? x.person_key, account: byPerson.get(x.person_key)?.a.name ?? null, slot: byPerson.get(x.person_key)?.p.slot ?? null })), planned: { n: planned.length, byTier: count(planned) }, desk: desk.map((c) => ({ name: c.person.name, stage: c.stage, account: c.account?.name ?? c.person.company, owner: c.account?.owner ?? null, hold: c.hold ?? null })), stageMoves: stageMoves.map((m) => `${names.get(m.company_key)?.name ?? m.company_key}: ${m.detail.replace(/(\d)/g, (d) => r.stages[Number(d)] ?? d)}`), tierMoves: tierMoves.map((m) => `${names.get(m.company_key)?.name ?? m.company_key}: ${m.detail}`), signals: signals.map((s) => `${names.get(s.company_key)?.name}: ${s.type.split('.')[1].replace('_', ' ')} — “${s.evidence.slice(0, 120)}”`), researched, owners, problems };
+  return { at: now.toISOString(), sent: { n: sent.length, byTier: count(sent) }, accepted: accepted.map((x) => ({ name: x.name ?? x.person_key, account: byPerson.get(x.person_key)?.a.name ?? null, slot: byPerson.get(x.person_key)?.p.slot ?? null })), planned: { n: planned.length, byTier: count(planned) }, desk: desk.map((c) => ({ name: c.person.name, stage: c.reply_open ? 'replied' : c.stage, account: c.account?.name ?? c.person.company, owner: c.account?.owner ?? null, hold: c.hold ?? null })), stageMoves: stageMoves.map((m) => `${names.get(m.company_key)?.name ?? m.company_key}: ${m.detail.replace(/(\d)/g, (d) => r.stages[Number(d)] ?? d)}`), tierMoves: tierMoves.map((m) => `${names.get(m.company_key)?.name ?? m.company_key}: ${m.detail}`), signals: signals.map((s) => `${names.get(s.company_key)?.name}: ${s.type.split('.')[1].replace('_', ' ')} — “${s.evidence.slice(0, 120)}”`), researched, owners, problems, refresh, waiting, reader };
 }
 
 const tiers = (m) => Object.entries(m).map(([k, v]) => `${k} ${v}`).join(', ') || 'none';
@@ -55,10 +67,13 @@ export async function markdown(now = new Date()) {
   const d = await digest(now);
   const L = [`# Morning digest · ${now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}`, ''];
   L.push('## Needs a person today');
-  const desk = d.desk.filter((c) => !c.hold);
+  const desk = d.desk.filter((c) => !c.hold || c.stage === 'replied');
+  if (d.waiting.n) L.push(`- **${d.waiting.n} ${d.waiting.n === 1 ? 'reply waits' : 'replies wait'} for you**, the oldest for ${Math.max(0, Math.round((now - new Date(d.waiting.oldest)) / 3600000))} hours`);
+  if (d.reader?.offline) L.push(`- **Replies are not being read**: ${d.reader.last_ok ? `last good read ${String(d.reader.last_ok).slice(0, 16).replace('T', ' ')} UTC` : 'your conversations have not been read yet'}. Follow-ups wait until they are.`);
   if (desk.length) for (const c of desk) L.push(`- ${c.stage === 'replied' ? '**Reply waiting**' : 'Message'}: ${c.name}${c.account ? ` (${c.account})` : ''}${c.owner ? ` · ${c.owner}` : ''}`);
   else L.push('- Nothing on the outreach desk.');
   for (const [o, x] of Object.entries(d.owners)) L.push(`- **${o}**: ${x.accounts} Focus accounts, ${x.partial} at least partially covered${x.todo.length ? `; ${x.todo.length} to act on` : ''}`);
+  if (d.refresh.length) L.push(`- **Copy to refresh**: ${d.refresh.slice(0, 6).map((x) => `${x.name} (${x.why})`).join('; ')}${d.refresh.length > 6 ? ` and ${d.refresh.length - 6} more` : ''}`);
   L.push('', '## Last 24 hours');
   L.push(`- Invitations sent: ${d.sent.n} (${tiers(d.sent.byTier)})`);
   L.push(`- Accepted: ${d.accepted.length}${d.accepted.length ? ' — ' + d.accepted.map((x) => `${x.name}${x.account ? ` at ${x.account}` : ''}${x.slot ? ` (${x.slot})` : ''}`).join('; ') : ''}`);

@@ -115,7 +115,24 @@ CREATE TABLE IF NOT EXISTS my_connections (
   slug TEXT PRIMARY KEY, name TEXT, headline TEXT, first_seen TEXT, last_seen TEXT, connected_on TEXT
 );
 CREATE TABLE IF NOT EXISTS cohort_reads (company_key TEXT, day INTEGER, obs_id INTEGER, at TEXT, PRIMARY KEY (company_key, day));
+-- every read of your connections list; only a complete one can prove that someone is not in it (src/control/invitations.js)
+CREATE TABLE IF NOT EXISTS inventory_reads (
+  id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, mode TEXT, rows INTEGER, page_total INTEGER, complete INTEGER, stopped TEXT
+);
+-- your LinkedIn conversations (src/tasks/read-conversations.js): each read, the last state per contact, and names that fit two people
+CREATE TABLE IF NOT EXISTS conversation_reads (
+  id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, mode TEXT, rows INTEGER, complete INTEGER, stopped TEXT
+);
+CREATE TABLE IF NOT EXISTS conversations (
+  person_key TEXT PRIMARY KEY, name TEXT, last_by TEXT, last_at TEXT, precision TEXT, snippet TEXT, unread INTEGER, seen_at TEXT, settled INTEGER
+);
+CREATE TABLE IF NOT EXISTS conversation_questions (
+  id INTEGER PRIMARY KEY, name TEXT, candidates TEXT, snippet TEXT, last_at TEXT, last_by TEXT, asked_at TEXT, resolved_at TEXT, person_key TEXT
+);
 `);
+try {
+  db.exec('ALTER TABLE my_connections ADD COLUMN member_id TEXT');
+} catch {} // already there
 export function logVisObs(companyKey, o, cohort = 0) {
   return tx(db, () => logVisObs1(companyKey, o, cohort));
 }
@@ -375,6 +392,7 @@ async function buildAllPeople(companiesByKey) {
   const rows = [];
   const all = db.prepare('SELECT * FROM people').all();
   const cq = connectStates();
+  const answer = inv.answers(db); // the one answer per invitation; `closed` alone does not say they declined
   // names already found on LinkedIn per company, so a website entry for the same person is not shown twice
   const onLinkedIn = new Set();
   for (const p of all) if (p.person_key.startsWith('in/')) for (const l of byPerson.get(p.person_key) ?? []) onLinkedIn.add(`${l.company_key}|${(p.name ?? '').toLowerCase()}`);
@@ -399,7 +417,7 @@ async function buildAllPeople(companiesByKey) {
         company_size: c.size ?? null,
         source: l.source === 'website' ? 'website' : 'linkedin',
         message_url: messageUrl(p),
-        connect: cq.get(p.person_key) ? { state: cq.get(p.person_key).state, at: cq.get(p.person_key).done_at ?? cq.get(p.person_key).requested_at, error: cq.get(p.person_key).error } : null,
+        connect: cq.get(p.person_key) ? { state: cq.get(p.person_key).state, answer: answer.get(p.person_key)?.state ?? null, at: cq.get(p.person_key).done_at ?? cq.get(p.person_key).requested_at, error: cq.get(p.person_key).error } : null,
         found_by: l.source === 'website' ? 'company website (team/about page)' : l.keyword ? `LinkedIn employee search “${l.keyword}”` : 'LinkedIn People tab',
         // overall priority: the person's outreach score, nudged by how relevant their company is
         priority: Math.round(cl.score * 0.8 + (c.score ?? 50) * 0.2),

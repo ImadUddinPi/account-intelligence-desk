@@ -101,7 +101,8 @@ export async function readCards(page) {
       const sentLine = lines.find((l) => /^(Sent|Connected)\b.*\bago$|^(Sent|Connected) (today|yesterday)|^Connected on /i.test(l)) ?? null;
       const name = useful[0] ?? null;
       const headline = useful.find((l, i) => i > 0 && l !== sentLine && l !== name) ?? null;
-      out.push({ slug, key: `in/${decodeURIComponent(slug).toLowerCase()}`, name, headline, when: sentLine, lines: lines.slice(0, 8) });
+      const member = [...card.querySelectorAll('a[href*="ACo"]')].map((x) => decodeURIComponent(x.href).match(/\b(ACo[\w-]{20,})/)?.[1]).find(Boolean) ?? null;
+      out.push({ slug, key: `in/${decodeURIComponent(slug).toLowerCase()}`, name, headline, when: sentLine, member, lines: lines.slice(0, 8) });
     }
     return out;
   });

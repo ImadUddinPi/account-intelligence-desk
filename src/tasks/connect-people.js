@@ -115,6 +115,7 @@ async function sendOne(page, h, log, p, cs, pace) {
   // member id for the Message button, while we are here
   const mid = (await page.content().catch(() => '')).match(/fsd_profile(?:%3A|:)(ACo[\w-]+)/)?.[1];
   if (mid) p.memberId = mid;
+  await (await fresh('tasks/person-notes.js')).keepNotes(page, p.person_key); // current job, from the text already on screen
   if (!top.found) return ['failed', 'could not find the profile action buttons'];
   if (/[·•]\s*1st\b/.test(top.cardText)) return ['connected', null];
   if (top.pending) return ['pending', null];
@@ -503,6 +504,12 @@ export async function drainConnects(page, h, log, { max = 3, gap, source = null 
         ps.markConnect(p.person_key, 'queued', 'waiting: ' + e.message);
         const until = pace.startCooldown(e.message);
         log(`  connect: BLOCKED (${e.message}) — waits until ${until.toLocaleString()}`);
+        break;
+      }
+      if (/ERR_NAME_NOT_RESOLVED|ERR_INTERNET|ERR_NETWORK_CHANGED|ERR_ADDRESS_UNREACHABLE|ERR_PROXY/.test(e.message)) {
+        // the internet is down, nothing was sent: this person stays queued and the batch ends
+        ps.markConnect(p.person_key, 'queued', 'waiting: no internet at the last try');
+        log('  connect: no internet, the batch stops here');
         break;
       }
       [state, err] = ['failed', e.message.split('\n')[0].slice(0, 160)];

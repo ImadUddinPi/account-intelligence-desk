@@ -68,6 +68,7 @@ export const setWaiting = (id, why) => q(db, 'UPDATE work SET waiting = ? WHERE 
 const KIND_OF_TASK = [
   [/run-searches/, 'jobs'], [/connect-people/, 'invite'], [/invite-tracker|network-inventory|accept-check/, 'network'],
   [/visibility-recheck|search-people/, 'people'], [/search-companies/, 'companies'], [/search-posts/, 'posts'], [/collect-assets/, 'assets'],
+  [/read-person-posts/, 'person-posts'],
 ];
 export const kindOf = (task) => KIND_OF_TASK.find(([re]) => re.test(task))?.[1] ?? 'adhoc';
 

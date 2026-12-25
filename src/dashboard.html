@@ -47,6 +47,7 @@
   .act { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   details > summary { cursor:pointer; color:var(--mute); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
   code { font:12px Consolas, monospace; }
+  #todo { display:flex; flex-wrap:wrap; gap:4px 22px; align-items:baseline; } #todo a { color:var(--accent); text-decoration:none; font-size:15px; } #todo a:hover { text-decoration:underline; } #todo b { font-size:18px; font-variant-numeric:tabular-nums; }
 </style>
 </head>
 <body>
@@ -59,6 +60,7 @@
     <span id="pRunner" class="pill"><span class="dot"></span><span>…</span></span>
     <span id="pFill" class="pill"><span class="dot"></span><span>…</span></span>
   </section>
+  <div id="todo" class="wide" aria-label="What needs you"></div>
   <div id="note" class="wide mute"></div>
   <div id="problems" class="wide"></div>
 
@@ -204,6 +206,11 @@ async function refreshOps() {
   pill('pFill', O.fill.pid && O.fill.cfg.enabled !== false ? 'ok' : 'warn', O.fill.pid && O.fill.cfg.enabled !== false ? 'daily fill on' : 'daily fill off');
   $('hold').disabled = !!held; $('resume').disabled = !O.hold;
 
+  // what needs the owner, before the machine's own state
+  const T = O.today && !O.today.error ? O.today : null;
+  const need = T ? [[T.reply, T.reply === 1 ? 'reply to answer' : 'replies to answer', '/outreach'], [T.send, T.send === 1 ? 'message ready to send' : 'messages ready to send', '/campaign'], [T.approve, T.approve === 1 ? 'message to read and approve' : 'messages to read and approve', '/campaign']].filter((x) => x[0]) : [];
+  $('todo').innerHTML = !T ? '' : (need.map(([n, t, h]) => `<a href="${h}"><b>${n}</b> ${t}</a>`).join('') || '<span>Nothing needs you right now.</span>') + `<span class="mute">${T.sentToday} of ${T.perDay} messages sent today, ${T.waiting} waiting for an answer</span>`;
+
   // invitations
   const I = O.invitations;
   const target = Math.min(I.caps.fill ?? I.caps.day, I.caps.day);
@@ -211,7 +218,7 @@ async function refreshOps() {
     <div><div class="big">${I.week}<span class="mute"> / ${I.caps.week}</span></div><div class="mute">last 7 days</div></div>
     <div><div class="big">${I.planned.length}</div><div class="mute">planned (random)</div></div>
     <div><div class="big">${I.waiting.network ?? 0}</div><div class="mute">approved waiting${I.networkPlan != null ? ` · plan ${I.networkPlan}/day` : ''}</div></div>
-    ${O.acceptance && !O.acceptance.error ? `<div><div class="big">${O.acceptance.accepted}</div><div class="mute">accepted · ${O.acceptance.pending} pending · ${O.acceptance.notAccepted} not${O.acceptance.rate != null ? ` · ${O.acceptance.rate}%` : ''} · ${O.acceptance.due} due a check</div></div>` : ''}
+    ${O.acceptance && !O.acceptance.error ? `<div><div class="big">${O.acceptance.accepted}</div><div class="mute">accepted · ${O.acceptance.pending} pending · ${O.acceptance.notAccepted} not · ${O.acceptance.unknown} unknown · ${O.acceptance.rate != null ? `${O.acceptance.rate}% of ${O.acceptance.decided} answered` : 'no rate until a complete read of your connections'} · ${O.acceptance.due} due a check</div></div>` : ''}
     ${O.coverage?.byStage ? `<div><div class="big"><a href="/accounts">${O.coverage.byStage.slice(4).reduce((a, b) => a + b, 0)}</a><span class="mute"> / ${O.coverage.accounts}</span></div><div class="mute" title="${esc(O.coverage.stages.map((s, i) => `${s}: ${O.coverage.byStage[i]}`).join(' · '))}">accounts at least partially covered · ${O.coverage.byStage[5] ?? 0} covered</div></div>` : ''}
     ${O.coverage?.focus?.total ? `<div><div class="big"><a href="/accounts">${O.coverage.focus.byStage.slice(4).reduce((a, b) => a + b, 0)}</a><span class="mute"> / ${O.coverage.focus.total}</span></div><div class="mute" title="${esc(O.coverage.stages.map((s, i) => `${s}: ${O.coverage.focus.byStage[i]}`).join(' · '))}">Focus at least partially covered · ${O.coverage.focus.approved} approved · ${O.coverage.focus.byStage.slice(2).reduce((a, b) => a + b, 0)} touched${O.coverage.focus.today ? `<br>today's invitations: Focus ${O.coverage.focus.today.focus} · Watch ${O.coverage.focus.today.watch} · Explore ${O.coverage.focus.today.explore} · other ${O.coverage.focus.today.other}` : ''}</div></div>` : ''}
     ${O.outreach?.funnel ? `<div><div class="big"><a href="/outreach">${O.outreach.toMessage}</a></div><div class="mute">to message · ${O.outreach.funnel.replied} replied</div></div>` : ''}`;

@@ -122,7 +122,7 @@ Spec: `docs/design/connect-strategy-spec.md`. Settings: `config/visibility.json`
   - Each run:
     1. reads Sent invitations, where still listed means pending;
     2. reads your newest Connections, where found means accepted;
-    3. opens the profile only for invitations that left Sent without appearing in Connections, at most 5 a run, from the re-check share of the monthly allowance. "1st" means accepted, Connect shown again means not accepted.
+    3. opens the profile only for invitations that left Sent without appearing in Connections (not while a complete Connections read is under 8 days old), at most 5 a run, from the re-check share of the monthly allowance. "1st" means accepted, Connect shown again means not accepted.
   - It opens nothing when no invitation is due.
   - Verdicts are stored in `connect_queue.check_at`, `check_result` and `checks`. The Operations page shows accepted, pending and not-accepted counts, the acceptance rate and how many are due a check.
   - It runs as kind `network`, so pausing searches doesn't stop it. A full hold does.
@@ -266,40 +266,24 @@ http://127.0.0.1:9340/accounts. Design: `docs/design/account-coverage.md`; Phase
     - companies researched, new urgency or launch signals at Focus and Watch accounts, and problems.
   - **Today:** invitations planned by tier.
 
-## Outreach desk: first messages after an invitation is accepted
+## Outreach desk: first messages, follow-ups and replies
 
-http://127.0.0.1:9340/outreach (design: `docs/design/outreach-desk.md`, settings: `config/outreach.json`, read fresh)
+http://127.0.0.1:9340/outreach (design: `docs/design/outreach-desk.md`, settings: `config/outreach.json`, read fresh). You send every message yourself.
 
-- **Who lands there:**
-  - invitations that were accepted (`connect_queue` state `accepted`);
-  - invitations that left Sent in the last 14 days, marked "probably accepted" until the Connections check confirms them;
-  - existing 1st-degree connections who work at a stored events company.
-  - The page syncs on every load, from data already stored. It never opens LinkedIn.
-- **Account hand-off rules** (account-coverage §4):
-  - Each card shows its account (tier, stage, owner, role) with a link to the account brief.
-  - **One conversation per account:** while someone at the company has been messaged or has replied, the others there show "⏸ Wait".
-  - **The champion goes first.** The decision-maker gets a first message only after the champion replies, or after 4 business days without a reply.
-  - Held cards sort to the end.
-- **Drafts:** written from the person's role and company.
-  - Organisers get one of four angles: sponsor and exhibitor sales, delegates, both, or Clay and CRM systems.
-  - Agencies, production, tech and service companies get the supplier angle (winning new clients).
-  - When someone isn't the buyer, the draft asks who to talk to.
-  - Every angle has a first message and 2 follow-ups. The A/B wordings stay balanced (least-used first), and each send records its wording, so **Stats** shows reply rates per wording.
-  - Checks: length (≤ 300 characters for the first message), one question at the end, no links, no unfilled `{placeholder}`.
-- **You send every message.**
-  1. **Copy & open chat** copies the text and opens the LinkedIn chat.
-  2. You paste it and send.
-  3. **Mark sent** records it.
-- **Cadence:**
-  - First message due within 48 h.
-  - Follow-ups come back after 4, then 7 business days.
-  - After the last one the contact closes as "no reply".
-  - **Replied**, **Meeting**, **Client**, **Not now**, **Skip**, **Snooze** and a note are available on each contact. The People status follows (contacted / replied / meeting / not now / skip).
-- **Data:**
-  - `outreach` holds one row per contact: stage, step, due date.
-  - `outreach_events` is an append-only log with channel, step, wording and text, in `data/people.db`.
-  - Email, which comes later, adds events with `channel = 'email'` to the same record.
-- **Visibility:** the nav bar shows a badge with the number to message, and the Operations page shows it next to the invitations.
+- **The day's queue**, top to bottom: replies to answer, accounts paused by a colleague's reply, overdue first messages, first messages, follow-ups, posts worth a comment. At most `queue.perDay` (12) messages a day; replies are never limited.
+- **Copy & open chat** asks the gate once more, copies the text and puts it in the chat box. You press Send. The contact then waits under "In a chat box" until the conversation reader sees it went out, or you click Mark sent; after 3 working days unseen it is due again.
+- **Replies** stop everything to that person until you say what kind it is: Interested, Not now (with a date if they gave one), Away (with their return date), Talk to someone else (with the name), Wrong person, Do not contact. Colleagues at the account wait until you release them.
+- **Write from `/campaign`:** pick an account, read the message, hover an underlined phrase to see its source, approve, then Copy and open chat. You press Send in LinkedIn.
+- **Held for an unknown employer:** open their profile, then click "They work here" or "They don't". Organisers with another name go in `allocator.organisers` in `config/accounts.json`.
+- **Follow-ups:** two, after 4 and 5 working days. Approve the wording once per role on `/campaign`. After the third message the contact rests 90 days.
+- **Held** contacts show the reason and, for a show window, the date it ends (28 days before the show to 14 days after).
+- **Going away?** at the bottom moves every due date.
+- **Stats** and `npm run report`: the scorecard.
+
+Reads behind it (both need the system running):
+
+- **Connections, to the end:** task `src/tasks/network-inventory.js`, args `{ "mode": "full" }`, weekly by itself. Only a complete read can call an invitation not accepted.
+- **Conversations:** task `src/tasks/read-conversations.js`, every 3 hours from 8 to 20 and 20 to 40 minutes after a paste, once `conversations.enabled` is true in `config/accounts.json`. Run it first with `{ "mode": "log" }`: it records nothing on the desk and writes `data/conversations-log.json`. Opening a conversation clears LinkedIn's unread mark; the reply is then on the desk. When no good read exists for 36 hours, follow-ups wait and the desk says so.
 
 ## Control plane: who starts browser work (design: `docs/design/control-plane.md`)
 
@@ -323,7 +307,7 @@ http://127.0.0.1:9340/outreach (design: `docs/design/outreach-desk.md`, settings
   | 90 | posts |
 
 - **One policy** (`src/control/policy.js`) decides whether a kind of work may run now. It checks, in order: off the agenda, Hold or pause, LinkedIn cooldown, limits, quiet window, page budget, the invitation caps and the minimum gap between invitations, then the running item's stop flag.
-  - Kinds: `invite`, `people`, `companies`, `posts`, `jobs`, `network`, `assets`, `adhoc`.
+  - Kinds: `invite`, `people`, `companies`, `posts`, `jobs`, `network`, `assets`, `person-posts` (posts by people at the 50 Focus accounts, `src/tasks/read-person-posts.js`; named profiles, `src/tasks/read-profiles.js`), `adhoc`.
   - Tasks ask it at every safe step, so a long batch stops cleanly when it's held, when Stop is pressed, or when something at least 20 priority points more urgent is due (an invitation, a scheduled check). Its progress is already stored, and it carries on after the urgent item.
   - Display code (the Operations page, the people page) may still read the pacing primitives directly to show state. Decisions go through the policy.
 - **Allowance pacer** (`src/control/allowances.js`, settings `allowances` in `config/pacing.json`, design §6): when the computer was off for part of the day, unused allowances are caught up, within safe ceilings.

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
+import { open } from '../db.js';
 import { codeStamp } from '../stamp.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
@@ -22,7 +23,7 @@ export function angles(a, d, overlaps) {
   const sig = (t) => d.signals.find((s) => s.type === t);
   const exhibitors = d.orgs.filter((o) => o.role === 'exhibitor');
   const sponsors = d.orgs.filter((o) => ['sponsor', 'partner'].includes(o.role));
-  const next = a.need.next_event;
+  const next = a.need.show; // the account's own event, not the earliest date of any kind
   const weeks = next ? weeksTo(next.starts_on) : null;
   const sales = d.jobs.filter((j) => ['sponsorship', 'commercial'].includes(j.func) || /(sales|sponsor|commercial|partnership|business development|exhibit)/i.test(j.title));
   const prices = (d.facts.prices ?? []).filter((p) => !p.perSqm && p.amount >= 1000).sort((x, y) => y.amount - x.amount);
@@ -196,6 +197,16 @@ function copyHtml(key) {
   if (!existsSync(f)) return '';
   let j;
   try { j = JSON.parse(readFileSync(f, 'utf8')); } catch { return ''; }
+  if (j.version === 3) {
+    const cl = new Map((j.claims ?? []).map((x) => [x.id, x]));
+    const ok = new Set(j.approved?.ids ?? []);
+    const LABEL = { dm: 'Decision-maker', champion: 'Sponsorship and sales', marketing: 'Marketing', route: 'Someone else on the team' };
+    const one = (m, label) => `<div class="msg"><div class="mh">${esc(label)} <span class="mute">· ${String(m.text).length} characters · ${ok.has(m.id) ? 'approved' : 'not approved yet'}</span>${(m.uses ?? []).map((i) => `<sup title="${esc(cl.get(i)?.says ?? '')}">[${esc(i)}]</sup>`).join('')}</div><div class="mt">${esc(m.text)}</div></div>`;
+    return `${j.hold ? `<p style="color:#b26a00;font-weight:600">On hold: ${esc(j.hold)}</p>` : ''}${j.asset?.file ? `<p><b>The list:</b> ${esc(j.asset.n)} companies, built ${esc(String(j.asset.built_at ?? '').slice(0, 10))} (<a href="/outreach/list?slug=${esc(key.replace(/^company\//, '').replace(/[^a-z0-9]+/gi, '-'))}" target="_blank">open</a>)</p>` : ''}
+${Object.entries(j.messages ?? {}).flatMap(([r, l]) => l.map((m) => one(m, LABEL[r] ?? r))).join('')}${(j.people ?? []).map((m) => one({ ...m, id: m.id ?? `p-${m.person_key}` }, m.name ?? m.person_key)).join('')}${j.delivery?.text ? one({ ...j.delivery, id: 'delivery' }, 'To send with the list') : ''}
+<h3>What each line rests on</h3><table><tr><th></th><th>Claim</th><th>Confirmed</th><th>Source</th></tr>${[...cl.values()].map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.says)}</td><td class="mute">${x.verified_at ? esc(x.verified_at) : `<b>no</b>: ${esc(x.why_not ?? '')}`}</td><td class="mute">${/^https?:/.test(x.source ?? '') ? `<a href="${esc(x.source)}" target="_blank" rel="noopener">source</a>` : esc(x.source ?? '')}</td></tr>`).join('')}</table>
+<p class="mute">Written ${esc(j.written_at ?? '')}. Approve wording on the <a href="/campaign">campaign page</a>; send by hand from the desk.</p>`;
+  }
   const facts = new Map((j.facts_used ?? []).map((x) => [x.id, x]));
   const src = (u) => (/^https?:/.test(String(u ?? '')) ? `<a href="${esc(u)}" target="_blank" rel="noopener">source</a>` : esc(u ?? ''));
   const uses = (ids) => (ids ?? []).filter((i) => facts.has(i)).map((i) => `<sup title="${esc(facts.get(i).fact)}">[${esc(i)}]</sup>`).join('');
@@ -236,6 +247,16 @@ function edgeHtml(d) {
   for (const x of sig) rows.push('<li><b>' + esc(x.type.replace('.', ': ').replace(/_/g, ' ')) + '</b> ' + esc(String(x.evidence).slice(0, 260)) + tag(String(x.at ?? x.seen_at ?? '').slice(0, 10) + (x.url ? ', ' + x.url.replace(/^https?:\/\//, '').slice(0, 50) : '')) + '</li>');
   return rows.length ? '<ul>' + rows.join('') + '</ul>' : '';
 }
+/** what the people at this account posted themselves (read by src/tasks/read-person-posts.js), newest first */
+function peoplePostsHtml(a) {
+  try {
+    const st = open('people.db').prepare("SELECT * FROM person_posts WHERE person_key = ? AND text <> '' ORDER BY posted_at DESC LIMIT 3");
+    const rows = a.people.flatMap((p) => st.all(p.person_key).map((x) => ({ ...x, name: p.name }))).sort((x, y) => String(y.posted_at ?? '').localeCompare(String(x.posted_at ?? ''))).slice(0, 12);
+    return rows.length ? '<ul>' + rows.map((x) => '<li><b>' + esc(x.name) + '</b> <span class="mute">' + (x.kind === 'repost' ? 'reposted · ' : '') + 'about ' + esc(String(x.posted_at ?? '').slice(0, 10) || 'date unknown') + '</span> ' + esc(x.text.replace(/\s+/g, ' ').slice(0, 280)) + (x.url ? ' <a href="' + esc(x.url) + '" target="_blank" rel="noopener">post</a>' : '') + '</li>').join('') + '</ul>' : '';
+  } catch {
+    return ''; // nothing read yet
+  }
+}
 export async function html(key) {
   const b = await brief(key);
   if (!b) return null;
@@ -243,7 +264,7 @@ export async function html(key) {
   const role = (r) => d.orgs.filter((o) => o.role === r);
   const list = (xs, n = 40) => xs.slice(0, n).map((o) => esc(o.org_name ?? o.org_key)).join(' · ') + (xs.length > n ? ` · and ${xs.length - n} more` : '');
   const people = a.people.filter((p) => p.slot !== 'CO' || p.state !== 'known').slice(0, 15);
-  const STATE = { accepted: 'connected', pending: 'invitation pending', queued: 'invitation planned', unanswered: 'no answer', not_accepted: 'not accepted', known: 'not invited yet' };
+  const STATE = { accepted: 'connected', pending: 'invitation pending', queued: 'invitation planned', unanswered: 'no answer', unknown: 'left Sent, answer not known yet', not_accepted: 'not accepted', known: 'not invited yet' };
   const sec = (title, body) => (body ? `<section><h2>${title}</h2>${body}</section>` : '');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Brief · ${esc(a.name)}</title>
 <style>
@@ -286,6 +307,7 @@ ${lookalikeHtml(a.company_key ?? key) ? sec('Lookalike prospects: companies that
 ${sec('Sponsor gap: companies at rival events, not at this one', gapHtml(a.company_key ?? key))}
 ${(d.facts.search_news ?? []).length || (d.facts.search_scale ?? []).length ? sec('In the news and on the web', `${(d.facts.search_news ?? []).length ? `<ul>${d.facts.search_news.map((n) => `<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a> <span class="mute">${esc(n.source)}${n.at ? ' · ' + esc(String(n.at).slice(0, 10)) : ''}</span></li>`).join('')}</ul>` : ''}${(d.facts.search_scale ?? []).length ? `<p class="mute">Scale quoted online: ${d.facts.search_scale.map(esc).join(' · ')}</p>` : ''}${(d.facts.search_pages ?? []).length ? `<p class="mute">Sponsor / exhibit pages: ${d.facts.search_pages.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title || p.url)}</a>`).join(' · ')}</p>` : ''}`) : ''}
 ${sec('Relationship',`<p class="mute">Next step: <b>${esc(a.next.text)}</b></p>${people.length ? `<table><tr><th>Person</th><th>Role</th><th>Slot</th><th>Status</th></tr>${people.map((p) => `<tr><td>${p.profile_url ? `<a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${esc(p.name)}</a>` : esc(p.name)}</td><td class="mute">${esc(String(p.title ?? '').slice(0, 90))}</td><td>${esc(p.slot)}</td><td>${esc(STATE[p.state] ?? p.state)}${p.outreach ? ` · desk: ${esc(p.outreach.replace('_', ' '))}` : ''}</td></tr>`).join('')}</table>` : '<span class="mute">Nobody known yet.</span>'}${a.note ? `<p><b>Team note:</b> ${esc(a.note)}</p>` : ''}`)}
+${sec('What their people post', peoplePostsHtml(a))}
 ${sec('What we still don’t know', gaps.length ? `<ul>${gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>` : '<span class="mute">Nothing obvious.</span>')}
 <p class="mute" style="margin-top:20px">Generated ${new Date().toLocaleString('en-GB')} from LinkedIn and website research. Evidence quotes are the companies' own words.</p>
 </main></body></html>`;

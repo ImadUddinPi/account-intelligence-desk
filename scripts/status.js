@@ -49,7 +49,9 @@ try {
   const L = sa.ledger(I.week ?? 0);
   line('Shared week', `${L.combined7d}/${L.weekCeiling} used · ${L.left} left (${L.peers.map((p) => `${p.name} ${p.sent}`).join(', ') || 'no peer'})`);
 } catch {}
-if (ops.acceptance && !ops.acceptance.error) line('Acceptance', `${ops.acceptance.accepted} accepted · ${ops.acceptance.pending} pending · ${ops.acceptance.notAccepted} not${ops.acceptance.rate != null ? ` · ${ops.acceptance.rate}%` : ''}`);
+if (ops.acceptance && !ops.acceptance.error) line('Acceptance', ops.acceptance.read
+  ? `${ops.acceptance.rate ?? '—'}% (${ops.acceptance.accepted} of ${ops.acceptance.decided} answered) · ${ops.acceptance.pending} pending · ${ops.acceptance.unknown} unknown`
+  : `no rate yet: no complete read of your connections · ${ops.acceptance.accepted} accepted · ${ops.acceptance.pending} pending · ${ops.acceptance.unknown} unknown`);
 
 const o = ops.outreach;
 if (o && !o.error) line('Outreach desk', JSON.stringify(o.funnel ?? o).slice(0, 110));

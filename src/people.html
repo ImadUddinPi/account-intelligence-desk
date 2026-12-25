@@ -107,7 +107,6 @@
 <body>
 <div class="top">
   <h1>Event People</h1>
-  <nav><a href="/">Dashboard</a><a href="/companies">Companies</a><a href="/posts">Posts</a><a href="/jobs">Jobs</a></nav>
   <button id="filtersBtn">Filters</button>
   <input id="q" type="search" placeholder="Search name, title, company…  (/)" autocomplete="off">
   <select id="sort" title="Sort">
@@ -206,11 +205,11 @@ function msgBtn(p) {
   return `<a class="msgbtn ${direct ? '' : 'via'}" href="${esc(p.message_url)}" target="_blank" rel="noopener" data-msg="${esc(rowId(p))}" title="${direct ? `Open a new LinkedIn message to ${esc(p.name)}` : `Opens ${esc(p.name)}'s profile: use its Message button`}">Message</a>`;
 }
 // sends a LinkedIn connection request without a note (queued, sent by the bridge from their profile)
-const CON_LABEL = { queued: 'Queued…', sending: 'Sending…', sent: 'Invited ✓', pending: 'Pending', connected: 'Connected', failed: 'Retry connect', accepted: 'Accepted ✓', left_sent: 'Invited ✓', closed: 'Not accepted' };
+const CON_LABEL = { queued: 'Queued…', sending: 'Sending…', sent: 'Invited ✓', pending: 'Pending', connected: 'Connected', failed: 'Retry connect', accepted: 'Accepted ✓', left_sent: 'Invited ✓', closed: 'Answer not known', gone: 'Not accepted' };
 function conBtn(p) {
   if (!p.person_key?.startsWith('in/')) return '';
   if (p.degree === '1st' && !p.connect) return `<button class="conbtn" disabled title="Already a 1st-degree connection">Connected</button>`;
-  const s = p.connect?.state;
+  const s = p.connect?.answer === 'gone' ? 'gone' : p.connect?.state;
   const busy = s && s !== 'failed';
   const tip = !s ? `Send ${p.name} a LinkedIn connection request (no note)`
     : s === 'failed' ? `Failed: ${p.connect.error ?? ''} — click to try again`

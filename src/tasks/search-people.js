@@ -377,8 +377,7 @@ export default async ({ page, h, log, args = {} }) => {
   const per = Array.isArray(cfg.companiesPerBatch) ? Math.round(rand(...cfg.companiesPerBatch)) : cfg.companiesPerBatch ?? 6;
   let todo;
   if (args.companies) {
-    const all = await cs.allCompanies();
-    todo = all.filter((c) => args.companies.includes(c.company_key));
+    todo = await cs.companiesFor(args.companies);
   } else todo = await ps.toVisit(cfg, args.max ?? per);
   if (!todo.length) return { summary: 'no companies left to read', results: [] };
 

@@ -51,6 +51,11 @@
     }
   },
   "allocator": {
+    "organisers": {
+      "company/smartcityexpoworldcongress": ["Fira de Barcelona", "Fira Barcelona"],
+      "company/the-us-banktech-summit": ["Converge Events"],
+      "company/norway-summit": ["Norway Chess"]
+    },
     "_about": "Phase E (docs/design/account-coverage.md §4–5, src/accounts/allocator.js): who gets today's invitations. The daily fill still decides how many and when. enabled false = the old random fill.",
     "enabled": true,
     "shares": {
@@ -58,6 +63,8 @@
       "watch": 0.25,
       "explore": 0.15
     },
+    "topFirst": 0,
+    "_topFirst": "Focus accounts ranked 1 to topFirst get their eligible invitation before any other Focus account. Changes only the order: caps, waves and the champion-first gate stay as they are. 0 = off.",
     "maxOpenPerAccount": 2,
     "waveDays": {
       "dm": 5,
@@ -114,6 +121,18 @@
     },
     "postsMax": 20,
     "postsMaxAgeDays": 120,
+    "personPosts": {
+      "_about": "Posts by the people at the Focus accounts (topRank 0 = all 50; a number = only accounts ranked 1 to that number) (src/tasks/read-person-posts.js, conductor kind person-posts). One page view per person, counted in the daily page budget. perCompany: people per account; ttlDays: re-read active posters; quietTtlDays: re-read people with nothing recent. Turn off with enabled false.",
+      "enabled": true,
+      "topRank": 0,
+      "perRun": 6,
+      "perCompany": 8,
+      "ttlDays": 7,
+      "quietTtlDays": 30,
+      "postsMax": 10,
+      "maxAgeDays": 90,
+      "everyMinutes": 45
+    },
     "web": {
       "pagesPerSite": 6,
       "delayMs": [
@@ -338,6 +357,12 @@
     ]
   },
   "timing": {
+    "ownShowOnly": true,
+    "_confirmed": "Show dates read by hand on the organiser's own page, used before anything the readers found. Copy files with a confirmed event win over these.",
+    "confirmed": {
+      "company/mind-body-spirit-festival": { "name": "Mind Body Spirit Festival", "starts_on": "2027-05-28", "city": "London", "url": "https://www.mindbodyspirit.co.uk/festivals/london", "seen_at": "2026-12-24" },
+      "company/parcel-post-expo": { "name": "Parcel+Post Expo", "starts_on": "2027-09-29", "city": "Paris", "url": "https://www.parcelandpostexpo.com/", "seen_at": "2026-12-24" }
+    },
     "sweetWeeks": [
       12,
       40
@@ -369,5 +394,25 @@
     ],
     "newsMaxAgeDays": 365,
     "keepNews": 6
+  },
+  "conversations": {
+    "_about": "Reads your LinkedIn conversation list so the desk sees what you sent and who answered (src/tasks/read-conversations.js, src/outreach/talks.js). everyMinutes between reads from fromHour to toHour, and once afterPasteMinutes after a message was put in a chat box; maxOpen: conversations opened per read; firstReadRounds: how far the first read may scroll. Opening a conversation clears LinkedIn's unread mark; the reply is then on the desk. Stays off until the log-only run has been looked at (args mode log).",
+    "enabled": true,
+    "everyMinutes": 180,
+    "afterPasteMinutes": [
+      20,
+      40
+    ],
+    "fromHour": 8,
+    "toHour": 20,
+    "maxOpen": 8,
+    "maxRounds": 25,
+    "firstReadRounds": 90
+  },
+  "personSignals": {
+    "_about": "What people did lately, from stored posts and profiles (src/accounts/personsignals.js): postDays for a post, jobDays for a new job. Feeds the desk's 'why now', the order of invitations and the posts to comment on.",
+    "postDays": 14,
+    "jobDays": 90,
+    "everyMinutes": 180
   }
 }

@@ -4,8 +4,8 @@
 // sponsors, exhibitors and the prospectus. Finds event dates and names, urgency phrases, sponsor and exhibitor
 // names (logo alt text and outbound links), package prices and the prospectus link. Polite: robots.txt, a few pages,
 // pauses between pages. Respects Hold / pause kind 'web' or 'assets' (control/policy.js).
-// Started and kept running by the conductor. Lock data/web-assets.lock, log data/control.log ("web:" lines).
-//   node scripts/web-assets.js [--once]
+// Started by the conductor (src/control/lanes.js) when there are companies to read, and exits when the list in
+// data/web-assets.todo.json is done. Lock data/web-assets.lock, log data/control.log ("web:" lines).
 import { chromium } from 'playwright-core';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,6 @@ const Q = await import(pathToFileURL(path.join(root, 'src', 'control', 'queue.js
 const say = (s) => Q.log(`web: ${s}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (a, b) => a + Math.random() * (b - a);
-const ONCE = process.argv.includes('--once');
 const lock = path.join(root, 'data', 'web-assets.lock');
 
 if (existsSync(lock)) {
@@ -160,103 +159,32 @@ async function one(ctx, c, cfg, x, rs) {
   }
 }
 
-// ---------------------------------------------------------------- website guessing (no LinkedIn pages)
-// Pool companies without a known website wait for the LinkedIn About page (1 page each). Most events have a domain
-// that is their name: try a few name-based domains and accept one only when the page title or site name contains the
-// company's name. The About page's website, when read later, replaces the guess.
-const GENERIC_WORDS = /\b(ltd|limited|inc|llc|plc|gmbh|bv|pty|the|and|of|group)\b/g;
-function domainGuesses(name) {
-  const base = String(name).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ').replace(/\(.*?\)/g, ' ').replace(/[|–—:].*$/, '');
-  const words = base.replace(GENERIC_WORDS, ' ').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
-  if (!words.length || words.join('').length < 5) return [];
-  const joined = words.join('');
-  const dashed = words.join('-');
-  const out = [];
-  for (const tld of ['com', 'co.uk', 'com.au', 'events', 'eu', 'org', 'net', 'io'])
-    for (const s of [joined, dashed]) out.push(`${s}.${tld}`);
-  return [...new Set(out)];
-}
-const normName = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
-async function guessSite(c) {
-  const want = normName(String(c.name).replace(/\(.*?\)/g, '').replace(/[|–—:].*$/, '').replace(GENERIC_WORDS, ' '));
-  if (want.length < 5) return null;
-  for (const d of domainGuesses(c.name)) {
-    try {
-      const r = await fetch(`https://${d}/`, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(8000) });
-      if (!r.ok) continue;
-      const h = (await r.text()).slice(0, 200000);
-      const title = (h.match(/<title[^>]*>([^<]{0,300})/i)?.[1] ?? '') + ' ' + (h.match(/property=["']og:site_name["'][^>]*content=["']([^"']{0,200})/i)?.[1] ?? '');
-      if (/domain (is )?for sale|buy this domain|parked|hugedomains|godaddy|sedo|dan\.com/i.test(h.slice(0, 20000))) continue;
-      if (!normName(title).includes(want)) continue;
-      // a short, generic name ("Investor Summit") may belong to another event: the site must link to this company's
-      // own LinkedIn page as well
-      const words = String(c.name).replace(/\(.*?\)/g, '').replace(GENERIC_WORDS, ' ').trim().split(/\s+/).filter(Boolean);
-      const slug = String(c.linkedin_url ?? '').match(/\/company\/([^/?#]+)/)?.[1]?.toLowerCase();
-      if (words.length <= 2 && !(slug && h.toLowerCase().includes(`linkedin.com/company/${slug}`))) continue;
-      return new URL(r.url).origin;
-    } catch {}
-    await sleep(rand(300, 900));
-  }
-  return null;
-}
-
+// ---------------------------------------------------------------- main: read the list the control process wrote, then exit
+// (the control process picks the companies, src/accounts/weblane.js due(), and starts this only when there is something to read)
 say(`started (pid ${process.pid})`);
 let b = null;
-for (;;) {
-  let worked = 0;
-  try {
-    const [poolM, rs, x, policy] = await Promise.all([fresh('accounts/pool.js'), fresh('accounts/research.js'), fresh('accounts/extract.js'), fresh('control/policy.js')]);
-    const cfg = poolM.config();
-    const held = await policy.check('web', {}); // Hold, pause web/assets, or off the agenda
-    if (held) {
-      await sleep(5 * 60000);
-      continue;
+try {
+  const todoFile = path.join(root, 'data', 'web-assets.todo.json');
+  const todo = existsSync(todoFile) ? JSON.parse(readFileSync(todoFile, 'utf8')) : [];
+  const [poolM, rs, x, policy] = await Promise.all([fresh('accounts/pool.js'), fresh('accounts/research.js'), fresh('accounts/extract.js'), fresh('control/policy.js')]);
+  const cfg = poolM.config();
+  if (todo.length && !(await policy.check('web', {}))) {
+    b = await chromium.launch({ channel: 'msedge', headless: true });
+    const ctx = await b.newContext({ userAgent: UA });
+    // images, media and fonts are never read (image alt text is in the HTML and stays readable)
+    await ctx.route('**/*', (r) => (['image', 'media', 'font'].includes(r.request().resourceType()) ? r.abort() : r.continue()));
+    for (const c of todo) {
+      if (await policy.check('web', {})) break;
+      await one(ctx, c, cfg, x, rs);
+      await sleep(rand(3000, 8000));
     }
-    const cs = await fresh('company-store.js');
-    const pool = await poolM.build();
-    const byKey = await cs.companiesByKey();
-    const todo = pool.map((p) => byKey.get(p.company.company_key)).filter((c) => c?.website && !rs.fresh(c.company_key, 'web', cfg.collect.ttlDays.web) && !(rs.lastRun(c.company_key, 'web')?.ok === 0 && Date.now() - new Date(rs.lastRun(c.company_key, 'web').at).getTime() < 3 * 86400000));
-    if (todo.length) {
-      b ??= await chromium.launch({ channel: 'msedge', headless: true });
-      const ctx = await b.newContext({ userAgent: UA });
-      for (const c of todo.slice(0, 10)) {
-        if (await policy.check('web', {})) break;
-        await one(ctx, c, cfg, x, rs);
-        worked++;
-        await sleep(rand(3000, 8000));
-      }
-      await ctx.close().catch(() => {});
-    } else {
-      // nothing to read: guess websites for pool companies that have none yet (each company tried once)
-      const tried = new Set(rs.db.prepare(`SELECT company_key FROM facts WHERE k = 'website_guess'`).all().map((x) => x.company_key));
-      const noSite = pool.map((p) => byKey.get(p.company.company_key)).filter((c) => c && !c.website && !tried.has(c.company_key)).slice(0, 15);
-      let found = 0;
-      for (const c of noSite) {
-        if (await policy.check('web', {})) break;
-        const site = await guessSite(c);
-        rs.save(c.company_key, 'web-guess', { facts: { website_guess: site ?? 'none' } });
-        if (site) {
-          cs.db.prepare('UPDATE companies SET website = ? WHERE company_key = ? AND (website IS NULL OR website = \'\')').run(site, c.company_key);
-          found++;
-          say(`${c.name}: website guessed ${site} (title matches)`);
-        }
-      }
-      if (noSite.length) {
-        say(`website guesses: ${found} of ${noSite.length} found`);
-        worked += found;
-      }
-    }
-  } catch (e) {
-    say(`error: ${e.message.split('\n')[0]}`);
+    await ctx.close().catch(() => {});
   }
-  if (ONCE) break;
-  if (!worked) {
-    if (b) {
-      await b.close().catch(() => {});
-      b = null;
-    }
-    await sleep(30 * 60000); // nothing to read: look again in 30 minutes (new websites come from About pages)
-  }
+} catch (e) {
+  say(`error: ${e.message.split('\n')[0]}`);
 }
 if (b) await b.close().catch(() => {});
+const peakMB = Math.round(process.memoryUsage().rss / 1048576);
+Q.kvSet('lanePeak', JSON.stringify({ mb: peakMB, at: new Date().toISOString() }));
+say(`done (resident ${peakMB} MB)`);
 process.exit(0);

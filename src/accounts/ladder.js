@@ -5,6 +5,7 @@
 //   0 Unmapped · 1 Mapped · 2 Touched · 3 Foot in the door · 4 Partially covered · 5 Covered · 6 Warm · 7 Opportunity
 //   side status from accounts.db: paused · cold · disqualified · opportunity · client
 import path from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
@@ -12,6 +13,28 @@ import { version, q, tx } from '../db.js';
 import { memo } from '../memo.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
+
+/** show dates read on the organiser's own page and confirmed there, from the written copy (data/copy, version 3) */
+function confirmedEvents() {
+  const out = new Map();
+  const holds = new Map(); // accounts whose copy file waits for the owner's decision
+  let files = [];
+  try { files = readdirSync(path.join(root, 'data', 'copy')).filter((f) => f.endsWith('.json')); } catch {}
+  // dates read by hand on the organiser's page (config/accounts.json timing.confirmed)
+  try {
+    const t = JSON.parse(readFileSync(path.join(root, 'config', 'accounts.json'), 'utf8')).timing?.confirmed ?? {};
+    for (const [k, e] of Object.entries(t)) out.set(k, { company_key: k, precision: 'day', city: null, source: 'confirmed', ...e });
+  } catch {}
+  for (const f of files) {
+    try {
+      const c = JSON.parse(readFileSync(path.join(root, 'data', 'copy', f), 'utf8'));
+      if (c.hold) holds.set(c.company_key, c.hold);
+      const claim = c.version === 3 && c.event?.starts_on ? (c.claims ?? []).find((x) => x.id === c.event.claim) : null;
+      if (claim?.verified_at) out.set(c.company_key, { company_key: c.company_key, name: c.event.name, starts_on: c.event.starts_on, precision: 'day', city: c.event.city ?? null, url: claim.source, source: 'confirmed', seen_at: claim.verified_at });
+    } catch {} // a half-edited copy file: the date stays unknown until it is fixed
+  }
+  return { confirmed: out, holds };
+}
 const DAY = 86400000;
 
 export const STAGES = ['Unmapped', 'Mapped', 'Touched', 'Foot in the door', 'Partially covered', 'Covered', 'Warm', 'Opportunity'];
@@ -20,7 +43,7 @@ export const TARGET = { micro: 2, small: 3, mid: 3, large: 4, unknown: 3 };
 const UNANSWERED_DAYS = 21;
 const SLOT_OF_FIT = { 'Decision-maker': 'DM', Champion: 'CH', Influencer: 'IN' };
 const SLOT_RANK = { DM: 0, CH: 1, IN: 2, CO: 3 };
-const STATE_RANK = { accepted: 0, pending: 1, queued: 2, unanswered: 3, not_accepted: 4, known: 5 };
+const STATE_RANK = { accepted: 0, pending: 1, queued: 2, unanswered: 3, unknown: 4, not_accepted: 5, known: 6 };
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/\s*[|–—/].*$/, '').replace(/,?\s+(ltd\.?|limited|llc|inc\.?|gmbh|bv|plc|pty\.? ltd\.?|group|events?|conferences?)$/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -85,6 +108,7 @@ async function computeFresh(attributed) {
   const [ps, cs, as, rsM, needM, poolM] = await Promise.all([fresh('people-store.js'), fresh('company-store.js'), fresh('accounts/store.js'), fresh('accounts/research.js'), fresh('accounts/need.js'), fresh('accounts/pool.js')]);
   const research = rsM.everything();
   const acfg = poolM.config();
+  const { confirmed, holds } = confirmedEvents();
   const pool = new Map((await poolM.build()).map((p, i) => [p.company.company_key, { rank: i + 1, vertical: p.vertical }]));
   const inv = ps.inv;
   const companies = await cs.companiesByKey();
@@ -93,9 +117,10 @@ async function computeFresh(attributed) {
   const cq = new Map(ps.db.prepare(`SELECT * FROM connect_queue WHERE scope = 'account'`).all().map((r) => [r.person_key, r]));
   let outreach = new Map();
   try {
-    outreach = new Map(ps.db.prepare('SELECT person_key, stage, step, last_sent_at, stage_at FROM outreach').all().map((r) => [r.person_key, r]));
+    outreach = new Map(ps.db.prepare('SELECT person_key, stage, step, last_sent_at, stage_at, hold_code FROM outreach').all().map((r) => [r.person_key, r]));
   } catch {} // outreach desk not used yet
   const meta = as.all();
+  const answer = inv.answers(ps.db); // the one answer per invitation (src/control/invitations.js)
   const now = Date.now();
 
   // people per account (each person once per company; invitations attach to their account company)
@@ -125,15 +150,17 @@ async function computeFresh(attributed) {
       const o = outreach.get(p.person_key);
       let state = 'known';
       if (q) {
-        if (q.state === 'accepted' || p.degree === '1st') state = 'accepted';
-        else if (q.check_result === 'not_accepted' || (q.state === 'closed' && q.check_result !== 'pending')) state = 'not_accepted';
+        const ans = answer.get(p.person_key)?.state;
+        if (ans === 'connected' || p.degree === '1st') state = 'accepted';
         else if (inv.IN_QUEUE.includes(q.state)) state = 'queued';
-        else if (inv.SENT.includes(q.state) || q.state === 'pending') state = q.done_at && now - new Date(q.done_at).getTime() > UNANSWERED_DAYS * DAY ? 'unanswered' : 'pending';
+        else if (ans === 'gone') state = 'not_accepted';
+        else if (ans === 'unknown') state = 'unknown'; // left Sent, not proven either way
+        else if (ans === 'pending') state = q.done_at && now - new Date(q.done_at).getTime() > UNANSWERED_DAYS * DAY ? 'unanswered' : 'pending';
       } else if (p.degree === '1st') state = 'accepted';
       return {
         person_key: p.person_key, name: p.name, title: p.title || p.headline || '', fit: p.fit ?? null, slot: SLOT_OF_FIT[p.fit] ?? 'CO',
         score: p.score ?? 0, function: p.function ?? null, state, invited_at: q?.done_at ?? null, accepted_at: q?.accepted_at ?? null, source: q?.source ?? null,
-        outreach: o?.stage ?? null, profile_url: p.profile_url ?? null, message_url: p.message_url ?? null,
+        outreach: o?.stage ?? null, hold_code: o?.hold_code ?? null, profile_url: p.profile_url ?? null, message_url: p.message_url ?? null,
         via: p.source === 'website' ? 'website' : 'linkedin', location: p.location ?? null,
       };
     });
@@ -141,7 +168,7 @@ async function computeFresh(attributed) {
 
     const n = (s) => list.filter((p) => p.state === s).length;
     const counts = { people: list.filter((p) => p.via === 'linkedin').length, invited: list.filter((p) => !['known', 'queued'].includes(p.state)).length, queued: n('queued'),
-      pending: n('pending'), accepted: n('accepted'), unanswered: n('unanswered'), notAccepted: n('not_accepted') };
+      pending: n('pending'), accepted: n('accepted'), unanswered: n('unanswered'), notAccepted: n('not_accepted'), unknown: n('unknown') };
     const slot = (k) => {
       const ps_ = list.filter((p) => p.slot === k);
       return ps_.length ? ps_.map((p) => p.state).sort((a, b) => STATE_RANK[a] - STATE_RANK[b])[0] : null;
@@ -170,7 +197,9 @@ async function computeFresh(attributed) {
     // need for an outbound agency, from the research (src/accounts/need.js)
     const team = { total: list.filter((p) => p.via === 'linkedin').length, byFunction: {}, sdr: list.some((p) => /\b(sdr|bdr|sales development|business development rep)/i.test(p.title)) };
     for (const p of list) if (p.function) team.byFunction[p.function] = (team.byFunction[p.function] ?? 0) + 1;
-    const need = needM.score(c, research.get(co) ?? {}, team, counts, acfg);
+    const own = confirmed.get(co);
+    const known = research.get(co) ?? {};
+    const need = needM.score(c, own ? { ...known, editions: [own, ...(known.editions ?? [])] } : known, team, counts, acfg);
     const r = research.get(co);
     rows.push({
       company_key: co, name: c.name, linkedin_url: c.linkedin_url, website: c.website, type: c.type_label, tier_label: c.tier, score: c.score,
@@ -178,18 +207,18 @@ async function computeFresh(attributed) {
       tier: m.tier ?? 'explore', status: m.status ?? 'active', owner: m.owner ?? null, owner_by: m.owner_by ?? null, note: m.note ?? null, need_score: m.need_score ?? null,
       people_passes: m.people_passes ?? 0, decision: m.decision ?? null, decided_by: m.decided_by ?? null, reject_reason: m.reject_reason ?? null, cold_until: m.cold_until ?? null, rank: m.rank ?? null, rank_score: m.rank_score ?? null, warnings: (() => { try { return JSON.parse(m.warnings ?? 'null') ?? []; } catch { return []; } })(),
       stage, stage_label: STAGES[stage], counts, slots, last_touch: lastTouch, days_since_touch: lastTouch ? Math.floor((now - new Date(lastTouch).getTime()) / DAY) : null,
-      next: nextAction(stage, slots, list, counts, target), people: list,
+      hold: holds.get(c.company_key) ?? null, next: nextAction(stage, slots, list, counts, target, holds.get(c.company_key)), people: list,
       pool: pool.get(co) ?? null, need, researched: (r?.runs ?? []).filter((x) => x.ok).map((x) => x.collector),
-      next_event: need.next_event ? { name: need.next_event.name, starts_on: need.next_event.starts_on } : null,
+      next_event: need.show ? { name: need.show.name, starts_on: need.show.starts_on } : null,
     });
   }
   // Phase E: for Focus and Watch accounts the next step is the allocator's plan (wave, person, or why it waits)
   try {
     const al = await fresh('accounts/allocator.js');
-    const acfg2 = al.config();
+    const acfg2 = await al.withTiming(al.config());
     const pAcc = al.learnAccept(rows, acfg2);
     for (const a of rows) {
-      if (!['focus', 'watch'].includes(a.tier) || a.stage >= 6 || a.next.kind === 'message') continue;
+      if (!['focus', 'watch'].includes(a.tier) || a.stage >= 6 || ['message', 'decide', 'waiting'].includes(a.next.kind)) continue;
       const x = al.nextForAccount(a, pAcc, acfg2);
       if (x.person) a.next = { kind: 'invite', text: `Wave ${x.wave}: invite ${x.person.name} (${x.slot}) when the daily plan reaches it`, person_key: x.person.person_key, wave: x.wave };
       else if (x.why !== 'covered') a.next = { ...a.next, text: `${a.next.text} · ${x.why}`, waits: x.why };
@@ -206,10 +235,16 @@ function sizeBand(c) {
 }
 
 /** the next useful step for the account (until the allocator plans waves, Phase E) */
-function nextAction(stage, slots, list, counts, target) {
+function nextAction(stage, slots, list, counts, target, hold) {
   const first = (pred) => list.find(pred);
   if (stage >= 6) return { kind: 'conversation', text: 'Conversation running: continue on the outreach desk' };
-  const toMsg = first((p) => p.state === 'accepted' && (!p.outreach || p.outreach === 'to_message'));
+  // one conversation per account: while someone there has been written to, the others wait (src/outreach/gate.js)
+  const asked = first((p) => p.outreach === 'waiting');
+  if (asked) return { kind: 'waiting', text: `Waiting for ${asked.name} to answer`, person_key: asked.person_key };
+  const open = list.filter((p) => p.state === 'accepted' && (!p.outreach || p.outreach === 'to_message'));
+  const toMsg = open.find((p) => !p.hold_code) ?? open[0]; // whoever the desk would let you write to
+  if (toMsg?.hold_code === 'employer') return { kind: 'decide', text: `Check that ${toMsg.name} works here`, person_key: toMsg.person_key };
+  if (toMsg && hold) return { kind: 'decide', text: `Your decision first: ${hold}`, person_key: toMsg.person_key };
   if (toMsg) return { kind: 'message', text: `Message ${toMsg.name} (accepted${toMsg.slot !== 'CO' ? `, ${toMsg.slot}` : ''})`, person_key: toMsg.person_key };
   if (!slots.DM) return { kind: 'map', text: 'Find a decision-maker (none known yet)' };
   if (slots.DM === 'known') {

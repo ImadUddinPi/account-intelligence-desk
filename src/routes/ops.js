@@ -1,5 +1,10 @@
 // Routes: ops. Split out of src/web.js; loaded fresh per request by web.js.
 import { fresh, readBody, queueMod, nowMod } from './util.js';
+import path from 'node:path';
+import { settings, root } from '../settings.js';
+
+// forceStop patches the browser pages, so it must run in the process that holds them (the bridge/broker), not the dashboard's
+const forceStopRemote = () => fetch(`http://127.0.0.1:${settings.ports.api}/api/ops/force-stop`, { method: 'POST' }).then((r) => r.json()).then((j) => j.note ?? 'stop requested').catch(() => 'browser process not reachable');
 
 // "Do now" tasks the Operations page may start (scripts/now.js interrupts the background work, runs it, resumes)
 const NOW_TASKS = {
@@ -25,7 +30,7 @@ async function forceStop() {
   }
   const t0 = Date.now();
   const iv = setInterval(async () => {
-    const st = await fetch('http://127.0.0.1:9341/status').then((r) => r.json()).catch(() => null);
+    const st = await fetch(`http://127.0.0.1:${settings.ports.api}/status`).then((r) => r.json()).catch(() => null);
     if ((st && !st.busy) || Date.now() - t0 > 20 * 60000) {
       clearInterval(iv);
       for (const p of pages) {
@@ -38,6 +43,11 @@ async function forceStop() {
 }
 
 export async function handle({ req, res, url, sendJson }) {
+  if (url.pathname === '/api/diag/heap' && req.method === 'POST') { // a heap snapshot of this process: blocks it for a few seconds, the file can exceed 100 MB; for investigating, never on a timer
+    const v8 = await import('node:v8');
+    return sendJson(200, { ok: true, file: v8.writeHeapSnapshot(path.join(root, 'data')) });
+  }
+  if (url.pathname === '/api/ops/force-stop' && req.method === 'POST') return sendJson(200, { ok: true, note: await forceStop() });
   // ---------------------------------------------------------------- control plane (docs/design/control-plane.md)
   // Hold / Resume / Do now / Stop all act on the work queue; only scripts/conductor.js starts browser work.
   if (url.pathname === '/api/ops/hold-state') {
@@ -51,13 +61,15 @@ export async function handle({ req, res, url, sendJson }) {
     const out = snapshot();
     if (url.searchParams.get('reset')) reset();
     try {
-      const objs = (await import('playwright-core')).chromium?._connection?._objects;
+      // only the process that holds the browser connection has Playwright objects to count; do not load the library elsewhere
+      const objs = /bridge\.js$/.test(process.argv[1] ?? '') ? (await import('playwright-core')).chromium?._connection?._objects : null;
       if (objs) {
         out.playwright = {};
         for (const o of objs.values()) out.playwright[o?._type ?? '?'] = (out.playwright[o?._type ?? '?'] ?? 0) + 1;
       }
     } catch {}
-    out.conductor = (await queueMod()).kvGet('diag:conductor');
+    // the dashboard runs inside the conductor, so these are the control process's own figures; the browser process's come beside them
+    if (!/(bridge|broker)\.js$/.test(process.argv[1] ?? '')) out.bridge = await fetch(`http://127.0.0.1:${settings.ports.api}/api/diag`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => null);
     return sendJson(200, out);
   }
   if (url.pathname === '/api/ops/hold' && req.method === 'POST') {
@@ -78,11 +90,11 @@ export async function handle({ req, res, url, sendJson }) {
       Q.wake?.();
       const id = w.id;
       setTimeout(async () => {
-        if (Q.get(id)?.state === 'running') await forceStop();
+        if (Q.get(id)?.state === 'running') await forceStopRemote();
       }, 120000);
       return sendJson(202, { ok: true, note: `#${id} ${w.kind}: stops at its next safe step` });
     }
-    if (b.force) return sendJson(202, { ok: true, note: await forceStop() });
+    if (b.force) return sendJson(202, { ok: true, note: await forceStopRemote() });
     return sendJson(404, { ok: false, error: 'nothing running from the queue' });
   }
   if (url.pathname === '/api/queue/add' && req.method === 'POST') {

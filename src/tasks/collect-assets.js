@@ -4,7 +4,7 @@
 // data/accounts.db (src/accounts/research.js) as signals, events, organisations, jobs and facts.
 // Runs as conductor kind 'assets' (taking turns with people/company batches); stops at a safe step (between
 // companies and between tabs) when the policy says so: hold, quiet, budget, or something more urgent is due.
-//   args: { companies?: ['company/x'], max?: 5, ignoreQuiet? }
+//   args: { companies?: ['company/x'], force?: true (read these companies again even when recently read), max?: 5, ignoreQuiet? }
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
@@ -55,9 +55,10 @@ export default async ({ page, h, log, args = {} }) => {
   const tiersNow = (await fresh('accounts/store.js')).all();
   const ttlOf = ttlFor(cfg.collect, (k) => tiersNow.get(k)?.decision === 'approved');
   const b = await browser('assets');
-  const all = await cs.companiesByKey();
-  const todo = args.companies ? args.companies.map((k) => all.get(k)).filter(Boolean) : (await due(args.max ?? cfg.collect.perRun)).map((p) => all.get(p.company.company_key));
+  // only the companies about to be visited are loaded here (the rows due() returns already carry them)
+  const todo = args.companies ? await cs.companiesFor(args.companies) : (await due(args.max ?? cfg.collect.perRun)).map((p) => p.company);
   if (!todo.length) return { summary: 'assets: nothing due' };
+  const isFresh = (key, what) => !(args.force && args.companies) && rs.fresh(key, what, ttlOf(key)[what]);
   const done = [];
   let stopped = null;
   try {
@@ -70,7 +71,7 @@ export default async ({ page, h, log, args = {} }) => {
       const res = { posts: 0, signals: 0, editions: 0, jobs: 0 };
 
       // About (website, size, description) — only when never read
-      if (!c.enriched_at && !rs.fresh(c.company_key, 'li-about', ttlOf(c.company_key)['li-about'])) {
+      if ((!c.enriched_at || args.force) && !isFresh(c.company_key, 'li-about')) {
         try {
           await b.open(page, h, home + 'about/', 'other', 'company_about', c.company_key);
           const a = await sc.readAbout(page);
@@ -88,7 +89,7 @@ export default async ({ page, h, log, args = {} }) => {
       }
 
       // Posts: urgency, events and dates, mentioned organisations, cadence
-      if (!rs.fresh(c.company_key, 'li-posts', ttlOf(c.company_key)['li-posts'])) {
+      if (!isFresh(c.company_key, 'li-posts')) {
         try {
           await b.open(page, h, home + 'posts/?feedView=all', 'other', 'company_posts', c.company_key);
           const header = x.headerFacts(await page.locator('main').innerText().catch(() => ''));
@@ -145,7 +146,7 @@ export default async ({ page, h, log, args = {} }) => {
       }
 
       // Jobs: open commercial roles = sales capacity gap
-      if (!rs.fresh(c.company_key, 'li-jobs', ttlOf(c.company_key)['li-jobs'])) {
+      if (!isFresh(c.company_key, 'li-jobs')) {
         try {
           const tab = page.locator('main a[href*="/jobs/"]').first();
           if (page.url().startsWith(home) && (await tab.count())) await b.clickTo(page, h, tab, 'other', 'company_jobs', c.company_key);

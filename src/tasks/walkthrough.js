@@ -4,9 +4,8 @@
 import { writeFileSync } from 'node:fs';
 
 export default async ({ page, h, log }) => {
-  const t = Date.now();
-  const li = await import(`../linkedin.js?t=${t}`);
-  const { S, FILTERS } = await import(`../selectors.js?t=${t}`);
+  const li = await import("../linkedin.js");
+  const { S, FILTERS } = await import("../selectors.js");
   const report = [];
   const step = async (name, fn) => {
     try {

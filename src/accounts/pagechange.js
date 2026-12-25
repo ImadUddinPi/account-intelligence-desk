@@ -7,6 +7,7 @@
 import { scrapeHtml } from '../firecrawl.js';
 import { createHash } from 'node:crypto';
 import { as_db } from './_db.js';
+import { lines, names } from './html-text.js';
 
 const PATHS = /(sponsor|exhibit|partner|stand|package|pric|ticket|team|about|people|speaker|agenda|programme|program|calendar|dates)/i;
 const UA = 'Mozilla/5.0 (compatible; account-research)';
@@ -39,25 +40,6 @@ async function robots(o) {
     return () => true;
   }
 }
-const strip = (html) =>
-  html
-    .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<noscript[\s\S]*?<\/noscript>|<svg[\s\S]*?<\/svg>/gi, ' ')
-    .replace(/<(nav|header|footer)[\s\S]*?<\/\1>/gi, ' ');
-const lines = (html) =>
-  strip(html)
-    .replace(/<\/(p|div|li|h\d|tr|section|article|br)>|<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;|&#160;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .split('\n')
-    .map((l) => l.replace(/\s+/g, ' ').trim())
-    .filter((l) => l.length >= 12 && l.length <= 300);
-const names = (html) => {
-  const out = new Set();
-  for (const m of html.matchAll(/<img[^>]+alt=["']([^"']{2,60})["']/gi)) if (!/logo$|^logo|banner|hero|image|photo|icon|background/i.test(m[1]) || /sponsor|partner|exhibitor/i.test(m[1])) out.add(m[1].trim());
-  return [...out].slice(0, 120);
-};
-
 async function pages(site) {
   const o = origin(site);
   if (!o) return [];

@@ -1,5 +1,5 @@
 {
-  "_note": "Kinds of background work switched off until further notice (posts | jobs | companies | people). The runner and running batches treat these as paused. Remove a kind to turn it back on.",
+  "_note": "Kinds of background work switched off until further notice (posts | jobs | companies | people). The runner and running batches treat these as paused. Remove a kind to turn it back on. 'posts' is the keyword posts search only; posts by people at the top Focus accounts are read by their own lane (config/accounts.json collect.personPosts).",
   "off": [
     "posts",
     "jobs"

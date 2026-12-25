@@ -7,10 +7,10 @@ import path from 'node:path';
 import { root } from './settings.js';
 
 const KNOWN = {
-  'accounts.json': ['about', 'pool', 'focus', 'allocator', 'collect', 'weights', 'signals', 'hiring', 'timing', 'search'],
+  'accounts.json': ['about', 'pool', 'focus', 'allocator', 'collect', 'weights', 'signals', 'hiring', 'timing', 'search', 'conversations', 'personSignals'],
   'company-searches.json': ['defaults', 'campaign', 'geos', 'companySizes', 'industries', 'categories', 'terms'],
   'icp.json': ['weights', 'tiers', 'capacity', 'geo', 'sectors', 'themes', 'profile_questions', 'excludeFromSponsorICP'],
-  'outreach.json': ['agency', 'cadence', 'lint', 'templates', 'groups', 'hooks', 'hookMaxDays'],
+  'outreach.json': ['agency', 'cadence', 'lint', 'templates', 'groups', 'offer', 'queue', 'followUps', 'replyLines'],
   'pacing.json': ['quietWindows', 'restMinutes', 'workMix', 'longBreakEveryBatches', 'longBreakMinutes', 'cooldownHours', 'allowances', 'stretchDates', 'stretch'],
   'people-searches.json': ['tiers', 'regions', 'companiesPerBatch', 'dailyPageBudget', 'maxPerCompany', 'minPersonScore', 'scanUpTo', 'readAllUpTo', 'maxShowMore', 'maxShowMoreKeyword', 'keywordsBySize', 'keywords', 'focus', 'connectPerDay', 'connectPerWeek', 'fill', 'acceptCheck', 'readAboutIfMissing', 'retryFailedAfterHours'],
   'plan.json': ['entries'],
