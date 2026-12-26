@@ -2,7 +2,7 @@
 import { fresh, readBody, queueMod, nowMod } from './util.js';
 import path from 'node:path';
 import { root } from '../settings.js';
-import { FIRST, get as loginOf } from '../logins.js';
+import { FIRST, all as allLogins, get as loginOf } from '../logins.js';
 
 // forceStop patches the browser pages, so it must run in the process that holds them (the bridge/broker), not the dashboard's
 const forceStopRemote = (login) => fetch(`http://127.0.0.1:${loginOf(login).ports.api}/api/ops/force-stop`, { method: 'POST' }).then((r) => r.json()).then((j) => j.note ?? 'stop requested').catch(() => 'browser process not reachable');
@@ -57,6 +57,8 @@ export async function handle({ req, res, url, sendJson }) {
     const p = (await fresh('pacing.js')).paused('all', login);
     return sendJson(200, { held: !!p, reason: p?.reason ?? null, login });
   }
+  // the logins by name, for the filter in the top bar
+  if (url.pathname === '/api/ops/logins') return sendJson(200, { logins: allLogins().map((l) => ({ id: l.id, label: l.label })) });
   if (url.pathname === '/api/ops') return sendJson(200, await (await fresh('ops.js')).opsState(url.searchParams.get('login')));
   if (url.pathname === '/api/diag') {
     // live counters of this process (npm run diag); ?reset=1 starts the timings again

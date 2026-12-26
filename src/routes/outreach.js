@@ -32,7 +32,8 @@ export async function handle({ req, res, url, sendJson }) {
   }
   if (url.pathname === '/api/outreach') {
     if (await unchanged(req, res, url)) return true;
-    return sendJson(200, await (await fresh('outreach/store.js')).list({ login: view }));
+    const d = await (await fresh('outreach/store.js')).list({ login: view });
+    return sendJson(200, { ...d, contacts: d.contacts.filter((c) => !c.elsewhere) });
   }
   // "Copy & open chat" and "Open chat": queued for the login that holds the person (src/outreach/paste.js; never sends)
   if (url.pathname === '/api/outreach/fill' && req.method === 'POST') {

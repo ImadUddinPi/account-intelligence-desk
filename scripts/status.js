@@ -31,7 +31,10 @@ if (!ops) {
 const held = ops.hold && (ops.hold.kinds ?? ['all']).includes('all');
 line('State', ops.cooldown ? `LinkedIn cooldown until ${hm(ops.cooldown.until ?? ops.cooldown)}` : held ? 'ON HOLD' : ops.hold ? `paused: ${(ops.hold.kinds ?? []).join(', ')}` : ops.quiet ? `quiet (${ops.quiet.label}) until ${hm(ops.quiet.until)}` : 'running');
 line('System', ops.system?.pid ? 'on' : 'served on its own, the system process is OFF');
-for (const l of ops.logins ?? []) line(l.id, `${l.headline}${l.headline !== l.state_label && !l.silent ? ` (${l.state_label.toLowerCase()})` : ''}${l.cause_text ? `: ${l.cause_text}` : ''}${l.do && l.state === 'waiting_for_person' ? `; ${l.do}` : ''}${l.since ? `, since ${hm(l.since)}` : ''}`);
+const several = (ops.logins ?? []).length > 1;
+for (const l of ops.logins ?? []) line(l.label.slice(0, 14), `${l.headline}${l.headline !== l.state_label && !l.silent ? ` (${l.state_label.toLowerCase()})` : ''}${l.cause_text ? `: ${l.cause_text}` : ''}${l.do && l.state === 'waiting_for_person' ? `; ${l.do}` : ''}${l.since ? `, since ${hm(l.since)}` : ''}${several && l.browser ? ` · ${l.invitations.today}/${l.invitations.today_cap} invitations today, ${l.invitations.week}/${l.invitations.week_cap} in 7 days · ${l.pages.today}/${l.pages.cap ?? '—'} pages` : ''}${several ? ` · holds ${l.holds.people} people, ${l.holds.companies} companies` : ''}`);
+if (several && ops.login) line('Below', `the limits and work of ${ops.logins.find((l) => l.id === ops.login)?.label ?? ops.login}`);
+if (ops.overlaps) line('Overlaps', `${ops.overlaps} to look at (Outreach page)`);
 line('Edge', state ? (state.connected ? 'attached' : `NOT attached${state.attachNote ? ': ' + state.attachNote : ''}`) : 'unknown');
 
 const lock = path.join(homedir(), '.linkedin-browser.lock');

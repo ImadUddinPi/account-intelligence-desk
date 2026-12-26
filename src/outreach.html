@@ -76,7 +76,7 @@
 <div class="toast" id="toast"></div>
 <script type="module">
 import * as Evidence from '/outreach-evidence-ui.js';
-import { draftOf, openChat, showChat, forLogin, viewLogin, post as record, approve } from '/outreach-client.js';
+import { draftOf, openChat, showChat, forLogin, viewLogin, loginTag, post as record, approve } from '/outreach-client.js';
 import * as rules from '/outreach-rules.js'; // the same checks the server runs
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -175,14 +175,14 @@ function replyCard(c) {
       <input data-f="name" placeholder="Name of the other person" style="font:inherit;font-size:12px;width:170px">
       <button class="b" data-a="chat">Open chat</button>
     </div>
-    ${c.lock ? `<div class="mute" style="margin-top:6px">${esc(c.lock.text)}</div>` : ''}
+    ${loginTag(c, esc)}${c.lock ? `<div class="mute" style="margin-top:6px">${esc(c.lock.text)}</div>` : ''}
     <details style="margin-top:8px"><summary class="mute" style="cursor:pointer">What to send back</summary><ul style="margin:4px 0;padding-left:18px;font-size:12.5px">${Object.entries(LINES).filter(([k]) => data.replyLines?.[k]).map(([k, l]) => `<li><b>${l}:</b> ${say(k)}</li>`).join('')}</ul>${c.delivery ? `<div class="mute">With the list:</div><div style="font-size:12.5px">${esc(c.delivery)}</div>` : ''}</details>
   </div></div>`;
 }
 /** a person another login holds: who, why and since when, and nothing to click */
-const away = (c) => `<div class="row" style="opacity:.55"><div><b>${esc(c.person.name ?? c.key)}</b><span class="mute"> · ${esc(c.account?.name ?? c.person.company ?? '')}</span><div class="mute">${esc(c.lock.text)}</div></div></div>`;
+const away = (c) => `<div class="row" style="opacity:.55"><div><b>${esc(c.person.name ?? c.key)}</b><span class="mute"> · ${esc(c.account?.name ?? c.person.company ?? '')}</span><div class="mute">${esc(c.lock.text)}${(c.flags ?? []).map((f) => ` · ⚑ ${esc(f)}`).join('')}</div></div></div>`;
 const box = (title, html, note = '') => `<h2 style="font-size:14px;margin:18px 0 8px">${title}${note ? ` <span class="mute" style="font-weight:400">${note}</span>` : ''}</h2>${html}`;
-const small = (list, line) => `<div class="card" style="display:block">${list.map((c) => `<div class="row" data-key="${esc(c.key)}"><div><b>${c.person.profile_url ? `<a href="${esc(c.person.profile_url)}" target="_blank" rel="noopener">${esc(c.person.name ?? c.key)}</a>` : esc(c.person.name ?? c.key)}</b><span class="mute"> · ${esc(c.account?.name ?? c.person.company ?? '')}</span><div class="mute">${line(c)}</div></div><div class="act">${c.q === 'pasted' ? '<button class="b sent" data-a="sent">Mark sent</button><button class="b" data-a="unpaste">Not sent, put it back</button>' : ''}${c.gate?.code === 'employer' ? '<button class="b" data-works="1" title="Open their profile and look first">They work here</button><button class="b" data-works="0">They don\'t</button>' : ''}</div></div>`).join('')}</div>`;
+const small = (list, line) => `<div class="card" style="display:block">${list.map((c) => `<div class="row" data-key="${esc(c.key)}"><div><b>${c.person.profile_url ? `<a href="${esc(c.person.profile_url)}" target="_blank" rel="noopener">${esc(c.person.name ?? c.key)}</a>` : esc(c.person.name ?? c.key)}</b><span class="mute"> · ${esc(c.account?.name ?? c.person.company ?? '')}</span><div class="mute">${line(c)}</div>${loginTag(c, esc)}</div><div class="act">${c.q === 'pasted' ? '<button class="b sent" data-a="sent">Mark sent</button><button class="b" data-a="unpaste">Not sent, put it back</button>' : ''}${c.gate?.code === 'employer' ? '<button class="b" data-works="1" title="Open their profile and look first">They work here</button><button class="b" data-works="0">They don\'t</button>' : ''}</div></div>`).join('')}</div>`;
 const fold = (id, n, label, html) => (n ? `<details data-fold="${id}" ${folds.has(id) ? 'open' : ''} style="margin:12px 0"><summary style="cursor:pointer">${n} ${label}</summary><div style="margin-top:8px">${html}</div></details>` : '');
 const folds = new Set();
 
@@ -253,6 +253,7 @@ function personBlock(c) {
     ${c.why ? `<div class="mute" title="${esc(c.why.url ?? 'freshest dated signal for this account')}">Why now: ${esc(c.why.text || c.why.type)} <span class="chip ${c.why.age_days <= 14 ? 'g' : ''}">${c.why.age_days === 0 ? 'today' : c.why.age_days === 1 ? 'yesterday' : `${c.why.age_days} days ago`}</span></div>` : '<div class="mute">Why now: no dated signal on file</div>'}
     ${c.account ? `<div class="mute">Account: <a href="/accounts/brief?key=${encodeURIComponent(c.account.key)}" target="_blank" rel="noopener">${esc(c.account.name)} brief</a> · ${esc(c.account.tier)} · ${esc(c.account.stage)}${c.account.owner ? ` · owner ${esc(c.account.owner)}` : ''} · ${esc(c.account.slot)}</div>` : ''}
     ${c.affiliation === 'unknown' ? '<div class="mute">Their headline does not name the account.</div>' : ''}
+    ${loginTag(c, esc)}
     ${c.hold ? `<div style="color:var(--warn,#b26a00);font-size:12px;margin-top:4px">⏸ Wait: ${esc(c.hold)}</div>` : ''}
   </div>`;
 }
@@ -316,7 +317,7 @@ function rowOther(c) {
   return `<div class="row" data-key="${esc(c.key)}">
     <div><b>${p.profile_url ? `<a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${esc(p.name ?? c.key)}</a>` : esc(p.name ?? c.key)}</b>
       <span class="mute"> · ${esc(p.title || '')}${p.company ? ` · ${esc(p.company)}` : ''}</span>
-      <div class="mute">${line}</div>
+      <div class="mute">${line}</div>${loginTag(c, esc)}
       ${c.delivery && c.stage === 'replied' ? `<div style="margin:6px 0;padding:8px 10px;border-radius:8px;background:var(--soft)"><div class="mute">Send with the list${c.list?.exists ? ` (<a href="/outreach/list?slug=${esc(c.list.slug)}" target="_blank">${c.list.n} names</a> · <a href="/outreach/list?slug=${esc(c.list.slug)}&as=csv">CSV</a>)` : ''}</div>${esc(c.delivery)}</div>` : ''}
       <input class="note" placeholder="Note…" value="${esc(c.note ?? '')}" data-note="${esc(c.key)}"></div>
     <div class="act"><button class="b" data-a="chat">Open chat</button>${btns.map(([a, l]) => `<button class="b" data-a="${a}">${l}</button>`).join('')}</div>
@@ -332,6 +333,7 @@ function scoreHtml(k) {
     ${k.invitations.lag.n ? line('Days until an acceptance is seen', `half within ${k.invitations.lag.half}, four in five within ${k.invitations.lag.most}`, `${k.invitations.lag.n} acceptances`) : ''}
     ${line('First message within two days', k.speed.rate.text, held ? `held and not counted: ${held}` : '')}
     ${line('Replies', k.replies.rate.text, 'messages at least ten working days old')}${line('Interested', k.replies.positive.text)}${line('Meetings to date', String(k.replies.meetings))}
+    ${(k.by_login ?? []).map((r) => line(`Login ${esc(r.label)}`, `${r.connected} accepted, ${r.gone} not, ${r.pending} pending, ${r.unknown} not known`, `${r.sent} messages sent; ${r.replies} replies to ${r.ripe} old enough to count`)).join('')}
     ${line('Counted apart', `${k.apart.inferred} sends worked out from a reply, ${k.apart.by_hand} written by hand, ${k.apart.unclassified} replies not classified, ${k.apart.ambiguous} unclear names`)}${b}</table>${b ? '<p class="mute">The lines by step, role and signal describe what happened. They are too few to choose by.</p>' : ''}`;
 }
 

@@ -122,6 +122,7 @@ function person(p, a) {
   return `<article class="who" data-p="${esc(p.key)}">
     <header><b>${link(p)}</b><span class="mu">${esc(p.person.title)}</span><span class="sp"></span><span class="mu">${STEP[p.next_step] ?? 'Message'}${when ? `, ${when}` : ''}${p.send_after ? `. <span title="It is outside their working hours now. Your local time.">Best after ${new Date(p.send_after).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>` : ''}</span></header>
     ${p.why ? `<div class="why mu">Why now: ${p.why.url ? `<a href="${esc(p.why.url)}" target="_blank" rel="noopener">${esc((p.why.text || p.why.type).slice(0, 170))}</a>` : esc((p.why.text || p.why.type).slice(0, 170))} (${p.why.age_days === 0 ? 'today' : p.why.age_days === 1 ? 'yesterday' : `${p.why.age_days} days ago`})</div>` : ''}
+    ${S.loginTag(p, esc)}
     ${!d ? `<p class="mu">No message for them: ${esc(p.no_copy ?? 'check where they work first')}.</p>` : editing
       ? `<textarea aria-label="Message to ${esc(p.first)}">${esc(text)}</textarea>`
       : `<div class="msg">${E.html(d.text, { claims: a.claims.filter((c) => (d.uses ?? []).includes(c.id)), slug: a.slug, list: R.OFFERS_LIST.test(d.text) ? a.list : null })}</div>`}
@@ -140,13 +141,13 @@ const stateLine = (checks, text, d) => `${checks.length ? checks.map((x) => `<sp
 
 /** someone who cannot be written to now: one line with the reason */
 function quiet(p) {
-  if (p.lock?.code === 'other_login') return `<div class="quiet" style="opacity:.55"><div><b>${esc(p.person.name ?? p.key)}</b> <span class="mu">${esc(p.person.title)}</span><div class="mu">${esc(p.lock.text)}</div></div></div>`;
+  if (p.lock?.code === 'other_login') return `<div class="quiet" style="opacity:.55"><div><b>${esc(p.person.name ?? p.key)}</b> <span class="mu">${esc(p.person.title)}</span><div class="mu">${esc(p.lock.text)}${(p.flags ?? []).map((f) => ` · ⚑ ${esc(f)}`).join('')}</div></div></div>`;
   const line = p.reply_open ? `Replied: “${esc((p.reply?.text ?? 'open the chat to read it').slice(0, 220))}”`
     : p.q === 'pasted' ? `The message is in their chat box since ${day(p.pasted_at)}, not seen as sent yet`
     : p.stage === 'waiting' ? `${STEP[p.step] ?? 'Message'} sent ${day(p.last_sent_at)}. ${p.step >= 3 ? 'Closes' : 'Follow-up'} ${day(p.next_due_at)}.${p.last_sent ? ` “${esc(p.last_sent.slice(0, 150))}${p.last_sent.length > 150 ? '…' : ''}”` : ''}`
     : ['replied', 'meeting', 'client'].includes(p.stage) ? { replied: 'In conversation', meeting: 'Meeting booked', client: 'Client' }[p.stage]
     : p.gate ? `Not now: ${esc(p.gate.text)}` : esc(p.no_copy ?? '');
-  return `<div class="quiet"><div><b>${link(p)}</b> <span class="mu">${esc(p.person.title)}</span><div class="mu">${line}</div></div>${p.reply_open ? '<a class="b" href="/outreach" style="align-self:center">Answer</a>' : ''}${p.gate?.code === 'employer' ? `<div class="act" style="align-self:center;flex-wrap:nowrap"><button class="b" data-works="1" data-key="${esc(p.key)}" title="Open their profile and look first">They work here</button><button class="b" data-works="0" data-key="${esc(p.key)}">They don't</button></div>` : ''}</div>`;
+  return `<div class="quiet"><div><b>${link(p)}</b> <span class="mu">${esc(p.person.title)}</span><div class="mu">${line}</div>${S.loginTag(p, esc)}</div>${p.reply_open ? '<a class="b" href="/outreach" style="align-self:center">Answer</a>' : ''}${p.gate?.code === 'employer' ? `<div class="act" style="align-self:center;flex-wrap:nowrap"><button class="b" data-works="1" data-key="${esc(p.key)}" title="Open their profile and look first">They work here</button><button class="b" data-works="0" data-key="${esc(p.key)}">They don't</button></div>` : ''}</div>`;
 }
 
 function account(a) {

@@ -34,9 +34,10 @@ export async function handle({ req, res, url, sendJson }) {
     if (ids().length > 1) {
       const { lock } = await fresh('outreach/gate.js');
       const facts = pst.owner.locker();
+      const flags = pst.owner.flagsFor();
       people = people.map((p) => { // copies: the list is shared between requests
         const f = facts(p.person_key, view);
-        return { ...p, holder: f.holder, lock: view || f.contested ? lock(f) : null };
+        return { ...p, holder: f.holder && { ...f.holder, contested: !!f.contested }, flags: (flags.get(p.person_key) ?? []).map(pst.owner.flagText), lock: view || f.contested ? lock(f) : null };
       });
     }
     const pause = pc.paused('people');

@@ -107,7 +107,7 @@ function nextStep(x, people) {
 
 const personOf = (c, firstName) => ({
   key: c.key, first: firstName(c.person.name) || c.person.name || c.key, role: c.role, stage: c.stage, q: c.q ?? null, step: c.step, next_step: c.next_step, connected: c.connected,
-  login: c.login ?? null, holder: c.holder ?? null, lock: c.lock ?? null,
+  login: c.login ?? null, holder: c.holder ?? null, lock: c.lock ?? null, flags: c.flags ?? [],
   gate: c.gate ? { code: c.gate.code, text: c.gate.text, until: c.gate.until ?? null } : null, due_at: c.due_at ?? null, overdue: !!c.overdue, planned_for: c.planned_for ?? null, send_after: c.send_after ?? null,
   pasted_at: c.pasted_at, last_sent_at: c.last_sent_at ?? null, next_due_at: c.next_due_at ?? null, reply_open: !!c.reply_open, reply: c.reply ?? null, no_copy: c.no_copy ?? null, employer_seen: c.employer_seen ?? null,
   why: c.why ?? null, draft: c.draft ?? null, account: c.account ? { key: c.account.key, name: c.account.name, tier: c.account.tier, slot: c.account.slot } : null,

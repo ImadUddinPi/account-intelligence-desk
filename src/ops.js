@@ -90,7 +90,7 @@ export async function opsState(chosen = null) {
     connectLimit: cp.connectLimit(login),
     peopleLimit: pace.peopleLimit(login),
     // every login: its state, what it is doing and since when (src/logins/state.js)
-    logins: logins.ids().map((id) => st.view(id)).filter(Boolean),
+    logins: await safe(async () => (await fresh('logins/cards.js')).cards(), []),
     overlaps: await safe(async () => ps.owner.openOverlaps(), 0),
     system: { pid: pidOf(logins.systemLock) },
     // the control plane: this login's worker starts all its browser work from the queue (docs/design/control-plane.md)

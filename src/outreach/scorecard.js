@@ -69,6 +69,15 @@ export async function scorecard({ days = 7 } = {}) {
   const positive = (l) => l.filter((x) => x.reply?.reply_class === 'interested').length;
   const by = (f) => [...groupBy(ripe, f)].map(([k, l]) => ({ k: String(k), sent: l.length, replies: answered(l), positive: positive(l) })).sort((a, b) => b.sent - a.sent);
 
+  // with several logins, each one's part of the same figures; the totals above them stay the headline
+  const { all: allLogins, labelOf } = await fresh('logins.js');
+  const several = allLogins().length > 1;
+  const byLogin = !several ? [] : allLogins().map((l) => {
+    const a = inv.acceptance(db, { where: (r) => r.login === l.id });
+    const mine = ripe.filter((e) => e.login === l.id);
+    return { login: l.id, label: l.label, connected: a.connected, gone: a.gone, pending: a.pending, unknown: a.unknown, rate: a.read ? rate(a.connected, a.decided).text : 'no rate yet', sent: sent.filter((e) => e.login === l.id).length, ripe: mine.length, replies: answered(mine), positive: positive(mine) };
+  });
+
   const recent = (l) => l.filter((e) => e.at >= since);
   const edits = recent(sent).map((e) => { try { return { ...e, drafted: JSON.parse(e.reason ?? '{}').drafted }; } catch { return e; } }).filter((e) => e.drafted && e.drafted !== e.text);
   return {
@@ -81,7 +90,8 @@ export async function scorecard({ days = 7 } = {}) {
       weeks: [...groupBy(ripe, (e) => weekOf(when(e)))].sort(([a], [b]) => b.localeCompare(a)).slice(0, 8).map(([week, l]) => ({ week, sent: l.length, replies: answered(l), positive: positive(l) })),
     },
     // descriptive only: the numbers are too small to choose between
-    breakdown: { channel: by((e) => e.channel), step: by((e) => ({ 1: 'first message', 2: 'follow-up 1', 3: 'follow-up 2' })[e.step] ?? `message ${e.step}`), tier: by((e) => e.tier), role: by((e) => e.role), signal: by((e) => e.signal_type ?? 'no signal') },
+    by_login: byLogin,
+    breakdown: { ...(several ? { login: by((e) => labelOf(e.login)) } : {}), channel: by((e) => e.channel), step: by((e) => ({ 1: 'first message', 2: 'follow-up 1', 3: 'follow-up 2' })[e.step] ?? `message ${e.step}`), tier: by((e) => e.tier), role: by((e) => e.role), signal: by((e) => e.signal_type ?? 'no signal') },
     apart: {
       inferred: sent.filter((e) => e.source === 'inferred').length, by_hand: sent.filter((e) => e.source === 'manual').length,
       unclassified: replies.filter((e) => !e.reply_class).length, ambiguous: list.ask.length,
@@ -101,6 +111,7 @@ export function markdown(s) {
   if (i.read) L.push(`- Invitations at least 14 days old: ${i.mature.text}.`);
   if (i.lag.n) L.push(`- Days until an acceptance is seen (${i.lag.n} acceptances): half within ${i.lag.half}, four in five within ${i.lag.most}, the slowest ${i.lag.last}.`);
   if (i.weeks.length) L.push('', table(['Week sent', 'Sent', 'Accepted', 'Not accepted', 'Open or unknown'], i.weeks.map((w) => [w.week, w.sent, w.connected, w.gone, w.open])));
+  if (s.by_login.length) L.push('', '## By login', '', table(['Login', 'Accepted', 'Not accepted', 'Pending', 'Unknown', 'Messages', 'Replies', 'Interested'], s.by_login.map((r) => [r.label, r.connected, r.gone, r.pending, r.unknown, r.sent, r.replies, r.positive])), '', 'Replies and interested count messages at least ten working days old.');
   L.push('', '## First message within two days of an acceptance', `- ${s.speed.rate.text} (acceptances of the last four weeks that nothing held back).`);
   for (const [k, n] of Object.entries(s.speed.held)) L.push(`- Held, not counted: ${n}, ${k}.`);
   L.push('', `## Last ${s.days} days`, `- ${s.week.sent} messages to ${s.week.people} people${Object.keys(s.week.steps).length ? ` (${Object.entries(s.week.steps).map(([k, n]) => `message ${k}: ${n}`).join(', ')})` : ''}. ${s.week.replies} replies, ${s.week.meetings} meetings.`);

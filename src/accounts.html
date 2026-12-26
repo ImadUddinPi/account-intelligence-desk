@@ -127,6 +127,14 @@ let data = null, stageFilter = null, sel = null, team = { owners: [], rejectReas
 try { sel = sessionStorage.getItem('accounts.sel'); } catch {}
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
 const me = () => $('me').value || null;
+// the login chosen in the top bar; the login that works a company, once there are several
+const viewLogin = new URLSearchParams(location.search).get('login');
+const withLogin = (u) => (viewLogin ? `${u}${u.includes('?') ? '&' : '?'}login=${encodeURIComponent(viewLogin)}` : u);
+const several = () => (data?.logins ?? []).length > 1;
+const labelOf = (id) => (data?.logins ?? []).find((l) => l.id === id)?.label ?? id;
+const worked = (a) => (several() ? `<div class="mute">worked by ${a.login ? esc(labelOf(a.login)) : 'nobody yet'}</div>` : '');
+const loginSel = (a) => (several() ? `<select data-login="${esc(a.company_key)}" aria-label="Login that works this company"><option value="">worked by…</option>${data.logins.map((l) => `<option value="${esc(l.id)}" ${l.id === a.login ? 'selected' : ''}>worked by ${esc(l.label)}</option>`).join('')}</select>` : '');
+const holds = (p) => `${p.holder ? ` · ${p.holder.contested ? 'contested' : 'held by'} ${esc(p.holder.label)}` : ''}${(p.flags ?? []).map((f) => ` · ⚑ ${esc(f)}`).join('')}`;
 function toast(t) {
   const d = document.createElement('div');
   d.className = 'toast';
@@ -189,7 +197,7 @@ function needCell(a) {
 
 async function load() {
   try {
-    data = await (await fetch(`/api/accounts?include=${$('include').value}`)).json();
+    data = await (await fetch(withLogin(`/api/accounts?include=${$('include').value}`))).json();
     if (data.cfg) team = { owners: data.cfg.owners, rejectReasons: data.cfg.rejectReasons, cap: data.cfg.cap };
     else if (!team.owners.length) {
       const q = await (await fetch('/api/accounts?include=queue')).json();
@@ -247,7 +255,7 @@ function render() {
       <td class="n">${a.counts.accepted}<span class="mute"> / ${a.target}</span></td>
       <td>${needCell(a)}</td>
       <td class="next">${esc(a.next.text)}${attention(a).filter((t) => t !== a.next.text && t !== 'not approved yet').map((t) => `<div style="color:var(--warn);font-size:12px">● ${esc(t)}</div>`).join("")}</td>
-      <td>${a.owner ? esc(a.owner) : '<span class="mute">—</span>'}</td>
+      <td>${a.owner ? esc(a.owner) : '<span class="mute">—</span>'}${worked(a)}</td>
       <td class="n">${day(a.last_touch)}${a.days_since_touch != null ? `<div class="mute">${a.days_since_touch} d ago</div>` : ''}</td></tr>`).join('')
     : `<tr><td colspan="9" class="empty">${view === 'focus' ? 'No Focus accounts yet: open the Approval queue and press Re-rank.' : 'No accounts match.'}</td></tr>`;
 }
@@ -275,13 +283,13 @@ async function openDetail(key, scroll = true) {
       <div class="acts" style="margin-bottom:6px">${decision(a) || '<span class="mute">Explore (not in the shortlist)</span>'}${a.rank ? `<span class="mute">rank #${a.rank} · score ${a.rank_score ?? a.need.score}${a.need.provisional ? ' (expected)' : ''}</span>` : ''}${a.status !== 'active' ? ` <span class="side">${esc(a.status)}${a.status_reason ? ': ' + esc(a.status_reason) : ''}</span>` : ''}</div>
       <div class="acts">
         ${a.decision === 'rejected' ? `<button class="btn" data-act="undo" data-key="${esc(a.company_key)}">Undo set aside</button>` : `${a.decision !== 'approved' ? `<button class="btn pri" data-act="approve" data-key="${esc(a.company_key)}">Approve for Focus</button>` : ''}${rejectSel(a, a.decision === 'approved' ? 'Release…' : 'Set aside…')}`}
-        ${ownerSel(a)}
+        ${ownerSel(a)}${loginSel(a)}
         ${a.status === 'paused' ? `<button class="btn" data-act="resume" data-key="${esc(a.company_key)}">Resume</button>` : `<button class="btn" data-act="pause" data-key="${esc(a.company_key)}" title="No new invitations here until resumed">Pause</button>`}
         ${a.status === 'disqualified' ? `<button class="btn" data-act="requalify" data-key="${esc(a.company_key)}">Requalify</button>` : `<button class="btn" data-act="disqualify" data-key="${esc(a.company_key)}" title="Never in Focus; no invitations">Disqualify</button>`}
       </div>
       <textarea id="note" placeholder="Note for the team (saved when you leave the box)">${esc(a.note ?? '')}</textarea>
       <h2 style="margin-top:14px">Relationship map</h2>
-      <div class="map">${['DM', 'CH', 'IN', 'CO'].map((k) => `<div class="slot">${k}<small>${SLOT[k]}</small></div><div>${bySlot[k].length ? bySlot[k].map((p) => `<span class="person ${p.state}"><b>${p.profile_url ? `<a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${esc(p.name)}</a>` : esc(p.name)}</b><span class="t" title="${esc(p.title)}">${esc(p.title)}</span><span class="st ${p.state}">${ICON[p.state]} ${STATE[p.state]}${p.outreach ? ` · desk: ${esc(p.outreach.replace('_', ' '))}` : ''}${p.via === 'website' ? ' · from website' : ''}</span></span>`).join('') : '<span class="mute">nobody known yet</span>'}</div>`).join('')}</div>
+      <div class="map">${['DM', 'CH', 'IN', 'CO'].map((k) => `<div class="slot">${k}<small>${SLOT[k]}</small></div><div>${bySlot[k].length ? bySlot[k].map((p) => `<span class="person ${p.state}"><b>${p.profile_url ? `<a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${esc(p.name)}</a>` : esc(p.name)}</b><span class="t" title="${esc(p.title)}">${esc(p.title)}</span><span class="st ${p.state}">${ICON[p.state]} ${STATE[p.state]}${p.outreach ? ` · desk: ${esc(p.outreach.replace('_', ' '))}` : ''}${p.via === 'website' ? ' · from website' : ''}${holds(p)}</span></span>`).join('') : '<span class="mute">nobody known yet</span>'}</div>`).join('')}</div>
     </section>
     <section class="card">
       <h2>Need for an outbound agency: ${a.need.score}${a.need.provisional ? ' (provisional: not researched yet)' : ''}</h2>
@@ -304,7 +312,10 @@ async function openDetail(key, scroll = true) {
 // team actions (approve, set aside with a reason, owner, pause, disqualify); clicks inside them don't open the row
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.dataset.owner != null) act(t.dataset.owner, 'owner', { owner: t.value || null });
+  if (t.dataset.login != null) {
+    if (t.value && confirm(`Hand this company to ${labelOf(t.value)}? Invitations another login only planned there are dropped; people already invited, connected or in conversation stay with their login.`)) act(t.dataset.login, 'login', { login: t.value });
+    else openDetail(t.dataset.login, false);
+  } else if (t.dataset.owner != null) act(t.dataset.owner, 'owner', { owner: t.value || null });
   else if (t.dataset.reject != null && t.value) act(t.dataset.reject, 'reject', { reason: t.value });
 });
 

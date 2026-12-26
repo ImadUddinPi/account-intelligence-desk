@@ -64,8 +64,13 @@
   <div id="note" class="wide mute"></div>
   <div id="problems" class="wide"></div>
 
+  <section class="card wide">
+    <h2>LinkedIn logins</h2>
+    <div id="logins" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px"></div>
+  </section>
+
   <section class="card">
-    <h2>Step in</h2>
+    <h2>Step in <span id="whose" class="r mute"></span></h2>
     <div class="act">
       <button id="hold" class="warnb">Hold background work</button>
       <button id="resume">Resume</button>
@@ -132,6 +137,8 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const viewLogin = new URLSearchParams(location.search).get('login') || null; // chosen in the top bar; none = all
+const withLogin = (u) => (viewLogin ? `${u}${u.includes('?') ? '&' : '?'}login=${encodeURIComponent(viewLogin)}` : u);
 const post = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(body ?? {}) }).then((r) => r.json()).catch(() => ({}));
 const hm = (d) => (d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—');
 const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -140,7 +147,7 @@ let S = null, O = null, jobId = null, from = 0;
 
 // ---------------------------------------------------------------- bridge state (job, schedule, history, jobs)
 async function refreshState() {
-  try { S = await (await fetch('/api/state', { cache: 'no-store' })).json(); } catch { pill('pEdge', 'bad', 'bridge not reachable'); return; }
+  try { S = await (await fetch(withLogin('/api/state'), { cache: 'no-store' })).json(); } catch { pill('pEdge', 'bad', 'bridge not reachable'); return; }
   pill('pEdge', S.connected ? 'ok' : 'bad', S.connected ? 'Edge attached' : 'Edge not attached');
   $('note').textContent = S.connected ? '' : S.attachNote ?? '';
   const j = S.job;
@@ -170,7 +177,7 @@ $('logSort').onchange = () => { const on = scanMode(); $('log').hidden = on; $('
 async function refreshLog() {
   if (scanMode()) return refreshScans();
   try {
-    const j = await (await fetch(`/job?from=${from}`, { cache: 'no-store' })).json();
+    const j = await (await fetch(withLogin(`/job?from=${from}`), { cache: 'no-store' })).json();
     const pre = $('log');
     if (j.id !== jobId) { jobId = j.id; from = 0; pre.textContent = ''; return refreshLog(); }
     if (j.log.length) {
@@ -193,7 +200,7 @@ const utcLine = (l) => { // runner log lines carry UTC stamps: show local time
   return m ? `${hm(m[1] + 'T' + m[2] + ':00Z')}  ${m[3]}` : l;
 };
 async function refreshOps() {
-  try { O = await (await fetch('/api/ops', { cache: 'no-store' })).json(); } catch { return; }
+  try { O = await (await fetch(withLogin('/api/ops'), { cache: 'no-store' })).json(); } catch { return; }
   const held = O.hold && (O.hold.kinds ?? ['all']).includes('all');
   const bg = O.cooldown ? ['bad', `LinkedIn cooldown until ${hm(O.cooldown.until ?? O.cooldown)}`]
     : held ? ['warn', O.hold.phase === 'running' ? 'held — running your task' : 'on hold']
@@ -206,9 +213,24 @@ async function refreshOps() {
   pill('pFill', O.fill.pid && O.fill.cfg.enabled !== false ? 'ok' : 'warn', O.fill.pid && O.fill.cfg.enabled !== false ? 'daily fill on' : 'daily fill off');
   $('hold').disabled = !!held; $('resume').disabled = !O.hold;
 
+  // one card per login: what it does, what it used, how old its reads are, and Pause / Resume
+  const many = (O.logins ?? []).length > 1;
+  const old = (t) => (t ? `${Date.now() - new Date(t) < 36e5 * 48 ? Math.max(1, Math.round((Date.now() - new Date(t)) / 36e5)) + ' h ago' : Math.round((Date.now() - new Date(t)) / 864e5) + ' days ago'}` : 'never');
+  const colour = (l) => (l.paused || ['cooling', 'first_run', 'starting', 'no_browser'].includes(l.state) ? 'warn' : l.silent || ['waiting_for_person', 'stopped', 'browser_closed', 'offline'].includes(l.state) ? 'bad' : 'ok');
+  $('whose').textContent = many && O.login ? `for ${(O.logins.find((l) => l.id === O.login) ?? {}).label ?? O.login}` : '';
+  if (!document.activeElement?.closest('#logins')) $('logins').innerHTML = (Array.isArray(O.logins) ? O.logins : []).map((l) => `<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+    <div style="display:flex;gap:8px;align-items:center"><b>${esc(l.label)}</b><span class="pill ${colour(l)}"><span class="dot"></span><span>${esc(l.headline)}</span></span></div>
+    <div class="mute">${[l.paused ? `paused since ${hm(l.paused.since)}${l.paused.why && l.paused.why !== 'paused by you' ? ` (${esc(l.paused.why)})` : ''}` : '', l.silent ? `its worker was last heard at ${hm(l.silent.since)}` : '', l.cause_text ? esc(l.cause_text) : '', l.do ? `<b>${esc(l.do)}</b>` : '', l.rest ? `resting until ${hm(l.rest.until)}: LinkedIn restricted ${esc(l.rest.by_label)}` : ''].filter(Boolean).join(' · ')}</div>
+    ${l.browser ? `<div style="margin-top:6px;font-size:13px">${l.job && l.state !== 'stopped' ? `Now: ${esc(l.job.kind)}, since ${hm(l.job.since)}` : l.next ? `Next: ${esc(l.next.kind)}${l.next.waiting ? ` <span class="mute">(${esc(l.next.waiting)})</span>` : ''}` : 'Nothing queued'}</div>
+    ${meter('today', l.invitations.today, l.invitations.today_cap, ' inv.')}${meter('7 days', l.invitations.week, l.invitations.week_cap, ' inv.')}${meter('pages', l.pages.today, l.pages.cap)}
+    <div class="mute">Read in full: connections ${old(l.reads.connections)}, conversations ${old(l.reads.conversations)}; Sent page ${old(l.reads.sent)}${l.invitations.ramp ? ` · starting slowly: ${l.invitations.ramp} invitations a day` : ''}</div>` : ''}
+    <div class="mute">Holds ${l.holds.people} people, works ${l.holds.companies} companies</div>
+    <div class="act" style="margin-top:8px">${l.browser ? (l.paused ? `<button data-login="${esc(l.id)}" data-la="resume" class="primary">Resume</button>` : `<button data-login="${esc(l.id)}" data-la="pause">Pause</button>`) : ''}${l.state === 'waiting_for_person' && !['allow', 'debugging_off', 'confirm_account'].includes(l.cause) ? `<button data-login="${esc(l.id)}" data-la="retry">Try again</button>` : ''}${l.rest ? `<button data-login="${esc(l.id)}" data-la="lift">Lift the rest</button>` : ''}</div>
+  </div>`).join('');
+
   // what needs the owner, before the machine's own state
   const T = O.today && !O.today.error ? O.today : null;
-  const need = T ? [[T.reply, T.reply === 1 ? 'reply to answer' : 'replies to answer', '/outreach'], [T.send, T.send === 1 ? 'message ready to send' : 'messages ready to send', '/campaign'], [T.approve, T.approve === 1 ? 'message to read and approve' : 'messages to read and approve', '/campaign']].filter((x) => x[0]) : [];
+  const need = T ? [[T.reply, T.reply === 1 ? 'reply to answer' : 'replies to answer', '/outreach'], [T.send, T.send === 1 ? 'message ready to send' : 'messages ready to send', '/campaign'], [T.approve, T.approve === 1 ? 'message to read and approve' : 'messages to read and approve', '/campaign'], [O.overlaps, O.overlaps === 1 ? 'overlap between logins' : 'overlaps between logins', '/outreach']].filter((x) => x[0]) : [];
   $('todo').innerHTML = !T ? '' : (need.map(([n, t, h]) => `<a href="${h}"><b>${n}</b> ${t}</a>`).join('') || '<span>Nothing needs you right now.</span>') + `<span class="mute">${T.sentToday} of ${T.perDay} messages sent today, ${T.waiting} waiting for an answer</span>`;
 
   // invitations
@@ -260,12 +282,13 @@ async function refreshOps() {
 
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.id === 'hold') { b.disabled = true; await post('/api/ops/hold'); setTimeout(refreshOps, 1500); }
-  else if (b.id === 'stopJob') { if (!confirm('Stop the job running in the browser now?')) return; b.disabled = true; const r = await post('/api/ops/stop'); $('nowLog').textContent = r.note ?? r.error ?? ''; setTimeout(() => { b.disabled = false; refreshOps(); }, 4000); }
+  if (b.dataset.la) { b.disabled = true; const r = await post('/api/ops/login', { login: b.dataset.login, action: b.dataset.la }); if (!r.ok) $('nowLog').textContent = r.error ?? 'not done'; b.blur(); refreshOps(); }
+  else if (b.id === 'hold') { b.disabled = true; await post('/api/ops/hold'); setTimeout(refreshOps, 1500); }
+  else if (b.id === 'stopJob') { if (!confirm('Stop the job running in the browser now?')) return; b.disabled = true; const r = await post('/api/ops/stop', { login: viewLogin ?? O?.login }); $('nowLog').textContent = r.note ?? r.error ?? ''; setTimeout(() => { b.disabled = false; refreshOps(); }, 4000); }
   else if (b.id === 'resume') { b.disabled = true; await post('/api/ops/resume'); setTimeout(refreshOps, 1500); }
-  else if (b.id === 'doNow') { b.disabled = true; const r = await post('/api/ops/now', { task: $('nowTask').value, keepHold: $('keepHold').checked }); $('nowLog').textContent = r.note ?? r.error ?? ''; setTimeout(() => { b.disabled = false; refreshOps(); }, 4000); }
-  else if (b.id === 'runAll') post('/api/queue/add', { task: 'src/tasks/run-searches.js', args: {} }).then(refreshOps);
-  else if (b.dataset.run) post('/api/queue/add', { task: 'src/tasks/run-searches.js', args: { only: b.dataset.run } }).then(refreshOps);
+  else if (b.id === 'doNow') { b.disabled = true; const r = await post('/api/ops/now', { login: viewLogin ?? O?.login, task: $('nowTask').value, keepHold: $('keepHold').checked }); $('nowLog').textContent = r.note ?? r.error ?? ''; setTimeout(() => { b.disabled = false; refreshOps(); }, 4000); }
+  else if (b.id === 'runAll') post('/api/queue/add', { task: 'src/tasks/run-searches.js', args: {}, login: viewLogin ?? O?.login }).then(refreshOps);
+  else if (b.dataset.run) post('/api/queue/add', { task: 'src/tasks/run-searches.js', args: { only: b.dataset.run }, login: viewLogin ?? O?.login }).then(refreshOps);
   else if (b.dataset.toggle) post('/api/plan/toggle', { name: b.dataset.toggle }).then(refreshOps);
   else if (b.dataset.cancel) { b.disabled = true; post('/api/ops/stop', { id: Number(b.dataset.cancel) }).then(refreshOps); }
   else if (b.id === 'exportCsv') {

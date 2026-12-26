@@ -142,7 +142,7 @@
 </div>
 <div class="keys"><kbd>/</kbd> search · <kbd>j</kbd><kbd>k</kbd> move · <kbd>Enter</kbd> details · <kbd>s</kbd> shortlist · <kbd>c</kbd> contacted · <kbd>x</kbd> skip · <kbd>u</kbd> back to new · <kbd>o</kbd> open LinkedIn · <kbd>m</kbd> message · refreshes every 2 minutes</div>
 <script type="module">
-import { showChat, forLogin, viewLogin } from '/outreach-client.js';
+import { showChat, forLogin, viewLogin, loginTag } from '/outreach-client.js';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const FITS = ['Decision-maker', 'Champion', 'Influencer', 'Low priority'];
@@ -253,7 +253,7 @@ function personRow(p, showCompany) {
   let h = `<tr class="p ${S.sel === id ? 'sel' : ''} ${done ? 'done' : ''}" data-id="${esc(id)}">
     <td class="r note" style="width:28px">${p.rank_in_company}</td>
     <td><div class="who"><a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${hl(p.name ?? '(no name)')}</a>${p.degree ? `<span class="deg">· ${esc(p.degree)}</span>` : ''}${p.source === 'website' ? ' <span class="pill" title="Found on the company website; not matched to a LinkedIn profile yet">website</span>' : ''}</div>
-      <div class="ttl">${hl(p.title || p.headline || '')}</div>${p.headline && p.headline !== p.title ? `<div class="hd hide-m">${hl(p.headline)}</div>` : ''}</td>
+      <div class="ttl">${hl(p.title || p.headline || '')}</div>${p.headline && p.headline !== p.title ? `<div class="hd hide-m">${hl(p.headline)}</div>` : ''}${p.lock ? (p.flags ?? []).map((f) => `<div class="note">⚑ ${esc(f)}</div>`).join('') : loginTag(p, esc)}</td>
     ${showCompany ? `<td><a href="/companies#${encodeURIComponent(JSON.stringify({ sel: p.company_key }))}" title="Open the company">${hl(p.company_name ?? '')}</a><div class="note">${esc(p.company_hq ?? '')}</div></td>` : ''}
     <td>${fitPill(p.fit)}<div class="note">${esc(p.seniority_label)}</div></td>
     <td class="hide-m"><span class="pill">${esc(p.function_label)}</span><div class="angle">${esc(p.angle)}</div></td>

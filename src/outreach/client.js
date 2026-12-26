@@ -2,10 +2,12 @@
 // Campaign and People pages (served at /outreach-client.js), so all follow the same steps. Nothing here sends, and nothing
 // here opens a chat: the login that holds the person does that in its own browser (src/outreach/paste.js).
 
-/** the login chosen on screen (?login= in the address, or the choice kept from last time); null = all of them */
-export const viewLogin = () => new URLSearchParams(location.search).get('login') || (() => { try { return localStorage.getItem('login'); } catch { return null; } })() || null;
+/** the login chosen in the top bar (?login= in the address); null = all of them */
+export const viewLogin = () => new URLSearchParams(location.search).get('login') || null;
 /** an address with the chosen login on it */
 export const forLogin = (u) => (viewLogin() ? `${u}${u.includes('?') ? '&' : '?'}login=${encodeURIComponent(viewLogin())}` : u);
+/** which login holds a person, and what else links them to several logins; empty while there is one login */
+export const loginTag = (p, esc) => (p.holder || p.flags?.length ? `<div class="mute mu note">${[p.holder ? `${p.holder.contested ? 'Contested, held by' : 'Held by'} ${esc(p.holder.label)}: ${esc(p.holder.why)}` : '', ...(p.flags ?? []).map((f) => `⚑ ${esc(f)}`)].filter(Boolean).join(' · ')}</div>` : '');
 const LOCKS = ['other_login', 'contested']; // never written down against the lock between logins (src/outreach/gate.js)
 /** what the desk remembers about a draft, with the text as it goes out */
 export function draftOf(c, text) {

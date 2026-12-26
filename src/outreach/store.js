@@ -389,7 +389,7 @@ export async function list({ login = null } = {}) {
       snoozed: !!snoozed,
       pasted_at: pastes.get(o.person_key) ?? null,
       login: holder,
-      holder: lf.holder ? { ...lf.holder, contested: !!lf.contested } : null,
+      holder: several && lf.holder ? { ...lf.holder, contested: !!lf.contested } : null,
       flags: (flags.get(o.person_key) ?? []).map((f) => ps.owner.flagText(f)),
       // connected to the login that would write; another login's connection does not let this one send
       connected: (ans?.state === 'connected' && ans.row.login === holder) || !!by?.has(holder),
@@ -525,6 +525,8 @@ export async function list({ login = null } = {}) {
     const seen = lockFacts(row.key, view ?? row.login);
     if (!seen.holder && row.login) seen.holder = { login: row.login, label: logins.labelOf(row.login), since: null, why: 'invited or connected' };
     row.lock = lock(seen);
+    // looking as a login that has nothing to do with somebody another one holds: the page leaves them out
+    row.elsewhere = row.lock?.code === 'other_login' && !!view && view !== row.login && !ps.owner.linkedLogins(row.key).includes(view);
     if (!['to_message', 'waiting'].includes(row.stage)) continue;
     const { copy } = copyFor(row);
     const mate = row.account ? colleague.get(row.account.key) : null;
