@@ -1,15 +1,14 @@
-// Attach to the already-running Edge (stable, Default profile) over CDP.
+// Attach to the already-running browser of a login over CDP (which browser: src/cdp-endpoint.js). For L1 that is the owner's Edge.
 // Edge writes its debug port + browser websocket path to <User Data>\DevToolsActivePort
 // once "Allow remote debugging for this browser instance" is on in edge://inspect/#remote-debugging.
 import { chromium } from 'playwright-core';
-import { settings, expandEnv } from './settings.js';
 import { debugEndpoint, liveEndpoint } from './cdp-endpoint.js';
 
 export { debugEndpoint, liveEndpoint };
 
 /** Connect to the live browser. Edge shows an "Allow" prompt on first connect. */
-export async function connect() {
-  const { ws, port } = (await liveEndpoint()) ?? debugEndpoint();
+export async function connect(login) {
+  const { ws, port } = (await liveEndpoint(login)) ?? debugEndpoint(login);
   const browser = await chromium.connectOverCDP(ws, { timeout: 120_000 });
   const context = browser.contexts()[0];
   await restoreDownloads(browser);

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './settings.js';
 import { codeStamp } from './stamp.js';
+import * as logins from './logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const DAY = 86400000;
@@ -24,23 +25,26 @@ async function load() {
 }
 
 /** acceptance by archetype (and overall) over network/button invitations old enough to judge */
-function acceptance(ps, minAgeDays = 14, where = '1=1') {
+function acceptance(ps, minAgeDays = 14, where = '1=1', login = null) {
   const cutoff = new Date(Date.now() - minAgeDays * DAY).toISOString();
   // answered invitations only: connected, or proven gone by a complete read of your connections (src/control/invitations.js).
   // Before the first complete read nobody can be proven gone, so nothing is judged.
-  const ans = ps.inv.answers(ps.db);
-  const read = ps.inv.evidence(ps.db).read;
-  const rows = read ? ps.db.prepare(`SELECT person_key, archetype, source, path FROM connect_queue WHERE done_at IS NOT NULL AND done_at < ? AND state IN (${FINISHED.map(() => '?').join(',')}) AND ${where}`).all(cutoff, ...FINISHED)
+  const ans = ps.inv.answers(ps.db, login);
+  const read = ps.inv.acceptance(ps.db, { login }).read;
+  const rows = read ? ps.db.prepare(`SELECT person_key, archetype, source, path FROM connect_queue WHERE done_at IS NOT NULL AND done_at < ? AND state IN (${FINISHED.map(() => '?').join(',')}) AND (? IS NULL OR login = ?) AND ${where}`).all(cutoff, ...FINISHED, login, login)
     .map((r) => ({ ...r, answer: ans.get(r.person_key)?.state })).filter((r) => r.answer === 'connected' || r.answer === 'gone') : [];
   const agg = (list) => ({ n: list.length, accepted: list.filter((r) => r.answer === 'connected').length, rate: list.length ? list.filter((r) => r.answer === 'connected').length / list.length : null });
   const by = (k) => Object.fromEntries([...new Set(rows.map((r) => r[k] ?? 'unknown'))].map((v) => [v, agg(rows.filter((r) => (r[k] ?? 'unknown') === v))]));
   return { all: agg(rows), archetype: by('archetype'), source: by('source'), path: by('path') };
 }
 
-export async function guardState() {
+/** the login that would invite: the one passed, else this process's, else the only one that may act */
+const asLogin = async (login) => (await fresh('logins/state.js')).acting(login) ?? logins.must();
+
+export async function guardState(login = null) {
   const { ps, vcfg } = await load();
   const g = vcfg.send?.guard ?? { minAgeDays: 14, minSample: 20, halveBelow: 0.25, stopBelow: 0.15 };
-  const a = acceptance(ps, g.minAgeDays, `source = 'network'`).all;
+  const a = acceptance(ps, g.minAgeDays, `source = 'network'`, await asLogin(login)).all;
   if (a.n < g.minSample) return { state: 'ok', ...a, note: `acceptance not judged yet (${a.n}/${g.minSample} answered invitations ≥${g.minAgeDays} days old)` };
   if (a.rate < g.stopBelow) return { state: 'stop', ...a, note: `acceptance ${Math.round(a.rate * 100)}% < ${g.stopBelow * 100}%: approved invitations paused — review the list` };
   if (a.rate < g.halveBelow) return { state: 'halve', ...a, note: `acceptance ${Math.round(a.rate * 100)}% < ${g.halveBelow * 100}%: daily plan halved` };
@@ -60,23 +64,26 @@ export function groupsWindow(vcfg) {
   return d != null && d < (g.noInvitesUntilDay ?? 42);
 }
 
-export async function candidates({ limit = 80, includeBelow = true } = {}) {
+/** login: who would invite; distance and mutual connections are that login's own */
+export async function candidates({ limit = 80, includeBelow = true, login = null } = {}) {
   const { ps, cs, pc, rg, vcfg } = await load();
+  login = await asLogin(login);
   const regions = vcfg.regions ?? ['NA', 'EU', 'AU'];
   const W = vcfg.weights ?? { relevance: 0.3, bridge: 0.25, acceptance: 0.2, diversity: 0.15, longterm: 0.1 };
   const P = vcfg.portfolio ?? { maxPerCompany: 3, maxCountryShare: 0.4, maxArchetypeShare: 0.5 };
   const companies = await cs.companiesByKey();
   const queue = ps.connectStates();
-  const mine = new Set(ps.db.prepare('SELECT slug FROM my_connections').all().map((r) => r.slug));
-  const mutuals = ps.mutualNames();
+  const linked = ps.inv.connections(ps.db); // connected to any login: nobody else invites them
+  const mutuals = ps.mutualNames(login);
+  const distance = new Map(ps.db.prepare('SELECT person_key, degree, mutual FROM person_login WHERE login = ?').all(login).map((r) => [r.person_key, r]));
 
   // pool: saved people + every visible card seen at a company
   const pool = new Map();
   const add = (r, company) => {
     if (!r.person_key?.startsWith('in/')) return;
     let x = pool.get(r.person_key);
-    if (!x) pool.set(r.person_key, (x = { person_key: r.person_key, name: r.name, headline: r.headline, location: r.location, degree: r.degree, mutual: r.mutual, status: r.status ?? 'new', saved: false, companies: new Set() }));
-    for (const f of ['name', 'headline', 'location', 'degree', 'mutual']) x[f] ??= r[f];
+    if (!x) pool.set(r.person_key, (x = { person_key: r.person_key, name: r.name, headline: r.headline, location: r.location, degree: distance.get(r.person_key)?.degree ?? null, mutual: distance.get(r.person_key)?.mutual ?? null, status: r.status ?? 'new', saved: false, companies: new Set() }));
+    for (const f of ['name', 'headline', 'location']) x[f] ??= r[f];
     if (r.status) x.status = r.status;
     if (company) x.companies.add(company);
   };
@@ -91,22 +98,27 @@ export async function candidates({ limit = 80, includeBelow = true } = {}) {
   const bump = (ck) => perCompany.set(ck, (perCompany.get(ck) ?? 0) + 1);
   for (const x of pool.values()) {
     const live = queue.get(x.person_key);
-    if (x.degree === '1st' || mine.has(x.person_key) || (live && LIVE.includes(live.state) && live.state !== 'queued')) for (const ck of x.companies) bump(ck);
+    if (linked.has(x.person_key) || (live && LIVE.includes(live.state) && live.state !== 'queued')) for (const ck of x.companies) bump(ck);
   }
   const queuedPerCompany = new Map();
   for (const x of pool.values()) if (queue.get(x.person_key)?.state === 'queued') for (const ck of x.companies) queuedPerCompany.set(ck, (queuedPerCompany.get(ck) ?? 0) + 1);
 
   const measured = acceptance(ps, vcfg.send?.guard?.minAgeDays ?? 14).archetype;
   const isTarget = (c) => !!c && (c.tier === 'target' || c.tier === 'secondary');
+  // people another login holds, and companies another login works, are not this login's to invite
+  const other = new Set(ps.owner.heldByOthers(login));
+  const elsewhere = new Set(ps.owner.workedByOthers(login));
   const list = [];
   for (const x of pool.values()) {
-    if (x.degree === '1st' || mine.has(x.person_key)) continue;
+    if (other.has(x.person_key)) continue;
+    if (linked.has(x.person_key)) continue;
     const q = queue.get(x.person_key);
     if (q && q.state !== 'failed') continue;
     if (['skip', 'not now', 'invited', 'contacted', 'replied', 'meeting'].includes(x.status)) continue;
     const comps = [...x.companies].map((k) => companies.get(k)).filter(Boolean);
     // main company: best tier, then score
     const main = comps.sort((a, b) => (isTarget(b) - isTarget(a)) || (b.tier === 'target') - (a.tier === 'target') || (b.score ?? 0) - (a.score ?? 0))[0] ?? {};
+    if (main.company_key && elsewhere.has(main.company_key)) continue;
     const region = rg.regionOf(x.location) ?? rg.companyRegion(main);
     if (region === 'OTHER' || (region && !regions.includes(region))) continue;
     const country = last(x.location) ?? last(main.location) ?? '?';
@@ -239,7 +251,7 @@ export async function kpis() {
     unhiddenPerAccepted: Object.fromEntries(Object.entries(uplift).map(([d, u]) => [d, accepted ? u.unhidden / accepted : null])),
     coverage: cov,
     concentration: { archetype: top('archetype'), company: top('company_key') },
-    negative: { oldPending, closed: counts.closed ?? 0, limitHit: !!(await fresh('tasks/connect-people.js')).connectLimit() },
+    negative: { oldPending, closed: counts.closed ?? 0, limitHit: !!(await fresh('tasks/connect-people.js')).connectLimit(await asLogin()) },
     guard: await guardState(),
   };
 }

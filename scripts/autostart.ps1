@@ -1,6 +1,6 @@
-# Starts the conductor (scripts/conductor.js) hidden at every Windows logon (no admin needed: a shortcut in your Startup
-# folder). The conductor starts the bridge (and Edge) if needed and resumes whatever work is still pending.
-# It is the only process that starts browser work (docs/design/control-plane.md).
+# Starts the whole system hidden at every Windows logon (no admin needed: a shortcut in your Startup folder): the system
+# process and a worker for each login, through scripts/start.js. Each worker starts its browser connection (and browser) if
+# needed and resumes whatever is still pending; a login that was paused stays paused (docs/design/control-plane.md).
 #   powershell -File scripts\autostart.ps1 install     |  ... remove
 param([Parameter(Mandatory)][ValidateSet('install', 'remove')]$Action)
 $root = Split-Path $PSScriptRoot -Parent
@@ -13,7 +13,7 @@ $sh = New-Object -ComObject WScript.Shell
 $s = $sh.CreateShortcut($lnk)
 $s.TargetPath = 'powershell.exe'
 # wait a minute after logon so Edge and the network are up first
-$s.Arguments = "-NoProfile -WindowStyle Hidden -Command `"Start-Sleep 60; & '$node' --max-semi-space-size=1 scripts\conductor.js`""
+$s.Arguments = "-NoProfile -WindowStyle Hidden -Command `"Start-Sleep 60; & '$node' scripts\start.js`""
 $s.WorkingDirectory = $root
 $s.WindowStyle = 7
 $s.Save()

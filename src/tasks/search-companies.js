@@ -358,6 +358,8 @@ async function enrich(page, h, log, c) {
 
 // ---------------------------------------------------------------- task
 export default async ({ page, h, log, args = {} }) => {
+  const startedAt = new Date().toISOString();
+  const { owner } = await fresh('people-store.js');
   [cs, cp, cc, pace] = await Promise.all([fresh('company-store.js'), fresh('company-plan.js'), fresh('company-classify.js'), fresh('pacing.js')]);
   cfg = cp.loadConfig();
   try {
@@ -390,6 +392,8 @@ export default async ({ page, h, log, args = {} }) => {
     await warmUp(page, h, log);
     for (const [i, q] of todo.entries()) {
       await quiet();
+      // done once, by whichever login gets there: skipped when another has it now or finished it since this batch began
+      if (!owner.lease(`search:${q.name}`) || cs.db.prepare('SELECT 1 FROM company_queries WHERE query = ? AND at >= ? AND error IS NULL').get(q.name, startedAt)) continue;
       log(`companies "${q.name}": ${q.q}${q.industry ? ` [${q.industry}]` : ''} · ${q.geo}`);
       let r;
       try {
@@ -422,6 +426,7 @@ export default async ({ page, h, log, args = {} }) => {
       for (const c of list) {
         await quiet();
         if (cs.db.prepare('SELECT enriched_at FROM companies WHERE company_key = ?').get(c.company_key)?.enriched_at) continue; // read while browsing
+        if (!owner.lease(`about:${c.company_key}`)) continue; // another login is reading it
         try {
           await enrich(page, h, log, c);
           enriched++;

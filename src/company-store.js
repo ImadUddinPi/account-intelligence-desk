@@ -11,6 +11,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './settings.js';
 import { codeStamp } from './stamp.js';
+import * as logins from './logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 
@@ -27,7 +28,8 @@ CREATE TABLE IF NOT EXISTS companies (
 );
 CREATE TABLE IF NOT EXISTS company_hits (company_key TEXT, query TEXT, run_id TEXT, page INTEGER, rank INTEGER, seen_at TEXT, PRIMARY KEY (company_key, query, run_id));
 CREATE TABLE IF NOT EXISTS company_queries (query TEXT, run_id TEXT, at TEXT, pages INTEGER, seen INTEGER, fresh INTEGER, relevant INTEGER, total_results INTEGER, filter_note TEXT, error TEXT, PRIMARY KEY (query, run_id));
-CREATE TABLE IF NOT EXISTS page_views (day TEXT PRIMARY KEY, n INTEGER);
+CREATE TABLE IF NOT EXISTS page_views (day TEXT PRIMARY KEY, n INTEGER); -- from before the logins: kept, no longer used
+CREATE TABLE IF NOT EXISTS login_page_views (login TEXT NOT NULL, day TEXT NOT NULL, n INTEGER, PRIMARY KEY (login, day));
 -- the answer to "what kind of company is this", kept once instead of recomputed in every process (docs/design/memory-plan.md, Phase D)
 CREATE TABLE IF NOT EXISTS company_class (
   company_key TEXT PRIMARY KEY,
@@ -55,11 +57,14 @@ export function canon(href) {
   return { key: `${m[1].toLowerCase()}/${id}`, url: `https://www.linkedin.com/${m[1].toLowerCase()}/${m[2]}/` };
 }
 
-export function countView(n = 1) {
+/** LinkedIn pages opened today, per login: each has its own daily page budget */
+export function countView(n = 1, login = null) {
   const day = new Date().toLocaleDateString('sv-SE');
-  db.prepare('INSERT INTO page_views (day, n) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET n = n + ?').run(day, n, n);
+  db.prepare('INSERT INTO login_page_views (login, day, n) VALUES (?, ?, ?) ON CONFLICT(login, day) DO UPDATE SET n = n + ?').run(logins.must(login, 'a page view'), day, n, n);
 }
-export const viewsToday = () => db.prepare('SELECT n FROM page_views WHERE day = ?').get(new Date().toLocaleDateString('sv-SE'))?.n ?? 0;
+export const viewsOn = (day, login = null) => db.prepare('SELECT sum(n) n FROM login_page_views WHERE day = ? AND (? IS NULL OR login = ?)').get(day, login, login).n ?? 0;
+/** today's pages of one login (this process's when none is passed); of all logins in a process that has none */
+export const viewsToday = (login = logins.current()) => viewsOn(new Date().toLocaleDateString('sv-SE'), login);
 
 /** from a search result card; returns { key, isNew } */
 export function saveHit(c, query, runId, page, rank) {

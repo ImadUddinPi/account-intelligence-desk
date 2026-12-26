@@ -120,6 +120,7 @@ async function computeFresh(attributed) {
     outreach = new Map(ps.db.prepare('SELECT person_key, stage, step, last_sent_at, stage_at, hold_code FROM outreach').all().map((r) => [r.person_key, r]));
   } catch {} // outreach desk not used yet
   const meta = as.all();
+  const linked = inv.connections(ps.db); // connected to any login: the company counts the person once
   const answer = inv.answers(ps.db); // the one answer per invitation (src/control/invitations.js)
   const now = Date.now();
 
@@ -151,12 +152,12 @@ async function computeFresh(attributed) {
       let state = 'known';
       if (q) {
         const ans = answer.get(p.person_key)?.state;
-        if (ans === 'connected' || p.degree === '1st') state = 'accepted';
+        if (ans === 'connected' || linked.has(p.person_key)) state = 'accepted';
         else if (inv.IN_QUEUE.includes(q.state)) state = 'queued';
         else if (ans === 'gone') state = 'not_accepted';
         else if (ans === 'unknown') state = 'unknown'; // left Sent, not proven either way
         else if (ans === 'pending') state = q.done_at && now - new Date(q.done_at).getTime() > UNANSWERED_DAYS * DAY ? 'unanswered' : 'pending';
-      } else if (p.degree === '1st') state = 'accepted';
+      } else if (linked.has(p.person_key)) state = 'accepted';
       return {
         person_key: p.person_key, name: p.name, title: p.title || p.headline || '', fit: p.fit ?? null, slot: SLOT_OF_FIT[p.fit] ?? 'CO',
         score: p.score ?? 0, function: p.function ?? null, state, invited_at: q?.done_at ?? null, accepted_at: q?.accepted_at ?? null, source: q?.source ?? null,
@@ -204,7 +205,7 @@ async function computeFresh(attributed) {
     rows.push({
       company_key: co, name: c.name, linkedin_url: c.linkedin_url, website: c.website, type: c.type_label, tier_label: c.tier, score: c.score,
       hq: c.hq ?? c.location ?? null, size: c.size ?? null, size_band: band, target,
-      tier: m.tier ?? 'explore', status: m.status ?? 'active', owner: m.owner ?? null, owner_by: m.owner_by ?? null, note: m.note ?? null, need_score: m.need_score ?? null,
+      login: m.login ?? null, tier: m.tier ?? 'explore', status: m.status ?? 'active', owner: m.owner ?? null, owner_by: m.owner_by ?? null, note: m.note ?? null, need_score: m.need_score ?? null,
       people_passes: m.people_passes ?? 0, decision: m.decision ?? null, decided_by: m.decided_by ?? null, reject_reason: m.reject_reason ?? null, cold_until: m.cold_until ?? null, rank: m.rank ?? null, rank_score: m.rank_score ?? null, warnings: (() => { try { return JSON.parse(m.warnings ?? 'null') ?? []; } catch { return []; } })(),
       stage, stage_label: STAGES[stage], counts, slots, last_touch: lastTouch, days_since_touch: lastTouch ? Math.floor((now - new Date(lastTouch).getTime()) / DAY) : null,
       hold: holds.get(c.company_key) ?? null, next: nextAction(stage, slots, list, counts, target, holds.get(c.company_key)), people: list,

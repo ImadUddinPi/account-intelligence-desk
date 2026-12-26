@@ -9,6 +9,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { root } from '../settings.js';
 import { open } from '../db.js';
+import * as logins from '../logins.js';
 import { browser, fresh, Stop, Blocked, rand, chance } from '../net-browse.js';
 
 const DAY = 86400000;
@@ -51,10 +52,22 @@ export async function targets(cfg = config()) {
   return out.sort((x, y) => ORDER[x.state] - ORDER[y.state] || (x.rank ?? 999) - (y.rank ?? 999));
 }
 
+/** the people whose pages this login opens: those it holds, and those nobody holds at a company it works (or nobody works) */
+export async function ownReading(login) {
+  const [{ owner }, as] = await Promise.all([fresh('people-store.js'), fresh('accounts/store.js')]);
+  const works = new Map(as.db.prepare('SELECT company_key, login FROM accounts WHERE login IS NOT NULL').all().map((r) => [r.company_key, r.login]));
+  return (key, company) => {
+    const o = owner.ownerOf(key);
+    return o ? o.login === login : [login, undefined].includes(works.get(company));
+  };
+}
+
 /** the ones whose reading is stale: active posters every ttlDays, quiet ones every quietTtlDays */
-export async function due(cfg = config()) {
+export async function due(cfg = config(), login = logins.must()) {
   const runs = new Map(db.prepare('SELECT * FROM person_post_runs').all().map((r) => [r.person_key, r]));
+  const mine = await ownReading(login);
   return (await targets(cfg)).filter((p) => {
+    if (!mine(p.person_key, p.company_key)) return false;
     const r = runs.get(p.person_key);
     if (!r) return true;
     const active = r.latest_at && Date.now() - new Date(r.latest_at).getTime() < cfg.maxAgeDays * DAY;

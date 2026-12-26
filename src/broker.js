@@ -7,21 +7,28 @@
 //   GET /status   GET /api/state   POST /run {file,args,trigger}   GET /job?from=n
 //   POST /api/ops/force-stop   POST /api/ops/downloads-default   GET /api/diag
 // Started by the conductor instead of the bridge when data/broker.enabled exists. Log: data/bridge.log.
-// It imports only node: modules, settings, cdp-endpoint, ws-server and node-flags: keep it that way, that is what keeps it small.
+// One broker serves one login (AID_LOGIN, set by that login's worker): its own port, tab file, history and browser.
+// It imports only node: modules, settings, logins, cdp-endpoint, ws-server and node-flags: keep it that way, that is what keeps it small.
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fork } from 'node:child_process';
-import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { settings, root } from './settings.js';
-import { debugEndpoint, liveEndpoint } from './cdp-endpoint.js';
+import * as logins from './logins.js';
+import { browserOf, debugEndpoint, liveEndpoint } from './cdp-endpoint.js';
 import { acceptWebSocket } from './ws-server.js';
 import { FLAGS } from './node-flags.js';
 
 mkdirSync(path.join(root, 'data'), { recursive: true });
-const historyFile = path.join(root, 'data', 'history.jsonl');
-const tabFile = path.join(root, 'data', 'tab.json');
+const LOGIN = logins.must(null, 'the browser connection');
+const PORTS = logins.get(LOGIN).ports;
+const INSTANCE = randomUUID().slice(0, 8); // job numbers start again with every broker; this tells one broker's from the next
+const historyFile = logins.pathOf(LOGIN, 'history.jsonl');
+const tabFile = logins.pathOf(LOGIN, 'tab.json');
 const stamp = () => new Date().toLocaleString('sv-SE');
-const say = (m) => console.log(`${stamp()} [broker] ${m}`);
+const say = (m) => console.log(`${stamp()} [broker ${LOGIN}] ${m}`);
 process.on('uncaughtException', (e) => say(`error: ${e.stack?.split('\n').slice(0, 3).join(' | ')}`));
 process.on('unhandledRejection', (e) => say(`rejection: ${e?.message ?? e}`));
 
@@ -59,10 +66,13 @@ function onEdgeMessage(data) {
 function ensure() {
   if (up) return Promise.resolve();
   if (attaching) return attaching;
-  attachNote = 'attaching — click "Allow" in Edge if it asks';
+  attachNote = browserOf().attach === 'launch' ? 'attaching to its browser' : 'attaching — click "Allow" in Edge if it asks';
   say(attachNote);
   attaching = (async () => {
-    const ws = ((await liveEndpoint()) ?? debugEndpoint()).ws;
+    const live = await liveEndpoint();
+    // an added login's browser either answers from its own folder or is closed; nothing else is tried
+    if (!live && browserOf().attach === 'launch') throw new Error('its browser is closed');
+    const ws = (live ?? debugEndpoint()).ws;
     const sock = new WebSocket(ws);
     await new Promise((ok, no) => {
       const t = setTimeout(() => { try { sock.close(); } catch {} no(new Error('Edge did not answer within 120 s (Allow not clicked?)')); }, 120000);
@@ -120,6 +130,7 @@ async function fromJob(text, ctx) {
       case 'Target.setAutoAttach': // never browser-wide: the system's tab first, the task's allowed extras after it
         reply({});
         await attachTab(ctx.targetId).catch(() => {});
+        if (ctx.tab) await attachTab(ctx.tab).catch(() => {});
         if (ctx.expose) poll = setInterval(async () => {
           const all = await call('Target.getTargets').catch(() => null);
           for (const t of all?.targetInfos ?? []) if (t.type === 'page' && !tabs.has(t.targetId) && ctx.expose(t.url)) await attachTab(t.targetId).catch(() => {});
@@ -155,7 +166,26 @@ const history = existsSync(historyFile)
   ? readFileSync(historyFile, 'utf8').trim().split('\n').filter(Boolean).slice(-30).map((l) => JSON.parse(l))
   : [];
 
-function startJob(file, args = {}, trigger = 'manual') {
+// The first login's browser is shared with the deal-flow-desk system. While a job of ours runs there, this file says so in
+// this system's name; its guard stays out while a living process holds it.
+const OWNER = 'account-intelligence-desk';
+const sharedLock = path.join(process.env.USERPROFILE ?? os.homedir(), '.linkedin-browser.lock');
+const holder = () => {
+  try {
+    const l = JSON.parse(readFileSync(sharedLock, 'utf8'));
+    try { process.kill(l.pid, 0); } catch (e) { if (e.code !== 'EPERM') return null; }
+    return l;
+  } catch {
+    return null;
+  }
+};
+const takeShared = () => LOGIN !== logins.FIRST || ((holder()?.owner ?? OWNER) === OWNER && (writeFileSync(sharedLock, JSON.stringify({ owner: OWNER, pid: process.pid, at: new Date().toISOString() })), true));
+const giveShared = () => { if (LOGIN === logins.FIRST && holder()?.pid === process.pid) rmSync(sharedLock, { force: true }); };
+process.on('exit', giveShared);
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(0));
+
+/** open: a linkedin.com address to open in a tab of its own; the job then sees that tab and the system's, and no other */
+function startJob(file, args = {}, trigger = 'manual', open = null) {
   if (busy) return null;
   busy = true;
   const j = (job = { id: job.id + 1, file, args, trigger, started: stamp(), log: [], done: false, ok: null, error: null, result: undefined });
@@ -169,9 +199,10 @@ function startJob(file, args = {}, trigger = 'manual') {
     j.done = true;
     j.finished = stamp();
     busy = false;
+    giveShared();
     child = null;
     lastJob = { file, peakRssMB: Math.round(peak / 1048576) };
-    try { fetch(`http://127.0.0.1:${settings.ports.spare}/wake`, { method: 'POST', signal: AbortSignal.timeout(500) }).catch(() => {}); } catch {}
+    try { fetch(`http://127.0.0.1:${PORTS.wake}/wake`, { method: 'POST', signal: AbortSignal.timeout(500) }).catch(() => {}); } catch {}
     const rec = { id: j.id, file, args, trigger, started: j.started, finished: j.finished, ok: j.ok, error: j.error, summary: j.result?.summary ?? null };
     history.push(rec);
     if (history.length > 30) history.shift();
@@ -183,7 +214,11 @@ function startJob(file, args = {}, trigger = 'manual') {
       await ensure();
       const targetId = await ensureTab();
       const norm = String(file).replace(/\\/g, '/');
-      const ctx = { targetId, expose: EXPOSE[norm] ? (url) => EXPOSE[norm](url, args) : null };
+      if (open) {
+        j.tab = (await call('Target.createTarget', { url: open })).targetId;
+        log('opened a tab for this job');
+      }
+      const ctx = { targetId, tab: j.tab ?? null, expose: !open && EXPOSE[norm] ? (url) => EXPOSE[norm](url, args) : null };
       relayCtx = ctx;
       child = fork(path.join(root, 'src', 'job-runner.js'), [], { cwd: root, execArgv: FLAGS.job, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
       child.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
@@ -206,7 +241,7 @@ function startJob(file, args = {}, trigger = 'manual') {
         endClient();
         finish();
       });
-      child.send({ file, args, trigger, endpoint: `ws://127.0.0.1:${settings.ports.api}/cdp` });
+      child.send({ file, args, trigger, login: LOGIN, tab: !!j.tab, endpoint: `ws://127.0.0.1:${PORTS.api}/cdp` });
       j.stop = () => { stopped = true; child?.kill(); };
     } catch (e) {
       j.ok = false;
@@ -234,9 +269,10 @@ const handler = async (req, res) => {
   };
   try {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/status') return send(200, { connected: !!up, busy });
+    if (url.pathname === '/status') return send(200, { connected: !!up, busy, login: LOGIN, instance: INSTANCE, attachNote });
     if (url.pathname === '/api/state') {
       return send(200, {
+        login: LOGIN,
         connected: !!up,
         attachNote,
         busy,
@@ -248,12 +284,16 @@ const handler = async (req, res) => {
     }
     if (url.pathname === '/run' && req.method === 'POST') {
       const b = await body(req);
-      const j = startJob(b.file, b.args ?? {}, b.trigger ?? 'manual');
-      return j ? send(202, { id: j.id }) : send(409, { ok: false, error: `busy with ${job.file}` });
+      if (b.login && b.login !== LOGIN) return send(400, { ok: false, error: `this is the browser of ${LOGIN}, not of ${b.login}` });
+      if (b.open && !/^https:\/\/www\.linkedin\.com\//.test(b.open)) return send(400, { ok: false, error: 'only a www.linkedin.com address can be opened' });
+      if (busy) return send(409, { ok: false, error: `busy with ${job.file}` });
+      if (!takeShared()) return send(409, { ok: false, error: `browser locked by ${holder()?.owner}` });
+      const j = startJob(b.file, b.args ?? {}, b.trigger ?? 'manual', b.open ?? null);
+      return send(202, { id: j.id, instance: INSTANCE });
     }
     if (url.pathname === '/job') {
       const from = Number(url.searchParams.get('from') ?? 0);
-      return send(200, { id: job.id, file: job.file, done: job.done, ok: job.ok, error: job.error, result: job.result, log: job.log.slice(from), next: job.log.length });
+      return send(200, { id: job.id, instance: INSTANCE, tab: job.tab ?? null, file: job.file, done: job.done, ok: job.ok, error: job.error, result: job.result, log: job.log.slice(from), next: job.log.length });
     }
     if (url.pathname === '/api/ops/force-stop' && req.method === 'POST') {
       if (!busy || !job.stop) return send(200, { ok: true, note: 'nothing running' });
@@ -267,6 +307,7 @@ const handler = async (req, res) => {
       if (up) attachedTabs = (await call('Target.getTargets').catch(() => ({ targetInfos: [] }))).targetInfos.filter((t) => t.type === 'page' && t.attached).length;
       const m = process.memoryUsage();
       return send(200, {
+        login: LOGIN,
         pid: process.pid,
         uptimeMin: Math.round(process.uptime() / 60),
         memory: { rss: Math.round(m.rss / 1048576), heapUsed: Math.round(m.heapUsed / 1048576), external: Math.round(m.external / 1048576) },
@@ -296,4 +337,4 @@ server.on('error', (e) => { // another broker already has the port: leave, or tw
   say(`error: ${e.message}`);
   if (e.code === 'EADDRINUSE') process.exit(1);
 });
-server.listen(settings.ports.api, '127.0.0.1', () => say(`API on http://127.0.0.1:${settings.ports.api} (dashboard: the conductor serves it)`));
+server.listen(PORTS.api, '127.0.0.1', () => say(`API on http://127.0.0.1:${PORTS.api} (dashboard: the system process serves it)`));

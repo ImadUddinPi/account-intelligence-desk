@@ -4,6 +4,13 @@ import path from 'node:path';
 import { root } from '../settings.js';
 import { fresh, readBody, queueMod } from './util.js';
 import { unchanged } from './etag.js';
+import { FIRST, labelOf } from '../logins.js';
+
+/** the login a page acts or looks as: the one it names, else the only one that may act. show: any will do to look at figures */
+const loginOf = async (chosen, show = false) => {
+  const st = await fresh('logins/state.js');
+  return st.acting(chosen) ?? (show ? st.cleared()[0] : null);
+};
 
 export async function handle({ req, res, url, sendJson }) {
   if (url.pathname === '/people') {
@@ -20,15 +27,16 @@ export async function handle({ req, res, url, sendJson }) {
     const pcfg = JSON.parse(readFileSync(path.join(root, 'config', 'people-searches.json'), 'utf8'));
     const left = (await pst.toVisit(pcfg, 100000)).length;
     const pc = await fresh('pacing.js');
+    const login = await loginOf(url.searchParams.get('login'), true); // whose limits the page shows
     const pause = pc.paused('people');
-    const q = pc.quietNow();
+    const q = pc.quietNow(undefined, null, login);
     const qt = await fresh('quota.js');
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
       at: new Date().toISOString(),
       people,
       statuses: pst.STATUSES,
-      progress: { ...pst.progress(), quota: qt.summary(), companiesLeft: left, viewsToday: cs.viewsToday(), budget: pcfg.dailyPageBudget, paused: !!pause, limit: pc.peopleLimit(), cooldown: pc.cooldown(), quiet: q ? { label: q.label, until: q.until } : null },
+      progress: { ...pst.progress(), quota: qt.summary(login), companiesLeft: left, viewsToday: cs.viewsToday(login), budget: pcfg.dailyPageBudget, paused: !!pause, limit: pc.peopleLimit(login), cooldown: pc.cooldown(login), quiet: q ? { label: q.label, until: q.until } : null },
     }));
     return true;
   }
@@ -56,21 +64,27 @@ export async function handle({ req, res, url, sendJson }) {
       res.end(JSON.stringify(o));
     };
     if (b.cancel) {
-      pst.db.prepare(`DELETE FROM connect_queue WHERE person_key = ? AND state IN ${pst.inv.sql(pst.inv.CANCELABLE)}`).run(b.key);
+      const of = pst.db.prepare('SELECT login FROM connect_queue WHERE person_key = ?').get(b.key)?.login;
+      if (b.login && of && of !== b.login) return reply(400, { ok: false, error: `${labelOf(of)} planned this invitation: choose that login to cancel it` }), true;
+      if (of) pst.cancelConnect(b.key, of);
       return reply(200, { ok: true, state: null }), true;
     }
-    const q = pst.queueConnect(b.key);
+    // the login chosen on screen, else the one that holds them, else the one that works their company, else the only one there is
+    const at = pst.db.prepare('SELECT company_key FROM people_links WHERE person_key = ? ORDER BY seen_at DESC').all(b.key).map((r) => pst.owner.workingLogin(r.company_key)).find(Boolean);
+    const login = await loginOf(b.login ?? pst.owner.ownerOf(b.key)?.login ?? at);
+    if (!login) return reply(400, { ok: false, error: 'choose a login first' }), true;
+    const q = pst.queueConnect(b.key, { login });
     if (!q.ok) return reply(400, q), true;
     if (q.state !== 'queued') return reply(200, { ...q, note: `already ${q.state}` }), true;
     // your click goes to the top of the work queue; the conductor sends it as soon as the running work reaches a
     // safe step (no separate path: same rules, same log)
-    const blocked = cp.connectBlocked(pst, pc);
+    const blocked = cp.connectBlocked(pst, pc, login);
     let note = blocked ? `queued — ${blocked}` : 'queued';
     if (!blocked) {
       const Q = await queueMod();
-      const r = Q.enqueue({ kind: 'invite', task: 'src/tasks/connect-people.js', args: { max: 8, source: 'button', ignoreQuiet: true }, priority: Q.PRIORITY.button, source: 'button', dedupe: 'invite-button' });
-      Q.wake?.();
-      note = Q.running() ? 'queued — goes out when the running work reaches a safe step' : `sending shortly (#${r.id})`;
+      const r = Q.enqueue({ login, kind: 'invite', task: 'src/tasks/connect-people.js', args: { max: 8, source: 'button', ignoreQuiet: true }, priority: Q.PRIORITY.button, source: 'button', dedupe: 'invite-button' });
+      Q.wake(login);
+      note = Q.running(login) ? 'queued — goes out when the running work reaches a safe step' : `sending shortly (#${r.id})`;
     }
     return reply(200, { ...q, note }), true;
   }
@@ -78,9 +92,10 @@ export async function handle({ req, res, url, sendJson }) {
     const pst = await fresh('people-store.js');
     const pc = await fresh('pacing.js');
     const cp = await fresh('tasks/connect-people.js');
+    const login = await loginOf(url.searchParams.get('login'), true);
     const states = Object.fromEntries([...pst.connectStates()].map(([k, v]) => [k, { state: v.state, at: v.done_at ?? v.requested_at, error: v.error }]));
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ states, counts: pst.connectCounts(), blocked: cp.connectBlocked(pst, pc) }));
+    res.end(JSON.stringify({ states, counts: pst.connectCounts(login), blocked: cp.connectBlocked(pst, pc, login) }));
     return true;
   }
   // ---------------------------------------------------------------- connect strategy (Network view)
@@ -99,18 +114,21 @@ export async function handle({ req, res, url, sendJson }) {
     const pst = await fresh('people-store.js');
     const qt = await fresh('quota.js');
     const sub = url.pathname.slice('/api/network/'.length);
-    if (sub === 'candidates') return reply(200, await ns.candidates({ limit: Number(url.searchParams.get('limit') ?? 60) }));
+    if (sub === 'candidates') return reply(200, await ns.candidates({ limit: Number(url.searchParams.get('limit') ?? 60), login: url.searchParams.get('login') }));
     if (sub === 'kpis') return reply(200, await ns.kpis());
-    if (sub === 'quota') return reply(200, qt.summary());
+    if (sub === 'quota') return reply(200, qt.summary(await loginOf(url.searchParams.get('login'), true)));
     if (sub === 'plan') {
       const cp = await fresh('tasks/connect-people.js');
       const pc = await fresh('pacing.js');
-      const t = await cp.todayTarget();
-      return reply(200, { target: t.target, guard: t.guard, sentToday: { ...pst.sentToday(), companies: undefined }, counts: pst.connectCounts(), blocked: cp.connectBlocked(pst, pc), networkBlocked: await cp.networkBlocked(pst, null, true), quota: qt.summary() });
+      const login = await loginOf(url.searchParams.get('login'), true);
+      const t = await cp.todayTarget(login);
+      return reply(200, { target: t.target, guard: t.guard, sentToday: { ...pst.sentToday(login), companies: undefined }, counts: pst.connectCounts(login), blocked: cp.connectBlocked(pst, pc, login), networkBlocked: await cp.networkBlocked(pst, null, true, login), quota: qt.summary(login) });
     }
     if (sub === 'approve' && req.method === 'POST') {
       const b = await readBody();
-      const cands = new Map((await ns.candidates({ limit: 100000 })).list.map((c) => [c.person_key, c]));
+      const login = await loginOf(b.login);
+      if (!login) return reply(400, { ok: false, error: 'choose a login first' });
+      const cands = new Map((await ns.candidates({ limit: 100000, login })).list.map((c) => [c.person_key, c]));
       const out = [];
       for (const key of b.keys ?? []) {
         const c = cands.get(key);
@@ -121,18 +139,19 @@ export async function handle({ req, res, url, sendJson }) {
         // people seen only on a card (not among the 5 saved per company) get a people row first
         if (!pst.db.prepare('SELECT 1 FROM people WHERE person_key = ?').get(key)) {
           pst.upsertBare(key, c.name, c.headline);
-          pst.db.prepare('UPDATE people SET location = coalesce(location, ?), degree = coalesce(degree, ?) WHERE person_key = ?').run(c.location ?? null, c.degree ?? null, key);
+          pst.db.prepare('UPDATE people SET location = coalesce(location, ?), degree = coalesce(degree, ?) WHERE person_key = ?').run(c.location ?? null, login === FIRST ? c.degree ?? null : null, key);
           if (c.company) pst.db.prepare(`INSERT OR IGNORE INTO people_links (person_key, company_key, source, seen_at) VALUES (?,?, 'network', ?)`).run(key, c.company, new Date().toISOString());
         }
         const cohort = ((qt.loadVisibility().experiment?.cohort) ?? []).includes(c.company) ? 1 : 0;
-        const q = pst.queueConnect(key, { source: 'network', archetype: c.archetype, score: c.score, reason: c.reason, company_key: c.company, cohort });
+        const q = pst.queueConnect(key, { source: 'network', archetype: c.archetype, score: c.score, reason: c.reason, company_key: c.company, cohort, login });
         out.push({ key, ok: q.ok, state: q.state, error: q.error });
       }
       return reply(200, { ok: true, results: out });
     }
     if (sub === 'unapprove' && req.method === 'POST') {
       const b = await readBody();
-      pst.db.prepare(`DELETE FROM connect_queue WHERE person_key = ? AND state = 'queued' AND source = 'network'`).run(b.key);
+      const of = pst.db.prepare('SELECT login FROM connect_queue WHERE person_key = ?').get(b.key)?.login;
+      if (of) pst.cancelConnect(b.key, of, { states: ['queued'], source: 'network' });
       return reply(200, { ok: true });
     }
     if (sub === 'skip' && req.method === 'POST') {

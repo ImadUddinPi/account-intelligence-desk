@@ -1,10 +1,12 @@
 // What is wrong right now, in plain words, for the dashboard banner and `npm run status`.
 // Read-only: log tails, marker files and the shared-account ledger. Nothing here opens a page or calls an API.
 import path from 'node:path';
-import { existsSync, readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
+import { existsSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { root } from './settings.js';
 import { codeStamp } from './stamp.js';
+import * as logins from './logins.js';
+import { pidOf } from './proc.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const data = (f) => path.join(root, 'data', f);
@@ -23,14 +25,6 @@ function tailLines(file, bytes = 262144) {
 const stampOf = (l) => {
   const m = l.match(/^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)/); // control.log writes local time
   return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : null;
-};
-const alive = (lock) => {
-  try {
-    process.kill(Number(readFileSync(data(lock), 'utf8')), 0);
-    return true;
-  } catch {
-    return false;
-  }
 };
 
 const HINT = {
@@ -73,29 +67,50 @@ export async function problems({ hours = 24 } = {}) {
     out.push(...(await fresh('config-check.js')).configProblems());
   } catch {}
 
-  // the conductor is the only starter of browser work
+  // the system process, and each login that needs somebody or has gone quiet
   try { // memory warning raised by src/control/lanes.js: shown while it is less than an hour old
     const mw = JSON.parse((await fresh('control/queue.js')).kvGet('memoryWarning') ?? 'null');
-    if (mw && Date.now() - new Date(mw.at).getTime() < 3600000) out.push({ level: 'warn', text: `memory: ${mw.what}. ${mw.control ? 'Restart the conductor (it also serves the dashboard).' : 'Tell the owner: the broker needs a restart and an Allow click.'}` });
+    if (mw && Date.now() - new Date(mw.at).getTime() < 3600000) out.push({ level: 'warn', text: `memory: ${mw.what}. ${mw.control ? 'Restart the system (npm run stop, npm start).' : 'The browser connection needs a restart (npm run stop, npm start) and an Allow click.'}` });
   } catch {}
-  if (!alive('conductor.lock')) out.push({ level: 'bad', text: 'the conductor is not running: nothing will start (node scripts/conductor.js)' });
+  if (!pidOf(logins.systemLock)) out.push({ level: 'bad', text: 'the system process is not running: no dashboard, research or backup (npm start)' });
+  try {
+    const st = await fresh('logins/state.js');
+    const name = (l) => (logins.ids().length > 1 ? `${l.label}: ` : '');
+    for (const l of logins.workable().map((x) => st.view(x.id))) {
+      if (l.paused) continue; // the owner's own choice
+      if (l.silent) out.push({ level: 'bad', text: `${name(l)}no signal from its worker since ${l.silent.since ? new Date(l.silent.since).toTimeString().slice(0, 5) : 'the start'} (last: ${l.silent.last})` });
+      else if (l.state === 'waiting_for_person') out.push({ level: 'bad', text: `${name(l)}${l.cause_text ?? 'waiting for a person'}${l.do ? `: ${l.do}` : ''}` });
+      else if (['browser_closed', 'offline', 'stopped'].includes(l.state)) out.push({ level: 'warn', text: `${name(l)}${l.state_label.toLowerCase()} since ${new Date(l.since).toTimeString().slice(0, 5)}` });
+    }
+  } catch {}
 
-  // LinkedIn limit markers (own or the other system's)
+  // rows that must say which login they belong to and do not (scripts/migrate-logins.js, src/logins.js)
   try {
+    const [ps, qt, Q] = await Promise.all([fresh('people-store.js'), fresh('quota.js'), import('./control/queue.js')]);
+    const n = (db, sql) => db.prepare(`SELECT count(*) n FROM ${sql}`).get().n;
+    const none = { invitations: n(ps.db, 'connect_queue WHERE login IS NULL'), messages: n(ps.db, `outreach_events WHERE login IS NULL AND kind IN ('pasted','sent','replied')`), 'page views': n(qt.db, 'quota WHERE login IS NULL'), 'work items': n(Q.db, `work WHERE login IS NULL AND kind <> 'web'`) };
+    const bad = Object.entries(none).filter(([, k]) => k);
+    if (bad.length) out.push({ level: 'bad', text: `rows without a login: ${bad.map(([k, v]) => `${v} ${k}`).join(', ')}` });
+  } catch {} // the desk has not been opened yet
+
+  // LinkedIn limit markers, per login (the first login's also from the other system)
+  const working = await fresh('logins/state.js').then((m) => m.cleared()).catch(() => []);
+  const of = (l) => (logins.ids().length > 1 ? `${logins.labelOf(l)}: ` : '');
+  for (const l of working) try {
     const inv = await fresh('control/invitations.js');
-    const cl = inv.connectLimit?.();
-    if (cl) out.push({ level: 'bad', text: `LinkedIn invitation limit marker is set${cl.until ? ` until ${cl.until}` : ''}${cl.reason ? `: ${cl.reason}` : ''}` });
+    const cl = inv.connectLimit(l);
+    if (cl) out.push({ level: 'bad', text: `${of(l)}LinkedIn invitation limit marker is set${cl.until ? ` until ${cl.until}` : ''}${cl.reason ? `: ${cl.reason}` : ''}` });
   } catch {}
-  try {
-    const pl = (await fresh('pacing.js')).peopleLimit?.();
-    if (pl) out.push({ level: 'bad', text: `LinkedIn page-view limit marker is set${pl.until ? ` until ${pl.until}` : ''}` });
+  for (const l of working) try {
+    const pl = (await fresh('pacing.js')).peopleLimit(l);
+    if (pl) out.push({ level: 'bad', text: `${of(l)}LinkedIn page-view limit marker is set${pl.until ? ` until ${pl.until}` : ''}` });
   } catch {}
 
   // the shared weekly ceiling across both systems
   try {
     const sa = await fresh('control/shared-account.js');
     const ps = await fresh('people-store.js');
-    const own = ps.connectCounts?.().week ?? 0;
+    const own = ps.connectCounts(logins.FIRST).week ?? 0; // only the first login is shared with deal-flow-desk
     const L = sa.ledger(own);
     if (L.left <= 0) out.push({ level: 'warn', text: `shared weekly invitation ceiling reached: ${L.combined7d} of ${L.weekCeiling} (${L.peers.map((p) => `${p.name} ${p.sent}`).join(', ')} + this system ${own})` });
     else if (L.left <= 10) out.push({ level: 'warn', text: `shared weekly invitations nearly used: ${L.left} left of ${L.weekCeiling}` });

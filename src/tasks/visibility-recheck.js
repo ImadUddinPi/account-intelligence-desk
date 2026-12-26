@@ -5,6 +5,7 @@
 // quiet windows, budget, pause switch and check/limit cooldown as the people search. Read-only, apart from
 // sending approved invitations whose cards are on the page (sendInPlace, within the daily plan).
 //   args: { max: 5, ignoreQuiet: true }
+import * as logins from '../logins.js';
 import { browser, fresh, rand, chance } from '../net-browse.js';
 
 export default async ({ page, h, log, args = {} }) => {
@@ -19,7 +20,8 @@ export default async ({ page, h, log, args = {} }) => {
   const dueDay = (ex.recheckDays ?? [0, 1, 14, 28, 42]).find((d) => d <= day && ex.cohort.some((k) => !done(d).has(k)));
   if (dueDay == null) return { summary: `re-check: nothing due (day ${day})` };
   const have = done(dueDay);
-  const todo = ex.cohort.filter((k) => !have.has(k)).sort(() => Math.random() - 0.5).slice(0, args.max ?? 5);
+  // a company is read by the login that works it, so the readings compare
+  const todo = ex.cohort.filter((k) => !have.has(k) && [logins.must(), null].includes(ps.owner.workingLogin(k))).sort(() => Math.random() - 0.5).slice(0, args.max ?? 5);
   const companies = await b.cs.companiesByKey();
   const rounds = ex.cohortDepthRounds ?? 3;
   let read = 0;

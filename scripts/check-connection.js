@@ -1,7 +1,10 @@
 // node scripts/check-connection.js  — verifies we can attach to Edge and lists open tabs.
 import { connect, debugEndpoint } from '../src/browser.js';
+import { fromArgs } from '../src/logins.js';
 
-const ep = debugEndpoint();
+const login = fromArgs(); // --login L2
+
+const ep = debugEndpoint(login);
 console.log('endpoint:', ep.ws);
 const { browser, context } = await connect();
 console.log('connected. browser version:', browser.version());

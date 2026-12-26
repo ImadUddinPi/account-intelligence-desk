@@ -172,7 +172,8 @@ export function nextForAccount(a, pAcc, cfg = config(), now = Date.now()) {
 }
 
 /** choose up to n invitations for today, by tier share with fallback; excludeCompanies = invited or planned today */
-export async function allocate(n, { excludeCompanies = new Set(), log = () => {} } = {}) {
+/** login: who will invite; only at companies it works or nobody works yet, and nobody another login holds */
+export async function allocate(n, { excludeCompanies = new Set(), log = () => {}, login = null } = {}) {
   const cfg = await withTiming();
   const [ladder, as] = await Promise.all([fresh('accounts/ladder.js'), fresh('accounts/store.js')]);
   const r = await ladder.compute({ include: 'all', nocache: true });
@@ -217,11 +218,17 @@ export async function allocate(n, { excludeCompanies = new Set(), log = () => {}
   // people outside NA / EU / AU are never invited (a person's own location; unknown is kept)
   const rg = await fresh('regions.js');
   for (const a of r.accounts) a.people = a.people.filter((p) => p.state !== 'known' || !p.location || ['NA', 'EU', 'AU'].includes(rg.regionOf(p.location) ?? 'NA'));
+  if (login) {
+    const held = (await fresh('people-store.js')).owner;
+    const other = new Set(held.heldByOthers(login));
+    for (const a of r.accounts) a.people = a.people.filter((p) => p.state !== 'known' || !other.has(p.person_key));
+  }
   const lists = { focus: [], watch: [] };
   const skipped = {};
   const tooClose = [];
   for (const a of r.accounts) {
     if (!['focus', 'watch'].includes(a.tier) || excludeCompanies.has(a.company_key)) continue;
+    if (login && a.login && a.login !== login) continue; // another login works it
     // a fit warning (student, region, consumer) keeps a Watch account out of the plan; Focus means the team kept it
     if (a.tier === 'watch' && (a.warnings ?? []).some((w) => !/^dormant/.test(w))) {
       skipped['fit warning'] = (skipped['fit warning'] ?? 0) + 1;
@@ -259,17 +266,18 @@ export async function allocate(n, { excludeCompanies = new Set(), log = () => {}
 }
 
 /** queue the picks as fill invitations (the fill spreads them over the day) and log each choice */
-export async function queuePicks(picks) {
-  const [ps, as] = await Promise.all([fresh('people-store.js'), fresh('accounts/store.js')]);
+export async function queuePicks(picks, login = null) {
+  const [ps, as, work] = await Promise.all([fresh('people-store.js'), fresh('accounts/store.js'), fresh('logins/work.js')]);
   const keys = [];
   const now = new Date().toISOString();
   for (const x of picks) {
     const p = x.person;
     if (ps.db.prepare('SELECT 1 FROM connect_queue WHERE person_key = ?').get(p.person_key)) continue; // already invited or planned
-    const r = ps.queueConnect(p.person_key, { source: 'fill', score: Math.round(x.ev * 100), company_key: x.account.company_key, reason: `allocator: ${x.tier} wave ${x.wave} ${x.slot} at ${x.account.name} (EV ${x.ev}, P ${x.p_accept})${p.signal ? ` [first in ${x.slot}: ${p.signal.type.replace('person.', '')} ${String(p.signal.at).slice(0, 10)}]` : ''}${x.hot ? ` [fresh signal: ${x.hot}]` : ''}` });
+    if (login && (await work.assign(x.account.company_key, login)) !== login) continue; // unassigned until now, and it went to another login
+    const r = ps.queueConnect(p.person_key, { login, source: 'fill', score: Math.round(x.ev * 100), company_key: x.account.company_key, reason: `allocator: ${x.tier} wave ${x.wave} ${x.slot} at ${x.account.name} (EV ${x.ev}, P ${x.p_accept})${p.signal ? ` [first in ${x.slot}: ${p.signal.type.replace('person.', '')} ${String(p.signal.at).slice(0, 10)}]` : ''}${x.hot ? ` [fresh signal: ${x.hot}]` : ''}` });
     if (!r.ok || r.state !== 'queued') continue;
     ps.db.prepare('UPDATE connect_queue SET wave = ?, slot = ? WHERE person_key = ?').run(x.wave, x.slot, p.person_key);
-    as.db.prepare('INSERT INTO allocator_log (at, person_key, company_key, tier, wave, slot, expected_value, p_accept, reason, arm) VALUES (?,?,?,?,?,?,?,?,?,?)').run(now, p.person_key, x.account.company_key, x.tier, x.wave, x.slot, x.ev, x.p_accept, `${p.name} (${p.title ?? ''})${p.signal ? ` · ${p.signal.type.replace('person.', '')} ${String(p.signal.at).slice(0, 10)}` : ''}`.slice(0, 200), x.tier === 'focus' ? x.arm ?? null : null);
+    as.db.prepare('INSERT INTO allocator_log (at, person_key, company_key, tier, wave, slot, expected_value, p_accept, reason, arm, login) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(now, p.person_key, x.account.company_key, x.tier, x.wave, x.slot, x.ev, x.p_accept, `${p.name} (${p.title ?? ''})${p.signal ? ` · ${p.signal.type.replace('person.', '')} ${String(p.signal.at).slice(0, 10)}` : ''}`.slice(0, 200), x.tier === 'focus' ? x.arm ?? null : null, r.login);
     as.event(x.account.company_key, 'invite-planned', `wave ${x.wave}: ${p.name} (${x.slot}${p.title ? ', ' + p.title.slice(0, 60) : ''})`);
     keys.push(p.person_key);
   }

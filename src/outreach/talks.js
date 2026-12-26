@@ -4,17 +4,24 @@
 //   matcher()        name in the list -> the one connection it can be, or the owner is asked
 //   needsOpening()   the preview line cannot settle it: the conversation has to be read
 //   settle()         write down what happened
+//   note()           a conversation with someone this login does not hold, or nobody we know: name, time and who wrote last
+// Every conversation belongs to the login whose list it is in (item.login). Only the login that holds a person writes to
+// their desk row; for any other login the conversation is noted, so the lock knows about it.
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
+import * as logins from '../logins.js';
 
 const store = await import(pathToFileURL(path.join(root, 'src', 'outreach', 'store.js')).href + `?t=${codeStamp()}`);
-const { db } = await import(pathToFileURL(path.join(root, 'src', 'people-store.js')).href + `?t=${codeStamp()}`);
+const { db, inv, owner, threadKey } = await import(pathToFileURL(path.join(root, 'src', 'people-store.js')).href + `?t=${codeStamp()}`);
 const DAY = 86400000;
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const row = (key) => db.prepare('SELECT * FROM outreach WHERE person_key = ?').get(key);
-const known = (key) => db.prepare('SELECT * FROM conversations WHERE person_key = ?').get(key);
+const known = (key, login) => db.prepare('SELECT * FROM login_conversations WHERE login = ? AND person_key = ? ORDER BY seen_at DESC LIMIT 1').get(login, key);
+const holder = (key) => owner.ownerOf(key)?.login ?? null;
+/** does this login keep the person's desk row? */
+export const keeps = (key, login) => !!row(key) && [login, null].includes(holder(key));
 
 /** the preview starts with the text we have? (the list cuts it short, so only the beginning is compared) */
 export function sameText(preview, text) {
@@ -30,8 +37,9 @@ const forms = (name) => {
   return [...new Set([norm(s), norm(bare)])].filter((n) => n.includes(' ') || n === norm(s)).filter(Boolean);
 };
 
-/** who can this name be? { key } the one desk contact · { ask: [keys] } several connections share it · null not ours */
-export function matcher() {
+/** who can this name be? { key } the one person · { ask: [keys] } several share it and at least one is ours · null nobody
+ *  we know. Looked for among this login's own connections and everyone a login holds or has invited. */
+export function matcher(login = logins.must()) {
   const by = new Map();
   const put = (name, key) => {
     if (!key) return;
@@ -40,20 +48,25 @@ export function matcher() {
       by.get(n).add(key);
     }
   };
-  for (const r of db.prepare('SELECT slug, name FROM my_connections').all()) put(r.name, r.slug);
-  const desk = new Set(db.prepare('SELECT person_key FROM outreach').all().map((r) => r.person_key));
-  for (const r of db.prepare('SELECT o.person_key, p.name FROM outreach o JOIN people p USING (person_key)').all()) put(r.name, r.person_key);
+  for (const r of db.prepare('SELECT slug, name FROM login_connections WHERE login = ?').all(login)) put(r.name, r.slug);
+  const ours = new Set();
+  for (const r of db.prepare(`SELECT person_key, name FROM people WHERE person_key IN (SELECT person_key FROM outreach UNION SELECT person_key FROM person_owner UNION SELECT person_key FROM connect_queue WHERE state IN ${inv.sql(inv.LIVE)})`).all()) {
+    put(r.name, r.person_key);
+    ours.add(r.person_key);
+  }
   return (name) => {
     const all = [...new Set(forms(name).flatMap((n) => [...(by.get(n) ?? [])]))];
-    if (!all.some((k) => desk.has(k))) return null;
-    return all.length === 1 ? { key: all[0] } : { ask: all };
+    if (!all.length || /^linkedin (member|user)$/i.test(name)) return null;
+    if (all.length === 1) return { key: all[0] };
+    return all.some((k) => ours.has(k)) ? { ask: all } : null;
   };
 }
 
 /** the owner decides who it was; asked once per message */
 export function ask(item, keys) {
-  if (db.prepare('SELECT 1 FROM conversation_questions WHERE name = ? AND snippet = ?').get(item.name, item.snippet)) return false;
-  db.prepare('INSERT INTO conversation_questions (name, candidates, snippet, last_at, last_by, asked_at) VALUES (?,?,?,?,?,?)').run(item.name, JSON.stringify(keys), item.snippet, item.at, item.by, new Date().toISOString());
+  note(item, null);
+  if (db.prepare('SELECT 1 FROM conversation_questions WHERE login = ? AND name = ? AND (snippet = ? OR resolved_at IS NULL)').get(item.login, item.name, item.snippet)) return false;
+  db.prepare('INSERT INTO conversation_questions (name, candidates, snippet, last_at, last_by, asked_at, login) VALUES (?,?,?,?,?,?,?)').run(item.name, JSON.stringify(keys), item.snippet, item.at, item.by, new Date().toISOString(), logins.must(item.login, 'a conversation'));
   return true;
 }
 /** the owner's answer: this person (key), or none of them (no key) */
@@ -62,10 +75,13 @@ export function answer(id, key) {
   if (!x) return { ok: false, error: 'already answered' };
   if (key && !JSON.parse(x.candidates).includes(key)) return { ok: false, error: 'not one of the people asked about' };
   if (key) {
-    const it = { name: x.name, snippet: x.snippet, at: x.last_at, by: x.last_by, precision: 'day' };
-    settle(key, it, { messages: null });
-  }
+    const it = { login: x.login, name: x.name, snippet: x.snippet, at: x.last_at, by: x.last_by, precision: 'day' };
+    if (keeps(key, x.login)) settle(key, it, { messages: null });
+    note(it, key, 'person');
+  } else db.prepare(`UPDATE login_conversations SET person_key = NULL, matched = 'nobody' WHERE login = ? AND thread_key = ?`).run(x.login, threadKey(x.name));
   db.prepare('UPDATE conversation_questions SET resolved_at = ?, person_key = ? WHERE id = ?').run(new Date().toISOString(), key ?? null, id);
+  // settled: the one it was may move to that login, and the others are free of the question
+  if (key) owner.reconcile(key, 'your answer');
   return { ok: true };
 }
 
@@ -81,7 +97,7 @@ const recordedByOwner = (key, item) => {
 
 /** nothing new · settled from the preview · or the conversation must be opened */
 export function needsOpening(key, item, { baseline = false } = {}) {
-  if (unchanged(known(key), item) || item.by === 'note') return 'nothing';
+  if (unchanged(known(key, item.login), item) || item.by === 'note') return 'nothing';
   const o = row(key);
   if (baseline && o && o.step === 0 && !paste(key) && (item.by === 'me' || !item.at || Date.now() - new Date(item.at) > 30 * DAY)) return 'preview';
   if (item.by === 'them') return 'open'; // a reply: its whole text belongs on the desk
@@ -91,19 +107,33 @@ export function needsOpening(key, item, { baseline = false } = {}) {
   return 'open'; // the owner wrote something we know nothing about: did they answer a reply, or write by hand?
 }
 
-function remember(key, item, settled) {
-  db.prepare(`INSERT INTO conversations (person_key, name, last_by, last_at, precision, snippet, unread, seen_at, settled) VALUES (?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(person_key) DO UPDATE SET name = excluded.name, last_by = excluded.last_by, last_at = excluded.last_at, precision = excluded.precision, snippet = excluded.snippet, unread = excluded.unread, seen_at = excluded.seen_at, settled = excluded.settled`).run(
-    key, item.name, item.by, item.at, item.precision, item.snippet, item.unread ? 1 : 0, new Date().toISOString(), settled ? 1 : 0);
+/** keep what the list shows of one conversation. The preview text only for a person this login holds. */
+export function note(item, key, matched = key ? 'name' : null, settled = false) {
+  const login = logins.must(item.login, 'a conversation');
+  const now = new Date().toISOString();
+  const mine = item.by === 'me' ? 1 : 0;
+  const theirs = item.by === 'them' ? 1 : 0;
+  db.prepare(`INSERT INTO login_conversations (login, thread_key, person_key, name, last_by, last_at, precision, snippet, unread, seen_at, settled, wrote, they_wrote, matched) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(login, thread_key) DO UPDATE SET person_key = coalesce(excluded.person_key, person_key), name = excluded.name, last_by = excluded.last_by, last_at = excluded.last_at, precision = excluded.precision, snippet = excluded.snippet, unread = excluded.unread, seen_at = excluded.seen_at,
+      settled = excluded.settled, wrote = max(coalesce(wrote, 0), excluded.wrote), they_wrote = max(coalesce(they_wrote, 0), excluded.they_wrote), matched = CASE WHEN matched = 'person' OR excluded.matched IS NULL THEN matched ELSE excluded.matched END`).run(
+    login, threadKey(item.name), key, item.name, item.by, item.at, item.precision, key && holder(key) === login ? item.snippet : null, item.unread ? 1 : 0, now, settled ? 1 : 0, mine, theirs, matched);
+  if (key) db.prepare(`INSERT INTO person_login (login, person_key, talk_by, talk_at, wrote, they_wrote) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(login, person_key) DO UPDATE SET talk_by = excluded.talk_by, talk_at = excluded.talk_at, wrote = max(wrote, excluded.wrote), they_wrote = max(they_wrote, excluded.they_wrote)`).run(login, key, item.by, item.at ?? now, mine, theirs);
+  touched.add(key);
 }
+/** people whose conversations this read touched, for owner.reconcile() at its end */
+export const touched = new Set();
 
 /** messages: [{ by, text, at, precision }] oldest first when the conversation was opened, null when it was not.
  *  Returns what was written down, for the log. */
 export function settle(key, item, { messages = null, baseline = false } = {}) {
   const o = row(key);
   if (!o) return 'not on the desk';
-  if (unchanged(known(key), item)) return 'nothing new';
-  const done = (what, settled = true) => (remember(key, item, settled), what);
+  const { login } = item;
+  if (!keeps(key, login)) return note(item, key), 'held by another login';
+  if (unchanged(known(key, login), item)) return 'nothing new';
+  // opened and read: the reader checked whose conversation it is
+  const done = (what, settled = true) => (note(item, key, messages ? 'person' : 'name', settled), what);
   if (item.by === 'note') return done('a reaction, not a message');
   const p = paste(key);
   const at = item.at ?? new Date().toISOString();
@@ -117,33 +147,33 @@ export function settle(key, item, { messages = null, baseline = false } = {}) {
   const sentIndex = messages && sent ? messages.findLastIndex((m) => m.by === 'me' && sameText(String(m.text).slice(0, 60), sent.text)) : -1;
   // everything after the last message we know we sent
   const fresh = messages ? messages.filter((m, i) => (sentIndex >= 0 ? i > sentIndex : !sentAt || !m.at || new Date(m.at) >= new Date(sentAt - DAY))) : [];
-  const manual = (m, why) => store.recordSent(key, { text: m.text, source: 'manual', confidence: why, occurred_at: m.at ?? at, precision: m.precision ?? item.precision, account_key: o.account_key });
+  const manual = (m, why) => store.recordSent(key, { login, text: m.text, source: 'manual', confidence: why, occurred_at: m.at ?? at, precision: m.precision ?? item.precision, account_key: o.account_key });
 
   if (item.by === 'them') {
     // they answered something the owner wrote by hand: that message comes first
     const mine = fresh.find((m) => m.by === 'me');
     if (mine && !p && o.step === 0) manual(mine, 'read in the conversation');
     const theirs = fresh.filter((m) => m.by === 'them').map((m) => m.text).filter(Boolean);
-    store.recordReply(key, { text: (theirs.length ? theirs.slice(-6).join('\n') : item.snippet) || null, occurred_at: at, precision: item.precision, source: 'detected', confidence: messages ? 'read in the conversation' : 'preview line only' });
+    store.recordReply(key, { login, text: (theirs.length ? theirs.slice(-6).join('\n') : item.snippet) || null, occurred_at: at, precision: item.precision, source: 'detected', confidence: messages ? 'read in the conversation' : 'preview line only' });
     return done('reply');
   }
   // the owner wrote last
   if (p && (sameText(item.snippet, p.text) || messages?.some((m) => m.by === 'me' && sameText(m.text.slice(0, 60), p.text)))) {
-    store.recordSent(key, { ...p, source: 'detected', occurred_at: new Date(at) < new Date(p.at) ? p.at : at, precision: item.precision });
+    store.recordSent(key, { ...p, login, source: 'detected', occurred_at: new Date(at) < new Date(p.at) ? p.at : at, precision: item.precision });
     return done('sent');
   }
   if (!messages && recordedByOwner(key, item)) return done('already recorded');
   if (!messages) return done('not settled: the conversation has not been read', false);
   const theirs = fresh.filter((m) => m.by === 'them').map((m) => m.text).filter(Boolean);
   if (theirs.length) {
-    if (p) store.recordSent(key, { ...p, source: 'inferred', confidence: 'they replied after it was pasted', occurred_at: p.at, precision: 'day' });
-    const r = store.recordReply(key, { text: theirs.slice(-6).join('\n'), occurred_at: fresh.filter((m) => m.by === 'them').at(-1).at ?? at, precision: 'day', source: 'detected', confidence: 'the owner has answered it already' });
+    if (p) store.recordSent(key, { ...p, login, source: 'inferred', confidence: 'they replied after it was pasted', occurred_at: p.at, precision: 'day' });
+    const r = store.recordReply(key, { login, text: theirs.slice(-6).join('\n'), occurred_at: fresh.filter((m) => m.by === 'them').at(-1).at ?? at, precision: 'day', source: 'detected', confidence: 'the owner has answered it already' });
     if (!r.already) return done('reply, already answered by you');
     return done('nothing new');
   }
   const mine = fresh.filter((m) => m.by === 'me').at(-1);
   if (p && mine) { // the pasted text, changed before it was sent
-    store.recordSent(key, { ...p, text: mine.text, drafted: p.text, edited: true, source: 'detected', occurred_at: mine.at ?? at, precision: mine.precision ?? item.precision });
+    store.recordSent(key, { ...p, login, text: mine.text, drafted: p.text, edited: true, source: 'detected', occurred_at: mine.at ?? at, precision: mine.precision ?? item.precision });
     return done('sent, changed before sending');
   }
   if (mine && !['replied', 'meeting', 'client'].includes(o.stage)) {

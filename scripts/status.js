@@ -3,9 +3,9 @@
 import path from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { root } from '../src/settings.js';
+import { settings } from '../src/settings.js';
 
-const base = 'http://127.0.0.1:9340';
+const base = `http://127.0.0.1:${settings.ports.dashboard}`;
 const get = async (p) => {
   try {
     const r = await fetch(base + p, { signal: AbortSignal.timeout(20000) });
@@ -22,7 +22,7 @@ const state = await get('/api/state');
 console.log(`Events system · ${new Date().toLocaleString()}\n`);
 
 if (!ops) {
-  line('Dashboard', 'DOWN (nothing on 9340): start it with  node scripts/conductor.js');
+  line('Dashboard', `DOWN (nothing on ${settings.ports.dashboard}): start it with  npm start`);
   const { problems } = await import('../src/problems.js');
   for (const p of await problems()) line(p.level === 'bad' ? '✖ problem' : '● warning', p.text);
   process.exit(1);
@@ -30,7 +30,8 @@ if (!ops) {
 
 const held = ops.hold && (ops.hold.kinds ?? ['all']).includes('all');
 line('State', ops.cooldown ? `LinkedIn cooldown until ${hm(ops.cooldown.until ?? ops.cooldown)}` : held ? 'ON HOLD' : ops.hold ? `paused: ${(ops.hold.kinds ?? []).join(', ')}` : ops.quiet ? `quiet (${ops.quiet.label}) until ${hm(ops.quiet.until)}` : 'running');
-line('Conductor', ops.runner?.pid ? 'on' : 'OFF');
+line('System', ops.system?.pid ? 'on' : 'served on its own, the system process is OFF');
+for (const l of ops.logins ?? []) line(l.id, `${l.headline}${l.headline !== l.state_label && !l.silent ? ` (${l.state_label.toLowerCase()})` : ''}${l.cause_text ? `: ${l.cause_text}` : ''}${l.do && l.state === 'waiting_for_person' ? `; ${l.do}` : ''}${l.since ? `, since ${hm(l.since)}` : ''}`);
 line('Edge', state ? (state.connected ? 'attached' : `NOT attached${state.attachNote ? ': ' + state.attachNote : ''}`) : 'unknown');
 
 const lock = path.join(homedir(), '.linkedin-browser.lock');

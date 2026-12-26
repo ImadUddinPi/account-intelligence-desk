@@ -3,6 +3,8 @@
 //   · weekly invitations (about 100 on LinkedIn's side): sends from BOTH systems count, combined ceiling SHARED_WEEK
 //   · "invitation limit reached" marker (data/connect-limit.json) and the monthly people-browsing limit marker
 //     (data/people-limit.json): when either system hits one, the other stops too
+// The events system may work through more LinkedIn logins. Only its first one, L1, is the shared account: the others'
+// invitations are never counted here, and their markers are kept in other files (data/logins/<id>/).
 // Read-only: a system only ever writes its own files. A peer folder that is missing or unreadable counts as zero
 // and as no marker. This file is identical in both repos; keep them the same.
 import { readFileSync, existsSync } from 'node:fs';
@@ -11,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { root } from '../settings.js';
 
 export const SHARED_WEEK = 95;
+const SHARED_LOGIN = 'L1';
 const HOME = process.env.USERPROFILE ?? 'C:\\Users\\io';
 /** every folder that drives the account (the system running this code is skipped) */
 export const SYSTEMS = [
@@ -23,13 +26,19 @@ export const peers = () => SYSTEMS.filter((s) => !same(s.root, root));
 const SENT = "('sent','accepted','left_sent','closed')";
 const weekAgo = () => new Date(Date.now() - 7 * 86400000).toISOString();
 
-function sent7d(sysRoot) {
+/** the shared account's invitations in the last 7 days, from one system's database: from its record of sends when it
+ *  keeps one, else from its queue; only the shared login's where rows carry a login (a row without one is the shared login's) */
+export function sent7d(sysRoot) {
   const f = path.join(sysRoot, 'data', 'people.db');
   if (!existsSync(f)) return 0;
   let d;
   try {
     d = new DatabaseSync(f, { readOnly: true });
-    return d.prepare(`SELECT count(*) n FROM connect_queue WHERE state IN ${SENT} AND done_at >= ?`).get(weekAgo()).n;
+    const cols = (t) => d.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+    const mine = (c) => (c.includes('login') ? `AND coalesce(login, '${SHARED_LOGIN}') = '${SHARED_LOGIN}'` : '');
+    const log = cols('invite_log');
+    if (log.length) return d.prepare(`SELECT count(*) n FROM invite_log WHERE voided_at IS NULL AND at >= ? ${mine(log)}`).get(weekAgo()).n;
+    return d.prepare(`SELECT count(*) n FROM connect_queue WHERE state IN ${SENT} AND done_at >= ? ${mine(cols('connect_queue'))}`).get(weekAgo()).n;
   } catch {
     return 0;
   } finally {

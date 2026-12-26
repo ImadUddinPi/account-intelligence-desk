@@ -1,0 +1,21 @@
+{
+  "_help": "Copy to data/logins.json (ignored by git) to add logins. L1 is the login in use today and needs no entry; add one only to label it. A login without a browser block is registered but runs nothing. Added logins take the next free port pairs from 9346. browser.userDataDir must be a folder of its own, outside data/; the holder signs in there themselves. Steps: docs/OPERATIONS.md, 'Adding a login'.",
+  "logins": [
+    { "id": "L1", "label": "First login" },
+    {
+      "id": "L2",
+      "label": "Second login",
+      "enabled": true,
+      "ports": { "api": 9346, "wake": 9347 },
+      "browser": { "attach": "launch", "program": "C:\\Path\\to\\browser.exe", "userDataDir": "C:\\Path\\to\\its\\own\\folder" },
+      "caps": { "perDay": 13, "day": 25, "week": 90, "pagesPerDay": 260 },
+      "quietWindows": null
+    },
+    { "id": "L3", "label": "Third login, no browser yet" }
+  ],
+  "releaseUnsentDays": 14,
+  "releaseClosedDays": 90,
+  "restOthersHours": 24,
+  "ramp": { "startPerDay": 5, "addPerWeek": 5 },
+  "dealFlowDeskConfirmed": false
+}

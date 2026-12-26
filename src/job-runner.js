@@ -7,7 +7,8 @@ import { root } from './settings.js';
 
 const send = (m) => process.send?.(m);
 setInterval(() => send({ mem: process.memoryUsage().rss }), 30000).unref();
-process.once('message', async ({ file, args, trigger, endpoint }) => {
+process.once('message', async ({ file, args, trigger, endpoint, login, tab: opened }) => {
+  process.env.AID_LOGIN = login; // everything this job writes is this login's (src/logins.js)
   const log = (...a) => send({ log: a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ') });
   const out = { done: true, ok: false, result: undefined, error: null };
   let browser = null;
@@ -16,8 +17,12 @@ process.once('message', async ({ file, args, trigger, endpoint }) => {
     const context = browser.contexts()[0];
     const page = context.pages()[0]; // the broker shows the system's own tab first
     if (!page) throw new Error('the broker showed no tab');
+    // the tab the broker opened for this job is the only other one it can see
+    let tab = null;
+    for (let i = 0; opened && i < 50 && !(tab = context.pages()[1]); i++) await new Promise((r) => setTimeout(r, 200));
+    if (opened && !tab) throw new Error('the tab opened for this job did not appear');
     const mod = await import(pathToFileURL(path.resolve(root, file)).href);
-    out.result = await mod.default({ page, h, context, log, args, trigger });
+    out.result = await mod.default({ page, tab, h, context, log, args, trigger });
     out.ok = true;
   } catch (e) {
     out.error = String(e?.message ?? e).split('\n')[0];

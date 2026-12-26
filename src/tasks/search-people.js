@@ -18,6 +18,7 @@ import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
 import { tx } from '../db.js';
+import * as logins from '../logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -378,7 +379,8 @@ export default async ({ page, h, log, args = {} }) => {
   let todo;
   if (args.companies) {
     todo = await cs.companiesFor(args.companies);
-  } else todo = await ps.toVisit(cfg, args.max ?? per);
+  } else todo = await ps.toVisit(cfg, args.max ?? per, logins.must());
+  const work = await fresh('logins/work.js');
   if (!todo.length) return { summary: 'no companies left to read', results: [] };
 
   // safe step: the one policy (hold, pause, limits, quiet, budget, preempted by more urgent work, Stop)
@@ -401,6 +403,8 @@ export default async ({ page, h, log, args = {} }) => {
     }
     for (const [i, c] of todo.entries()) {
       await check();
+      // the login that works the company reads its People tab; one that nobody works yet is given out here
+      if (!args.companies && (await work.assign(c.company_key, logins.must())) !== logins.must()) continue;
       log(`people "${c.name}" (${c.focusPass ? `Focus #${c.focusPass.rank}${c.focusPass.revisit ? ` revisit for ${c.focusPass.missing.join('+')}` : ''}` : `${c.tier}, score ${c.score}`})`);
       let r;
       try {

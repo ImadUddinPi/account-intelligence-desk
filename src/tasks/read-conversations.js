@@ -8,6 +8,7 @@
 import path from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { root } from '../settings.js';
+import * as logins from '../logins.js';
 import { browser, fresh, Stop, Blocked, rand, chance } from '../net-browse.js';
 
 const DAY = 86400000;
@@ -98,14 +99,15 @@ const firstLine = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim
 
 export default async ({ page, h, log, args = {} }) => {
   const cfg = config();
+  const login = logins.must(args.__login, 'the conversations read');
   const mode = args.mode === 'log' ? 'log' : 'read';
   const [ps, talks, store] = await Promise.all([fresh('people-store.js'), fresh('outreach/talks.js'), fresh('outreach/store.js')]);
   const b = await browser('network');
   const startedAt = new Date().toISOString();
-  const last = store.lastRead();
+  const last = store.lastRead(login);
   const baseline = !last;
   store.sync();
-  const save = (rows, complete, stopped) => ps.db.prepare('INSERT INTO conversation_reads (started_at, finished_at, mode, rows, complete, stopped) VALUES (?,?,?,?,?,?)').run(startedAt, new Date().toISOString(), mode, rows, complete ? 1 : 0, stopped);
+  const save = (rows, complete, stopped) => ps.db.prepare('INSERT INTO conversation_reads (started_at, finished_at, mode, rows, complete, stopped, login) VALUES (?,?,?,?,?,?,?)').run(startedAt, new Date().toISOString(), mode, rows, complete ? 1 : 0, stopped, login);
   const items = new Map();
   let stopped = null;
   let reached = false;
@@ -159,15 +161,22 @@ export default async ({ page, h, log, args = {} }) => {
       if (chance(0.1)) await h.pause('read');
     }
     // ---- what it means, one conversation at a time
-    const who = talks.matcher();
+    const who = talks.matcher(login);
     let unsettled = 0;
     const toOpen = [];
     for (const item of items.values()) {
+      item.login = login;
       const m = who(item.name);
-      if (!m) continue;
+      if (!m) {
+        talks.note(item, null); // the name is kept: they may turn out to be someone another login wants to write to
+        continue;
+      }
       if (m.ask) {
-        if (baseline) continue; // old conversations of people who share a name: nothing to ask about yet
         if (talks.ask(item, m.ask)) counts['asked you who it was'] = (counts['asked you who it was'] ?? 0) + 1;
+        continue;
+      }
+      if (!talks.keeps(m.key, login)) { // not on the desk, or held by another login: noted, never opened
+        talks.note(item, m.key);
         continue;
       }
       const need = talks.needsOpening(m.key, item, { baseline });
@@ -239,6 +248,11 @@ export default async ({ page, h, log, args = {} }) => {
     });
   }
 
+  // a conversation this login has with somebody another login holds moves or contests them (src/logins/owner.js)
+  let moved = 0;
+  for (const k of talks.touched) if (ps.owner.reconcile(k, `${login} conversations`)) moved++;
+  talks.touched.clear();
+  if (moved) counts['moved or contested between logins'] = moved;
   const complete = !stopped && reached && items.size > 0;
   save(items.size, complete, stopped ?? (reached ? null : 'did not reach the last read'));
   const what = Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing new';

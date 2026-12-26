@@ -13,6 +13,7 @@ const INDEXES = {
   'people.db': [
     'connect_queue (state, done_at)', 'connect_queue (state, source, not_before)', 'connect_queue (company_key)',
     'people_links (company_key)', 'seen_cards (company_key)', 'outreach (stage, next_due_at)', 'outreach_events (kind, at)', 'vis_hidden (obs_id)',
+    'connect_queue (login, state, done_at)', 'person_owner (login, state)', 'outreach_events (login, kind, at)',
   ],
   'accounts.db': [
     'account_snapshots (company_key, day)', 'account_events (kind, at)', 'signals (type, at)', 'signals (seen_at)', 'orgs (org_key)',
