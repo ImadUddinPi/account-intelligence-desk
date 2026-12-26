@@ -13,8 +13,19 @@ import * as Q from '../control/queue.js';
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const MIN = 60000;
 
+/** two logins turned out to be in conversation with one person: the owner is told once, with the company and both logins */
+export async function tellOverlaps(notify) {
+  if (logins.ids().length < 2) return;
+  const [{ owner }, cs] = await Promise.all([fresh('people-store.js'), fresh('company-store.js')]);
+  for (const x of owner.untold()) {
+    const c = x.company ? (await cs.companiesByKey()).get(x.company)?.name ?? null : null;
+    notify(`${x.labels.join(' and ')} are both in conversation with someone${c ? ` at ${c}` : ''}. Nobody writes to them until you choose who carries on: Outreach, Overlaps.`, true, 'Two logins, one person');
+  }
+}
+
 export async function watch({ say, notify }) {
   if (existsSync(path.join(root, 'data', 'conductor.stop'))) return; // everything is being stopped
+  await tellOverlaps(notify).catch((e) => say(`overlaps: ${e.message}`));
   const state = await fresh('logins/state.js');
   logins.register(Q.db); // a login added to data/logins.json gets its row
   for (const l of logins.all()) {

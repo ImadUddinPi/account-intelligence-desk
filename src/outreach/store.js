@@ -360,6 +360,7 @@ export async function list({ login = null } = {}) {
   const owner = owners();
   const view = acting(login);
   const lockFacts = ps.owner.locker();
+  const flags = ps.owner.flagsFor();
   const several = logins.ids().length > 1;
   const pastes = new Map(db.prepare(`SELECT person_key, pasted_at, draft_ref FROM outreach_channel WHERE channel = 'linkedin' AND pasted_at IS NOT NULL`).all().map((r) => [r.person_key, r.pasted_at]));
   const c = cfg.cadence ?? {};
@@ -389,6 +390,7 @@ export async function list({ login = null } = {}) {
       pasted_at: pastes.get(o.person_key) ?? null,
       login: holder,
       holder: lf.holder ? { ...lf.holder, contested: !!lf.contested } : null,
+      flags: (flags.get(o.person_key) ?? []).map((f) => ps.owner.flagText(f)),
       // connected to the login that would write; another login's connection does not let this one send
       connected: (ans?.state === 'connected' && ans.row.login === holder) || !!by?.has(holder),
       next_step: nextStep,
@@ -657,9 +659,17 @@ export async function list({ login = null } = {}) {
   const posts = psig ? psig.toComment({ max: cfg.queue?.commentPosts ?? 5, blocked: (key) => !!suppressed(key), blockedCompany: (key) => coBlocked.has(key) }) : [];
   return {
     at: now(), synced, cadence: cfg.cadence, cap: capInfo, lint: cfg.lint ?? {}, contacts: rows, stats: stats(),
-    queue, queues, reader, readers, view, drafts: draftsLeft(byKey), paused, ask, posts, replyLines: cfg.replyLines ?? {},
+    queue, queues, reader, readers, view, drafts: draftsLeft(byKey), overlaps: several ? await overlapsHere(byKey) : [], logins: logins.all().map((l) => ({ id: l.id, label: l.label })), paused, ask, posts, replyLines: cfg.replyLines ?? {},
     referrals: db.prepare('SELECT * FROM outreach_referrals WHERE done_at IS NULL ORDER BY at').all().map((x) => ({ ...x, by: byKey.get(x.person_key)?.person.name ?? x.person_key, account: byKey.get(x.person_key)?.account?.name ?? null })),
   };
+}
+
+/** the overlaps between logins, with the company's name (src/logins/owner.js) */
+async function overlapsHere(byKey) {
+  const list = ps.owner.overlapList();
+  if (!list.length) return list;
+  const companies = await (await fresh('company-store.js')).companiesByKey();
+  return list.map((x) => ({ ...x, company: byKey.get(x.key)?.account?.name ?? companies.get(x.company)?.name ?? null }));
 }
 
 /** messages that may still lie in the chat box of a login that no longer writes to the person: to be deleted there by hand */

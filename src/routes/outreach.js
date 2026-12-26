@@ -51,6 +51,13 @@ export async function handle({ req, res, url, sendJson }) {
     const r = (await fresh('outreach/talks.js')).answer(Number(b.id), b.key || null);
     return sendJson(r.ok ? 200 : 400, r);
   }
+  // the owner's choice about a person two logins are linked to (src/logins/owner.js settle)
+  if (url.pathname === '/api/outreach/overlap' && req.method === 'POST') {
+    const b = await readBody(req);
+    const { owner } = await fresh('people-store.js');
+    const r = owner.settle(String(b.key ?? ''), String(b.action ?? ''), b.login || null);
+    return sendJson(r.ok ? 200 : 400, r);
+  }
   if (url.pathname === '/api/outreach/scorecard') return sendJson(200, await (await fresh('outreach/scorecard.js')).scorecard());
   // modules both pages load; rules.js and evidence.js are the same files the server uses
   const mod = { '/outreach-rules.js': 'rules.js', '/outreach-evidence.js': 'evidence.js', '/outreach-evidence-ui.js': 'evidence-ui.js', '/outreach-client.js': 'client.js' }[url.pathname];

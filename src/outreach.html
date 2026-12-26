@@ -196,6 +196,11 @@ function renderQueue(list) {
   for (const x of data.drafts) notes.push(`<div class="note-line w">A message to <b>${esc(x.name)}</b> may still be in the chat box of ${esc(x.label)}: ${esc(x.why)}. Delete it there. <button class="b" data-draft="${esc(x.key)}" data-from="${esc(x.login)}">Deleted</button></div>`);
   if (data.reader.offline) notes.push(`<div class="note-line w">${data.reader.last_ok ? `Reply reader offline since ${day(data.reader.last_ok)}` : 'Your conversations have not been read yet'}: follow-ups wait, first messages do not. Check LinkedIn for replies yourself.</div>`);
   const asks = data.ask.map((x) => `<div class="row"><div><b>${esc(x.name)}</b> <span class="mute">${x.last_by === 'them' ? 'wrote' : 'got a message from you'} ${day(x.last_at)}</span><div>${esc(x.snippet)}</div><div class="mute">More than one of your connections has this name. Who is it?</div></div><div class="act">${x.candidates.map((p) => `<button class="b" data-who="${x.id}" data-person="${esc(p.key)}" title="${esc(p.title)}">${esc(p.company || p.title.slice(0, 40) || p.key)}</button>`).join('')}<button class="b" data-who="${x.id}" data-person="">None of them</button></div></div>`).join('');
+  // a person several logins are linked to: what each of them has, and the owner's choice
+  const lap = (x) => `<div class="row"><div><b>${esc(x.name)}</b> <span class="mute">${esc(x.company ?? x.headline.slice(0, 80))}</span>${x.contested ? ' <span class="chip w">nobody writes until you choose</span>' : ''}<div>${x.flags.map((f) => esc(f.text)).join(' · ')}</div><div class="mute">${x.links.map((l) => `${esc(l.label)}: ${l.has.map((h) => `${h.what}${h.at ? ` ${day(h.at)}` : ''}`).join(', ')}${l.by_name ? ' (matched by name)' : ''}`).join('<br>')}${x.holder ? `<br>${x.contested ? 'Held until now by' : 'Held by'} ${esc(x.holder.label)}: ${esc(x.holder.why)}` : ''}</div></div>
+    <div class="act" style="justify-content:flex-end">${data.logins.map((l) => `<button class="b" data-lap="give" data-login="${esc(l.id)}" data-person="${esc(x.key)}">${x.holder?.login === l.id ? 'Keep with' : 'Give to'} ${esc(l.label)}</button>`).join('')}${x.links.filter((l) => l.by_name).map((l) => `<button class="b" data-lap="different" data-login="${esc(l.login)}" data-person="${esc(x.key)}" title="The conversation of ${esc(l.label)} is with somebody else of the same name">Not the same person (${esc(l.label)})</button>`).join('')}${x.holder && !x.contested ? `<button class="b" data-lap="release" data-person="${esc(x.key)}" title="No login holds them: the next one that wants to write may">Release</button>` : ''}</div></div>`;
+  const urgent = data.overlaps.filter((x) => x.contested);
+  const laps = data.overlaps.filter((x) => !x.contested);
   const paused = data.paused.map((x) => `<div class="row"><div><b>${esc(x.account)}</b> <span class="mute">${esc(x.by)} replied ${ago(x.at)}</span><div class="mute">${x.n} ${x.n === 1 ? 'colleague is' : 'colleagues are'} paused: ${esc(x.names.join(', '))}</div></div><div class="act"><button class="b" data-pause="release" data-account="${esc(x.account_key)}">Write to them too</button><button class="b" data-pause="keep_paused" data-account="${esc(x.account_key)}">Keep paused</button></div></div>`).join('');
   const refs = data.referrals.map((x) => `<div class="row"><div><b>${esc(x.name)}</b><div class="mute">${esc(x.by)}${x.account ? ` at ${esc(x.account)}` : ''} said to talk to them</div></div><div class="act"><button class="b" data-ref="${x.id}">Done</button></div></div>`).join('');
   const posts = data.posts.map((p) => `<div class="row"><div><b>${esc(p.name)}</b> <span class="mute">${esc(p.headline.slice(0, 90))}</span><div>${esc(p.text)}</div><div class="mute">${p.age_days === 0 ? 'today' : `${p.age_days} days ago`}</div></div><div class="act"><a class="b" href="${esc(p.url)}" target="_blank" rel="noopener">Open post</a><button class="b" data-comment="${esc(p.post_key)}" data-person="${esc(p.key)}">Done</button></div></div>`).join('');
@@ -212,6 +217,7 @@ function renderQueue(list) {
     notes.join(''),
     replies.length ? box('Replies to answer', replies.map(replyCard).join('')) : '',
     asks ? box('Who was this?', wrap(asks)) : '',
+    urgent.length ? box('Two logins, one person', wrap(urgent.map(lap).join('')), 'both are in conversation with them') : '',
     paused ? box('A colleague replied', wrap(paused)) : '',
     due[0].length ? box('First messages, overdue', cards(due[0])) : '',
     due[1].length ? box('First messages', cards(due[1])) : '',
@@ -222,6 +228,7 @@ function renderQueue(list) {
     refs ? box('People you were pointed to', wrap(refs)) : '',
     fold('later', later.length, `more, over today's ${Q.perDay}`, small(later, (c) => `${STEP[c.next_step] ?? 'message'} planned for ${day(c.planned_for)}`)),
     fold('held', held.length, 'held', small(held, until)),
+    fold('laps', laps.length, laps.length === 1 ? 'overlap between logins' : 'overlaps between logins', wrap(laps.map(lap).join(''))),
     fold('other', q('other').length, 'held by another login', `<div class="card" style="display:block">${q('other').map(away).join('')}</div>`),
     fold('nocopy', nocopy.length, 'with no message written', small(nocopy, (c) => esc(c.no_copy ?? ''))),
     fold('unsure', unsure.length, 'not confirmed as connections', small(unsure, () => 'their invitation left the Sent page, but nothing shows they accepted')),
@@ -469,6 +476,8 @@ document.addEventListener('click', (e) => {
   if (rf) return act('referral_done', { id: rf.dataset.ref });
   const dl = e.target.closest('[data-draft]');
   if (dl) return send('/api/outreach/act', { key: dl.dataset.draft, action: 'draft_deleted', from: dl.dataset.from });
+  const lp = e.target.closest('[data-lap]');
+  if (lp) return send('/api/outreach/overlap', { key: lp.dataset.person, action: lp.dataset.lap, login: lp.dataset.login });
   const cm = e.target.closest('[data-comment]');
   if (cm) return send('/api/outreach/act', { key: cm.dataset.person, action: 'comment_done', post_key: cm.dataset.comment });
   const cl = e.target.closest('button[data-claim]');
