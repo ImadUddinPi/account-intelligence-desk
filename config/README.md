@@ -16,6 +16,7 @@ When you add a top-level key, add it to `KNOWN` in `src/config-check.js` and to 
 | `people-searches.json` | People search at company pages, daily page budget, daily invitation fill, acceptance check | `src/tasks/search-people.js`, `src/tasks/connect-people.js` |
 | `company-searches.json` | Company discovery queries (terms by geography) | `src/company-plan.js` |
 | `visibility.json` | Network visibility experiment and connect strategy | `src/tasks/visibility-*.js` |
+| `logins.example.json` | The shape of `data/logins.json`: the LinkedIn logins, their browsers, limits and the release, rest and ramp settings (`docs/OPERATIONS.md`, Several LinkedIn logins) | `src/logins.js` |
 | `outreach.json` | Generic message wordings, groups, hooks, lint rules (account copy in `data/copy/` wins) | `src/outreach/*` |
 | `post-searches.json`, `searches.json` | Posts and jobs searches (both off in `work.json`) | posts/jobs tasks |
 | `registry.json`, `named-targets.json`, `dossier-claims.json` | Per-client research (gitignored); `*.example.json` show the shape | registry lane, named-targets, verify-claims |

@@ -45,11 +45,12 @@ An **account brief** at `/accounts/brief?key=company/<name>`:
 
 ```mermaid
 flowchart TB
-    subgraph Browser[Your Edge, signed in]
+    subgraph Browser[A signed-in browser per LinkedIn login]
         T[One dedicated tab]
     end
-    Bridge[bridge.js<br/>CDP connection + job runner<br/>:9341 API · :9340 dashboard] --> T
-    Conductor[conductor.js<br/>timetable · queue · policy] --> Bridge
+    System[conductor.js --system<br/>dashboard :9340 · lanes] --> Conductor
+    Bridge[broker.js, one per login<br/>CDP connection + job runner] --> T
+    Conductor[conductor.js --login, one per login<br/>timetable · queue · policy] --> Bridge
     Policy[control/policy.js<br/>hold · quiet · budgets · cooldown] --> Conductor
     Web[web-assets.js<br/>own-site reader, headless] --> DB[(SQLite stores)]
     Lanes[Search · Edge · Registry lanes<br/>no browser] --> DB
@@ -58,8 +59,9 @@ flowchart TB
     Clay[Clay lane<br/>gtm-workflows] -. lookalike sourcing .-> DB
 ```
 
-- **Bridge** (`src/bridge.js`): holds the CDP connection to Edge and runs one task at a time in a dedicated tab, recovering if the tab is closed.
-- **Conductor** (`scripts/conductor.js`): the only process that starts browser work. It queues batches in turns, plans the day's invitations with the allocator, and resumes after sleep or restart.
+- **Broker** (`src/broker.js`), one per login: holds the CDP connection to that login's browser and runs one task at a time in a dedicated tab.
+- **Worker** (`scripts/conductor.js --login`), one per login: the only process that starts work in its browser. It queues batches in turns, plans the day's invitations with the allocator, and resumes after sleep or restart. The system process (`--system`) serves the dashboard, runs the research lanes and restarts a worker that has gone.
+- **Several LinkedIn logins** (`src/logins/`): each person is held by one login, so two colleagues never approach the same contact. Overlaps are listed for the owner to settle.
 - **Control plane** (`src/control/`): one policy answers "may this kind of work run now, and why not". The dashboard shows the queue and the reason for every wait.
 - **Lanes** (`src/accounts/`): collectors for LinkedIn pages, the company's own website, web search, technology and email set-up, page changes, jobs text and company registers.
 - **Stores**: SQLite files for companies, people, accounts, research and the control queue.
@@ -92,8 +94,7 @@ Requires Windows, Node 22.5 or newer (`node:sqlite`), Microsoft Edge stable, and
 ```bash
 npm install
 # in Edge: edge://inspect/#remote-debugging -> tick "Allow remote debugging for this browser instance"
-npm run bridge                 # attaches once; click Allow in Edge
-node scripts/conductor.js      # starts the queue (or: npm run autostart:install)
+npm start                      # starts everything; click Allow in Edge   (stop: npm run stop, at logon: npm run autostart:install)
 # dashboard: http://127.0.0.1:9340/    accounts: http://127.0.0.1:9340/accounts
 ```
 
@@ -109,9 +110,10 @@ Pause or resume everything from the dashboard, or `node scripts/pause.js on|off`
 
 | Path | What |
 |---|---|
-| `src/` | bridge, browser driver, stores, control plane, account intelligence, dashboard pages |
+| `src/` | broker, browser driver, stores, control plane, account intelligence, dashboard pages |
 | `src/accounts/` | pool, tiers, allocator, signal lanes, ICP engine, brief and digest |
 | `src/control/` | policy, queue, invitation and page allowances |
+| `src/logins/` | several LinkedIn logins: state, worker, who holds a person, first run |
 | `src/tasks/` | the units of browser work (search, read, accept-check, invite) |
 | `scripts/` | conductor, website lane, research runners, one-off tools |
 | `config/` | pacing, timetable, allowances, ICP rules, search plans |

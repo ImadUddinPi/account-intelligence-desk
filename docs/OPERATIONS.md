@@ -7,9 +7,9 @@ or schedule later) and paces itself with random and occasionally awkward delays.
 ## One-time per Edge session
 
 1. In Edge open `edge://inspect/#remote-debugging` and tick **Allow remote debugging for this browser instance**.
-2. `npm run bridge` — attaches once and stays attached. Click **Allow** in Edge when it asks.
+2. `npm start` starts the system; it attaches once and stays attached. Click **Allow** in Edge when it asks.
 
-Edge asks for approval on every new connection, which is why everything goes through the long-lived bridge.
+Edge asks for approval on every new connection, which is why everything goes through one long-lived connection process per login (`src/broker.js`). An added login's browser has a folder of its own and does not ask.
 
 Downloads: by default, Playwright redirects every download of the attached Edge into `%TEMP%\playwright-artifacts-*` under random names, and deletes them when it disconnects. To prevent that, `src/browser.js` hands downloads back to Edge's own setting (normally `Downloads`) on every attach. `POST /api/ops/downloads-default` does the same on the live connection, and the fill loop repeats it every 20 minutes.
 
@@ -17,7 +17,9 @@ Downloads: by default, Playwright redirects every download of the attached Edge 
 
 | Command | What it does |
 | --- | --- |
-| `npm run bridge` | Start the bridge on `127.0.0.1:9341` (holds the Edge connection) |
+| `npm start` | Start everything: the system process (dashboard, research, backup) and a worker for each login. What already runs is left alone |
+| `npm run stop` | Stop everything at the next safe step. The browsers stay open; queued work, pauses and limits are kept |
+| `npm run status` | One screen: state of every login, limits, what waits and what is wrong |
 | `npm run walkthrough` | Exercise every control once and write `data/walkthrough-report.json` |
 | `node scripts/run.js <file>` | Run any task/snippet module through the bridge |
 | `npm run check` | Direct attach test, lists open tabs (triggers its own Allow prompt) |
@@ -30,7 +32,7 @@ Downloads: by default, Playwright redirects every download of the attached Edge 
 | Timetable | `config/plan.json`: local times and days, random jitter per run, and missed runs still fire within the grace window. The conductor queues each run. `config/schedule.json`, the bridge's own scheduler, is kept empty |
 | Conductor | `scripts/conductor.js`, started at logon (`npm run autostart:install`). It is **the only thing that starts browser work**: one queue, one policy, and long tasks give way to more urgent work at their safe steps. See below |
 | Command | `npm run search` (all enabled) or `node scripts/run.js src/tasks/run-searches.js "{\"only\":\"name\"}"` |
-| Autostart | `npm run autostart:install` starts the bridge hidden at every Windows logon (`autostart:remove` undoes it) |
+| Autostart | `npm run autostart:install` starts the whole system hidden, a minute after every Windows logon (`autostart:remove` undoes it) |
 
 Searches live in `config/searches.json`. Run records go to `data/runs/<date>.jsonl` and `data/history.jsonl`.
 
@@ -271,7 +273,7 @@ http://127.0.0.1:9340/accounts. Design: `docs/design/account-coverage.md`; Phase
 http://127.0.0.1:9340/outreach (design: `docs/design/outreach-desk.md`, settings: `config/outreach.json`, read fresh). You send every message yourself.
 
 - **The day's queue**, top to bottom: replies to answer, accounts paused by a colleague's reply, overdue first messages, first messages, follow-ups, posts worth a comment. At most `queue.perDay` (12) messages a day; replies are never limited.
-- **Copy & open chat** asks the gate once more, copies the text and puts it in the chat box. You press Send. The contact then waits under "In a chat box" until the conversation reader sees it went out, or you click Mark sent; after 3 working days unseen it is due again.
+- **Copy & open chat** asks the gate once more, then queues the paste for the login that holds the person: that login's browser opens the chat in a new tab and the text goes into its box. The text is copied only when that browser can take it. While a batch runs the paste waits for its next safe step. You press Send. **Open chat** does the same without a text. The contact then waits under "In a chat box" until the conversation reader sees it went out, or you click Mark sent; after 3 working days unseen it is due again.
 - **Replies** stop everything to that person until you say what kind it is: Interested, Not now (with a date if they gave one), Away (with their return date), Talk to someone else (with the name), Wrong person, Do not contact. Colleagues at the account wait until you release them.
 - **Write from `/campaign`:** pick an account, read the message, hover an underlined phrase to see its source, approve, then Copy and open chat. You press Send in LinkedIn.
 - **Held for an unknown employer:** open their profile, then click "They work here" or "They don't". Organisers with another name go in `allocator.organisers` in `config/accounts.json`.
@@ -285,16 +287,65 @@ Reads behind it (both need the system running):
 - **Connections, to the end:** task `src/tasks/network-inventory.js`, args `{ "mode": "full" }`, weekly by itself. Only a complete read can call an invitation not accepted.
 - **Conversations:** task `src/tasks/read-conversations.js`, every 3 hours from 8 to 20 and 20 to 40 minutes after a paste, once `conversations.enabled` is true in `config/accounts.json`. Run it first with `{ "mode": "log" }`: it records nothing on the desk and writes `data/conversations-log.json`. Opening a conversation clears LinkedIn's unread mark; the reply is then on the desk. When no good read exists for 36 hours, follow-ups wait and the desk says so.
 
+## Several LinkedIn logins
+
+The system can work through more than one LinkedIn login. `L1` is the first one, on your own Edge. Added logins (`L2`, `L3`, ...) belong to colleagues, who sign in themselves, each in a separate browser on this computer. They are listed in `data/logins.json` (private, ignored by git; example: `config/logins.example.json`). Without that file there is only `L1` and nothing below shows on the pages.
+
+**One person, one login.** Whoever invites, connects with or writes to a person first holds them. For every other login the person is grey, with who holds them, why and since when, and no buttons; the system refuses invitations, pastes and "Mark sent" from the others.
+
+- Only a conversation moves somebody who is held. When two logins are in conversation with one person, nobody writes until you choose; a login they wrote to last may still answer.
+- The system learns of a message written by hand in LinkedIn when it next reads that login's conversations: every 3 hours between 8 and 20. Until then it cannot know. When another login is linked to a person and its conversations have not been read for 36 hours, the desk asks you to confirm before it pastes.
+- A planned invitation that is cancelled, fails or stays unsent for 14 days lets the person go; one that closed without an answer does so after 90 days (`releaseUnsentDays`, `releaseClosedDays` in `data/logins.json`; 0 = never).
+- A company is worked by one login at a time. Change it on Accounts, in the company's details.
+
+**Overlaps** (Outreach page) lists everybody that more than one login is linked to, with what each one has. Your choices: keep with or give to a login, release, or "not the same person" when a conversation was matched by name only. A settled entry comes back only when a login's link to the person changes. When you move somebody whose message still lies in a chat box, the desk tells you to delete that draft.
+
+**Cards** (Operations page) show each login's state, work, limits and reads. The choice at the top right of every page shows one login alone.
+
+| State | What it means | Who acts |
+| --- | --- | --- |
+| Ready | works by its plan | nobody |
+| Starting | its worker or browser connection is coming up | nobody |
+| Waiting for a person | the card says why: click Allow in Edge, sign in, answer LinkedIn's check, confirm the account | you or the holder, then **Try again** where it is shown |
+| Browser closed | opened again by itself (`L1`: after two minutes) | nobody |
+| Offline | carries on when the internet is back | nobody |
+| Cooling down | LinkedIn showed a limit, or another login was restricted | nobody; **Lift the rest** ends a rest caused by another login |
+| First run | an added login reads before it acts | the holder confirms the account |
+| Paused | your choice; stays through restarts | **Resume** |
+| No signal | its worker has not been heard from for two minutes | nobody; the system process starts a stopped worker again, three times in half an hour at most |
+| No browser | registered only | see below |
+
+Pause one login: **Pause** on its card, or `node scripts/now.js hold --login L2` (`resume --login L2`). The others carry on. **Hold background work** stops all of them.
+
+When LinkedIn restricts one login, the others rest for 24 hours (`restOthersHours`). Nobody gets past a sign-in, a code or a CAPTCHA except the holder.
+
+### Adding a login
+
+1. Make an empty folder for its browser, outside this project.
+2. Copy `config/logins.example.json` to `data/logins.json` when that does not exist yet, and add a block for the login like the one shown for `L2` there: `id`, `label`, `ports` (`api` and `wake`: 9346 and 9347 for `L2`, 9348 and 9349 for `L3`, and so on) and `browser` with `"attach": "launch"` and `userDataDir` (the folder, with `\\` for each backslash). `browser.program` is needed only for a browser other than Edge. `npm run config:check` says what is missing.
+3. Within half a minute the system opens that browser. Nothing has to be restarted. The holder signs in to LinkedIn there. Always let the system open this browser: opened by hand it cannot be reached, and the card says so.
+4. On the login's card click **Try again**. It opens the holder's own profile and shows whose account it is. Check it and click **This is the right account**. If somebody else is signed in later, the login stops and says so.
+5. It then reads, one after the other, all connections, the sent invitations and the conversations. A read that stops short is tried again after an hour. With a long list this can take days; **Start with what was read** lets it begin earlier, and the card keeps a note of that.
+6. Look at **Overlaps** and settle what appeared.
+7. Invitations also wait for `"dealFlowDeskConfirmed": true` in `data/logins.json`. Set it when the `deal-flow-desk` project has the same `src/control/shared-account.js` as this one, which counts only `L1`'s invitations.
+8. It starts at 5 invitations a day and adds 5 each week up to its limit (`ramp`). Limits of its own go under `caps`.
+
+To take a login out of use, set `"enabled": false`. The people it holds stay held until you give them to another login or release them.
+
+### The databases and their backups
+
+`scripts/migrate-logins.js` brought the data to the form this needs (schema 3). `--figures` prints the figures it compares and changes nothing. A process refuses to start on data of another schema. Before each step it saved the five databases in `data/backups/pre-logins-<step>-<time>/`. To go back: `npm run stop`, delete the `-wal` and `-shm` files of these databases in `data/`, copy the backup over them, and check out the code of that time (step 2: commit f8f311f, step 3: commit 6d7966e). Everything recorded since is lost.
+
 ## Control plane: who starts browser work (design: `docs/design/control-plane.md`)
 
-- **One conductor** (`scripts/conductor.js`, log `data/control.log`, stop: create `data/conductor.stop`). It is the only process that starts browser work. Every ~20 s it:
+- **One worker per login** (`scripts/conductor.js --login L1`) and **one system process** (`--system`: dashboard, research lanes, backup, and it starts a worker that has gone). `npm start` starts them, `npm run stop` ends them, both write to `data/control.log`. A login's browser work is started only by its worker. Every ~20 s a worker:
   - adds due work to the queue (`data/control.db`):
     - timetable entries (`config/plan.json`);
     - the next due invitation, picked in this order: your clicks, then the approved network plan, then the daily fill;
     - background batches;
     - Do-now requests;
   - starts the most urgent item the policy allows;
-  - keeps the bridge and Edge up, and re-plans the daily fill.
+  - keeps its browser connection and browser up, writes down the login's state, and re-plans the daily fill.
 - **Priorities** (lower runs first):
 
   | Priority | Work |
@@ -306,7 +357,7 @@ Reads behind it (both need the system running):
   | 50 | batches |
   | 90 | posts |
 
-- **One policy** (`src/control/policy.js`) decides whether a kind of work may run now. It checks, in order: off the agenda, Hold or pause, LinkedIn cooldown, limits, quiet window, page budget, the invitation caps and the minimum gap between invitations, then the running item's stop flag.
+- **One policy** (`src/control/policy.js`) decides whether a kind of work may run now. It checks, in order: the login's account, first run and pause, a rest, Hold or a paused kind, LinkedIn cooldown, limits, quiet window, page budget, the invitation caps and the minimum gap between invitations, then the running item's stop flag.
   - Kinds: `invite`, `people`, `companies`, `posts`, `jobs`, `network`, `assets`, `person-posts` (posts by people at the 50 Focus accounts, `src/tasks/read-person-posts.js`; named profiles, `src/tasks/read-profiles.js`), `adhoc`.
   - Tasks ask it at every safe step, so a long batch stops cleanly when it's held, when Stop is pressed, or when something at least 20 priority points more urgent is due (an invitation, a scheduled check). Its progress is already stored, and it carries on after the urgent item.
   - Display code (the Operations page, the people page) may still read the pacing primitives directly to show state. Decisions go through the policy.
@@ -318,15 +369,14 @@ Reads behind it (both need the system running):
   - The Operations page shows today's targets, the catch-up, the invitation gap and the monthly pace.
 - **One definition of invitation states, counts, caps and spacing** (`src/control/invitations.js`). No other file lists `connect_queue` states.
 - **Invitations sent in place:** an invitation for someone whose card is on the People tab that's already open is sent there, under the same policy, to save a page view.
-- **The bridge is unchanged.** It only runs what the conductor starts, plus manual `node scripts/run.js`.
-- **Rolling back:** see `scripts/retired/README.md`.
+- **Browser lock:** while a job of `L1` runs, `~/.linkedin-browser.lock` names this system, so `deal-flow-desk` keeps out, and the other way round.
 
 ## Pause / resume
 
 **Do something now** (`scripts/now.js`, log `data/now.log`): queues the job at the top. The running work stops at its next safe step, the job runs, and the rest carries on. Progress is kept in the stores, so resuming carries on where it stopped.
 
 - `node scripts/now.js run <task-file> [jsonArgs]`: runs the job now, even during a Hold, then everything resumes. Add `--hold` to hold everything else afterwards.
-- `node scripts/now.js hold` / `resume` / `status`. Hold stops everything, scheduled jobs included. Resume puts back any pause that was in place before the Hold.
+- `node scripts/now.js hold` / `resume` / `status`; with `--login L2` for that login alone. `retry --login L2` after its holder signed in, `lift --login L2` to end a rest. Hold stops everything, scheduled jobs included. Resume puts back any pause that was in place before the Hold.
 - **Stop current job** on the Operations page (`POST /api/ops/stop`) ends the job running in the browser at its next page action, for example a job sweep. Its browser calls fail with "stopped by you" until the bridge is idle, and then they're restored. No restart is needed.
 - The job gets `ignoreQuiet: true` unless its args say otherwise. Any task module works, including a one-off snippet in `scripts/dev/`.
 

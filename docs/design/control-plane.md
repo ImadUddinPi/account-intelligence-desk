@@ -1,6 +1,23 @@
 # One control plane: architecture review and the refactor to do first
 
-Status: **implemented 2026-11-21** (`src/control/`, `scripts/conductor.js`, `config/plan.json`). The old runner and fill loop are in `scripts/retired/`.
+Status: **implemented 2026-11-21** (`src/control/`, `scripts/conductor.js`, `config/plan.json`). The old runner and fill loop are in `scripts/retired/`. Since 2026-12-26 it runs per login; section 0 describes that, the sections after it the step before.
+
+## 0. Several logins (2026-12-26)
+
+| Process | Started by | Does |
+| --- | --- | --- |
+| System process `scripts/conductor.js --system` | `npm start`, autostart | dashboard (9340), research lanes, backup, nightly releases; starts a login's worker when its process is gone |
+| Worker `scripts/conductor.js --login L1` | `npm start`, the system process | one login's queue, plan, state and browser |
+| Broker `src/broker.js` | its worker | the one connection to that login's browser; one job at a time, each in its own process |
+
+- **Ports:** `L1` keeps 9341 (jobs) and 9342 (wake). Added logins take pairs from 9346.
+- **Which login acts** is `AID_LOGIN`, set by a worker for itself, its broker and every job. The system process has none, so there each act names its login. Nothing falls back to `L1`: a write that belongs to a login throws without one (`src/logins.js` `must`).
+- **Files:** `L1`'s markers stay in `data/`; an added login's are in `data/logins/<id>/`. No login writes another's.
+- **State** is in `control.db`, tables `logins` and `login_events` (`src/logins/state.js`). The owner's pause is `desired`, what the worker sees is `state` with a cause and since when.
+- **Who may contact a person** is in `people.db`, table `person_owner`; `src/logins/owner.js` is its only writer after the migration. It is checked when an invitation is queued, again in the same transaction that starts sending it, by the message gate, and once more by the paste itself.
+- **Recovery:** a job that was cut off is closed as "interrupted" and planned again. An invitation that was being sent stays `sending` until the Sent page has been read: there it counts as sent, otherwise it is queued again, three times at most. A restarted worker follows a job its broker still runs.
+- **An added login** proves its account after every start, reads before it acts, and starts slowly (`src/logins/first-run.js`).
+- **Files that load once** and need a restart: `scripts/conductor.js`, `scripts/start.js`, `src/{broker,web-host,settings,logins,proc,cdp-endpoint,ws-server,node-flags,state,stamp,db}.js`, `src/control/queue.js`, `src/routes/util.js`. Everything else is picked up within a pass; `data/deploy.hold` keeps the running code until it is removed. Browser jobs read their files from disk at every start, also under a deploy hold.
 
 ## 1. The system as it runs today
 

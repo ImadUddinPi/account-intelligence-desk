@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: several LinkedIn logins (docs/plans/2026-12-25-1951-feat-several-linkedin-logins-plan.md, 2026-12-26)
+The system can work through two to five LinkedIn logins, and no person is approached by more than one. With one login everything looks and counts as before. How to use it: `docs/OPERATIONS.md`, Several LinkedIn logins.
+- **Data (U1 to U4):** every act and observation carries its login; connections, invitations, conversations, limits, pace and markers are per login. `data/logins.json` lists the logins, `scripts/migrate-logins.js` brings older data along with a backup before each step.
+- **Processes (U5 to U7):** a system process and one worker per login, started by `npm start`, ended by `npm run stop`. Each login is paused, limited and recovered alone, and its state is written down and shown.
+- **One holder per person (U8 to U10):** `src/logins/owner.js`. Invitations, pastes and "Mark sent" are refused for every other login. Overlaps are listed on Outreach with the owner's choices.
+- **Pages (U11):** a card per login on Operations, a login filter on every page, holders and flags on rows, the working login of a company, a scorecard line per login.
+- **Copy and open chat** is now queued work of the login that holds the person: it opens its own tab and waits for a running batch to reach a safe step. Pages no longer contain chat addresses.
+- **An added login (U12)** shows which account is signed in, waits for confirmation, reads its connections, sent invitations and conversations, and then starts at 5 invitations a day.
+- **Full connections read:** the number of scroll rounds follows the length of the list. 150 rounds had stopped at 454 of 475, so no read ever counted as complete.
+- **Not tried yet:** a real second browser (confirming its account, its first reads, a paste there, a covered window), and `deal-flow-desk` with the new `src/control/shared-account.js`.
+
 ## Unreleased: campaign workspace and sources (2026-12-24)
 - **Campaign page** (`src/campaign.html`, data from `src/outreach/campaign.js`): accounts grouped by what to do next, the message with Approve, Copy and open chat, Mark sent and Edit, follow-ups, and the offer with reply lines. Keys: `j`, `k`, `/`.
 - **Sources:** every fact in a message is underlined; hover, focus or tap shows the claim, the quote, the page and the date, with "I checked this" (`src/outreach/evidence.js`, `evidence-ui.js`; also on Outreach). `src/outreach/client.js` holds the send steps both pages share.

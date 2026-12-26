@@ -77,6 +77,14 @@ wording" falls back to the templates below. An account with `hold` shows a block
   left without a value fails the lint, so the draft is never shown with a blank.
 - Lint: length, ends with a question (opener), no links in the opener, no unfilled placeholder.
 
+## Several logins: the lock and the paste (2026-12-26)
+
+- `gate()` asks the lock between logins before every other hold: `other_login` (another login holds the person, or has an unsettled conversation under the same name) and `contested` (two logins are in conversation with them). Neither can be forced, on the desk or by "Mark sent". A login a contested person wrote to last may still answer.
+- `other_stale` is the one hold the owner may pass, by a confirmation that names the login: another login is linked to the person and its conversations were not read within `replyCheckStaleHours`.
+- A paste is a work item of the holding login (`src/outreach/paste.js`, priority 10, source `paste`). It follows that login's pause, hold, cooldown and first run. The broker opens the chat, and `src/tasks/fill-chat.js` writes only into that tab, asks the gate once more, and records the paste itself. An item older than an hour is dropped.
+- Pages never get a chat address. `list({ login })` answers for the login that looks; `lock` on a row means no buttons.
+- When the holder changes, a waiting paste is cancelled and an open one closed; the event `draft_left` shows the reminder to delete the draft until it is answered with `draft_deleted`.
+
 ## Page
 
 `/outreach`:
@@ -97,6 +105,9 @@ wording" falls back to the templates below. An account with `hold` shows a block
 - `POST /api/outreach/act {key, action, text?, template?, variant?, note?, days?}`
   - Actions: `sent`, `replied`, `meeting`, `client`, `notnow`, `skip`, `snooze`, `reopen`, `note`, `redraft` (with `variant`).
 - `GET /api/outreach/count`: the number to message, for the nav badge.
+- `POST /api/outreach/fill {key, text?, login?, pass?, ...draft}` queues a paste, or only opens the chat without a text; `GET /api/outreach/paste?id=` waits for its result; `GET /api/outreach/gate?key=` answers without doing anything.
+- `POST /api/outreach/overlap {key, action: give | release | different, login?}` settles an overlap between logins.
+- Every `GET` takes `?login=`.
 
 ## Later stages (same record)
 
