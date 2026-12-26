@@ -63,9 +63,9 @@
   .angle { font-size:12px; color:var(--mute); }
   select.stsel { padding:2px 6px; font-size:12px; border-radius:6px; }
   .acts { display:flex; gap:6px; align-items:center; justify-content:flex-end; flex-wrap:wrap; }
-  a.msgbtn { font-size:12px; padding:2px 10px; border-radius:6px; border:1px solid var(--accent); color:var(--accent); white-space:nowrap; background:var(--panel); }
-  a.msgbtn:hover { background:var(--accent); color:#fff; text-decoration:none; }
-  a.msgbtn.via { border-style:dashed; }
+  .msgbtn { font:inherit; cursor:pointer; font-size:12px; padding:2px 10px; border-radius:6px; border:1px solid var(--accent); color:var(--accent); white-space:nowrap; background:var(--panel); }
+  .msgbtn:hover { background:var(--accent); color:#fff; text-decoration:none; }
+  .msgbtn.via { border-style:dashed; }
   button.conbtn { font:inherit; font-size:12px; padding:2px 10px; border-radius:6px; border:1px solid var(--good); color:var(--good); white-space:nowrap; background:var(--panel); cursor:pointer; }
   button.conbtn:hover:not(:disabled) { background:var(--good); color:#fff; }
   button.conbtn:disabled { cursor:default; opacity:.75; border-style:dashed; }
@@ -141,7 +141,8 @@
   <main id="main"></main>
 </div>
 <div class="keys"><kbd>/</kbd> search · <kbd>j</kbd><kbd>k</kbd> move · <kbd>Enter</kbd> details · <kbd>s</kbd> shortlist · <kbd>c</kbd> contacted · <kbd>x</kbd> skip · <kbd>u</kbd> back to new · <kbd>o</kbd> open LinkedIn · <kbd>m</kbd> message · refreshes every 2 minutes</div>
-<script>
+<script type="module">
+import { showChat, forLogin, viewLogin } from '/outreach-client.js';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const FITS = ['Decision-maker', 'Champion', 'Influencer', 'Low priority'];
@@ -198,11 +199,13 @@ const fitPill = (f) => `<span class="pill fit-${f.split(' ')[0]}">${esc(f)}</spa
 function statusSel(p) {
   return `<select class="stsel st-${esc((p.status || 'new').split(' ')[0])}" data-st="${esc(rowId(p))}" title="Outreach status">${D.statuses.map((s) => `<option ${s === p.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
 }
-// opens a new LinkedIn message to them (or their profile, whose Message button does the same, when the id is unknown)
+// asks the login that holds them to open their chat (or their profile, whose Message button does the same, when the id is unknown)
+const canChat = (p) => !p.lock && p.person_key?.startsWith('in/');
+const chat = (p) => showChat(p.person_key, { toast: (m) => ($('#status').textContent = m), reload: load });
 function msgBtn(p) {
-  if (!p.message_url) return '';
+  if (!canChat(p)) return '';
   const direct = !!p.member_id;
-  return `<a class="msgbtn ${direct ? '' : 'via'}" href="${esc(p.message_url)}" target="_blank" rel="noopener" data-msg="${esc(rowId(p))}" title="${direct ? `Open a new LinkedIn message to ${esc(p.name)}` : `Opens ${esc(p.name)}'s profile: use its Message button`}">Message</a>`;
+  return `<button class="msgbtn ${direct ? '' : 'via'}" data-msg="${esc(p.person_key)}" title="${direct ? `Open a LinkedIn message to ${esc(p.name)}` : `Opens ${esc(p.name)}'s profile: use its Message button`}">Message</button>`;
 }
 // sends a LinkedIn connection request without a note (queued, sent by the bridge from their profile)
 const CON_LABEL = { queued: 'Queued…', sending: 'Sending…', sent: 'Invited ✓', pending: 'Pending', connected: 'Connected', failed: 'Retry connect', accepted: 'Accepted ✓', left_sent: 'Invited ✓', closed: 'Answer not known', gone: 'Not accepted' };
@@ -220,7 +223,7 @@ function conBtn(p) {
 }
 let conPoll = null;
 async function connect(key, cancel) {
-  const r = await fetch('/api/people/connect', { method: 'POST', body: JSON.stringify({ key, cancel: !!cancel }) }).then((x) => x.json()).catch(() => null);
+  const r = await fetch('/api/people/connect', { method: 'POST', body: JSON.stringify({ key, cancel: !!cancel, login: viewLogin() }) }).then((x) => x.json()).catch(() => null);
   if (!r?.ok) { alert('Connect: ' + (r?.error ?? 'could not reach the bridge')); return; }
   for (const p of D.people) if (p.person_key === key) p.connect = r.state ? { state: r.state, at: r.requested_at, error: r.note && r.note !== 'sending now' ? r.note : null } : null;
   render();
@@ -246,7 +249,7 @@ function watchConnects() {
 }
 function personRow(p, showCompany) {
   const id = rowId(p);
-  const done = ['skip', 'not now'].includes(p.status);
+  const done = p.lock || ['skip', 'not now'].includes(p.status);
   let h = `<tr class="p ${S.sel === id ? 'sel' : ''} ${done ? 'done' : ''}" data-id="${esc(id)}">
     <td class="r note" style="width:28px">${p.rank_in_company}</td>
     <td><div class="who"><a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${hl(p.name ?? '(no name)')}</a>${p.degree ? `<span class="deg">· ${esc(p.degree)}</span>` : ''}${p.source === 'website' ? ' <span class="pill" title="Found on the company website; not matched to a LinkedIn profile yet">website</span>' : ''}</div>
@@ -254,7 +257,7 @@ function personRow(p, showCompany) {
     ${showCompany ? `<td><a href="/companies#${encodeURIComponent(JSON.stringify({ sel: p.company_key }))}" title="Open the company">${hl(p.company_name ?? '')}</a><div class="note">${esc(p.company_hq ?? '')}</div></td>` : ''}
     <td>${fitPill(p.fit)}<div class="note">${esc(p.seniority_label)}</div></td>
     <td class="hide-m"><span class="pill">${esc(p.function_label)}</span><div class="angle">${esc(p.angle)}</div></td>
-    <td><div class="acts">${msgBtn(p)}${conBtn(p)}${statusSel(p)}</div></td></tr>`;
+    <td>${p.lock ? `<div class="note">${esc(p.lock.text)}</div>` : `<div class="acts">${msgBtn(p)}${conBtn(p)}${statusSel(p)}</div>`}</td></tr>`;
   if (S.open === id) h += `<tr class="exp"><td></td><td colspan="${showCompany ? 5 : 4}"><div class="inner">
       <div><div class="note">Where they stand</div><b>${esc(p.standing)}</b> · #${p.rank_in_company} of ${p.company_people} found at ${esc(p.company_name)}${p.fit_why?.length ? `<div class="note">${esc(p.fit_why.join('; '))}</div>` : ''}</div>
       <div><div class="note">What to lead with</div>${esc(p.angle)}</div>
@@ -377,7 +380,7 @@ function render() {
   saveHash();
 }
 async function load() {
-  try { D = await (await fetch('/api/people')).json(); render(); if (D.people.some((p) => ['queued', 'sending'].includes(p.connect?.state))) watchConnects(); }
+  try { D = await (await fetch(forLogin('/api/people'))).json(); render(); if (D.people.some((p) => ['queued', 'sending'].includes(p.connect?.state))) watchConnects(); }
   catch (e) { $('#status').textContent = 'could not load: ' + e.message; }
 }
 async function setStatus(id, status, note) {
@@ -407,6 +410,8 @@ $('#q').addEventListener('input', (e) => { clearTimeout(qt); qt = setTimeout(() 
 document.addEventListener('click', (e) => {
   const t = e.target;
   const cb = t.closest('button[data-con]');
+  const mb = t.closest('button[data-msg]');
+  if (mb) { const p = D.people.find((x) => x.person_key === mb.dataset.msg); if (p && canChat(p)) chat(p); return; }
   if (cb) { cb.disabled = true; connect(cb.dataset.con, !!cb.dataset.cancel); return; }
   const ap = t.closest('button[data-approve]');
   if (ap) { ap.disabled = true; approve([ap.dataset.approve]); return; }
@@ -441,9 +446,9 @@ document.addEventListener('keydown', (e) => {
   if (!p) return;
   if (e.key === 'Enter') { S.open = S.open === S.sel ? null : S.sel; render(); }
   if (e.key === 'o') window.open(p.profile_url, '_blank');
-  if (e.key === 'm' && p.message_url) window.open(p.message_url, '_blank');
+  if (e.key === 'm' && canChat(p)) chat(p);
   const map = { s: 'shortlist', c: 'contacted', x: 'skip', u: 'new' };
-  if (map[e.key]) setStatus(S.sel, map[e.key]);
+  if (map[e.key] && !p.lock) setStatus(S.sel, map[e.key]);
 });
 loadHash();
 load();

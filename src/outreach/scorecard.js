@@ -26,7 +26,7 @@ const groupBy = (list, f) => {
   }
   return m;
 };
-const HOLDS = { account_hold: 'the account waits for your decision', turn: 'a colleague comes first', monthly_cap: 'monthly cap on accounts', show_window: 'too close to the show', employer: 'headline names another employer', colleague_replied: 'a colleague replied', do_not_contact: 'do not contact', not_connected: 'not confirmed as a connection', replied: 'a reply waits', touch_limit: 'message limit', reply_check_stale: 'reply check out of date' };
+const HOLDS = { account_hold: 'the account waits for your decision', turn: 'a colleague comes first', monthly_cap: 'monthly cap on accounts', show_window: 'too close to the show', employer: 'headline names another employer', colleague_replied: 'a colleague replied', do_not_contact: 'do not contact', not_connected: 'not confirmed as a connection', replied: 'a reply waits', touch_limit: 'message limit', reply_check_stale: 'reply check out of date', other_login: 'another login holds them', contested: 'two logins are in conversation' };
 
 export async function scorecard({ days = 7 } = {}) {
   const store = await fresh('outreach/store.js');

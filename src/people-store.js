@@ -538,7 +538,6 @@ async function buildAllPeople(companiesByKey) {
         company_hq: c.hq ?? c.location ?? null,
         company_size: c.size ?? null,
         source: l.source === 'website' ? 'website' : 'linkedin',
-        message_url: messageUrl(p),
         connected_to: [...(linked.get(p.person_key) ?? [])].sort(), // the logins connected to them
         connect: cq.get(p.person_key) ? { state: cq.get(p.person_key).state, answer: answer.get(p.person_key)?.state ?? null, at: cq.get(p.person_key).done_at ?? cq.get(p.person_key).requested_at, error: cq.get(p.person_key).error } : null,
         found_by: l.source === 'website' ? 'company website (team/about page)' : l.keyword ? `LinkedIn employee search “${l.keyword}”` : 'LinkedIn People tab',

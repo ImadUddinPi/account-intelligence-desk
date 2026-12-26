@@ -82,7 +82,7 @@ const acc = () => D.accounts.find((a) => a.slug === at) ?? D.accounts[0];
 const ctx = (a) => ({ claims: a.claims, list: a.list, slug: a.slug });
 
 async function load() {
-  try { D = await (await fetch('/api/campaign')).json(); } catch { $('#mid').innerHTML = '<p class="empty">Could not load the campaign. Is the system running?</p>'; return; }
+  try { D = await (await fetch(S.forLogin('/api/campaign'))).json(); } catch { $('#mid').innerHTML = '<p class="empty">Could not load the campaign. Is the system running?</p>'; return; }
   draw();
 }
 function draw() {
@@ -140,6 +140,7 @@ const stateLine = (checks, text, d) => `${checks.length ? checks.map((x) => `<sp
 
 /** someone who cannot be written to now: one line with the reason */
 function quiet(p) {
+  if (p.lock?.code === 'other_login') return `<div class="quiet" style="opacity:.55"><div><b>${esc(p.person.name ?? p.key)}</b> <span class="mu">${esc(p.person.title)}</span><div class="mu">${esc(p.lock.text)}</div></div></div>`;
   const line = p.reply_open ? `Replied: “${esc((p.reply?.text ?? 'open the chat to read it').slice(0, 220))}”`
     : p.q === 'pasted' ? `The message is in their chat box since ${day(p.pasted_at)}, not seen as sent yet`
     : p.stage === 'waiting' ? `${STEP[p.step] ?? 'Message'} sent ${day(p.last_sent_at)}. ${p.step >= 3 ? 'Closes' : 'Follow-up'} ${day(p.next_due_at)}.${p.last_sent ? ` “${esc(p.last_sent.slice(0, 150))}${p.last_sent.length > 150 ? '…' : ''}”` : ''}`
@@ -150,7 +151,7 @@ function quiet(p) {
 
 function account(a) {
   if (!a) { $('#mid').innerHTML = '<p class="empty">No accounts yet.</p>'; $('#side').innerHTML = ''; return; }
-  const live = a.people.filter((p) => !p.reply_open && ['overdue', 'first', 'follow', 'later'].includes(p.q));
+  const live = a.people.filter((p) => !p.reply_open && !p.lock && ['overdue', 'first', 'follow', 'later'].includes(p.q));
   const rest = a.people.filter((p) => !live.includes(p));
   const word = (m) => {
     const uses = a.claims.filter((c) => m.uses.includes(c.id));

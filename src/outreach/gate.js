@@ -2,6 +2,10 @@
 // pasted and when a message is marked sent (docs/design/outreach-desk.md). Plain functions, no Node imports, like rules.js.
 //   gate(facts, settings) -> null (go ahead) or { code, text, until }   the first hold that applies
 // facts, collected by store.js:
+//   as           the login that would write; holder: { login, label, since, why } the login that holds them (src/logins/owner.js)
+//   contested    two logins are in conversation with them; mayAnswer: they wrote to `as` last and wait for its answer
+//   question     another login has a conversation that may be with this person, not settled yet: { login, label, name }
+//   stale        labels of other logins linked to them whose conversations were not read lately
 //   blocked      why the person or company must not be contacted, or null
 //   accountHold  the owner's own question or hold written in the account's copy file
 //   replied      true while a reply from them waits to be classified
@@ -18,9 +22,20 @@ const { moment } = await import('./rules.js' + new URL(import.meta.url).search);
 
 export const LIMITS = { replyCheckStaleHours: 36, maxTouchesPerCycle: 5 };
 
+/** the lock between logins, before anything else and never to be forced: null, or { code: 'other_login' | 'contested', text } */
+export const LOCKS = ['other_login', 'contested'];
+export function lock(f) {
+  if (f.contested) return f.mayAnswer ? null : { code: 'contested', text: `two logins are in conversation with them (${f.contested}): choose who carries on`, until: null, login: f.holder?.login ?? null };
+  if (f.holder && f.as && f.holder.login !== f.as) return { code: 'other_login', text: `${f.holder.label} holds this person: ${f.holder.why}${f.holder.since ? `, since ${String(f.holder.since).slice(0, 10)}` : ''}`, until: null, login: f.holder.login };
+  if (f.question) return { code: 'other_login', text: `${f.question.label} has a conversation with "${f.question.name}", which may be this person: answer "Who was this?" first`, until: null, login: f.question.login };
+  return null;
+}
+
 export function gate(f, settings = {}, now = Date.now()) {
   const c = { ...LIMITS, ...settings };
   const hold = (code, text, until = null) => ({ code, text, until });
+  const l = lock(f);
+  if (l) return l;
   if (f.blocked) return hold('do_not_contact', `do not contact: ${f.blocked}`);
   if (f.replied) return hold('replied', 'they replied: say what kind of reply it is first');
   if (f.colleague) return hold('colleague_replied', `${f.colleague.name} at this account replied ${String(f.colleague.at).slice(0, 10)}: release the others when you are ready`);
@@ -37,5 +52,7 @@ export function gate(f, settings = {}, now = Date.now()) {
   if (f.employer) return hold('employer', `${f.employer}: check before writing`);
   if (f.own) return hold('own_network', 'your own network: no event message');
   if (f.turn) return hold('turn', f.turn);
+  // the owner may pass this one, by a confirmation that names the login
+  if (f.stale?.length) return { ...hold('other_stale', `${f.stale.join(' and ')} ${f.stale.length > 1 ? 'are' : 'is'} linked to this person too, and ${f.stale.length > 1 ? 'their' : 'its'} conversations have not been read lately: they may be talking there already`), passable: true };
   return null;
 }

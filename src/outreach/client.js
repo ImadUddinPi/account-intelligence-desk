@@ -1,5 +1,12 @@
-// What a page does to send one message by hand: ask the gate, copy, open the chat, paste, record. Shared by the Outreach
-// page and the campaign page (served at /outreach-client.js), so both follow the same steps. Nothing here sends.
+// What a page does to send one message by hand: ask, copy, have it pasted into the chat, record. Shared by the Outreach,
+// Campaign and People pages (served at /outreach-client.js), so all follow the same steps. Nothing here sends, and nothing
+// here opens a chat: the login that holds the person does that in its own browser (src/outreach/paste.js).
+
+/** the login chosen on screen (?login= in the address, or the choice kept from last time); null = all of them */
+export const viewLogin = () => new URLSearchParams(location.search).get('login') || (() => { try { return localStorage.getItem('login'); } catch { return null; } })() || null;
+/** an address with the chosen login on it */
+export const forLogin = (u) => (viewLogin() ? `${u}${u.includes('?') ? '&' : '?'}login=${encodeURIComponent(viewLogin())}` : u);
+const LOCKS = ['other_login', 'contested']; // never written down against the lock between logins (src/outreach/gate.js)
 /** what the desk remembers about a draft, with the text as it goes out */
 export function draftOf(c, text) {
   const d = c.draft;
@@ -10,8 +17,13 @@ export function draftOf(c, text) {
 
 /** record an action; a held "sent" asks first. true when it was saved. */
 export async function post(key, action, extra = {}, { toast = () => {}, reload = () => {} } = {}) {
-  const r = await fetch('/api/outreach/act', { method: 'POST', body: JSON.stringify({ key, action, ...extra }) }).catch(() => null);
+  const r = await fetch('/api/outreach/act', { method: 'POST', body: JSON.stringify({ key, action, login: viewLogin(), ...extra }) }).catch(() => null);
   const j = (await r?.json().catch(() => null)) ?? {};
+  if (j.held && LOCKS.includes(j.hold.code)) {
+    toast(`Not recorded: ${j.hold.text}`);
+    reload();
+    return false;
+  }
   if (j.held && !extra.force) {
     if (confirm(`On hold: ${j.hold.text}.\n\nHave you already sent it? OK writes it down anyway.`)) return post(key, action, { ...extra, force: true }, { toast, reload });
     reload();
@@ -42,23 +54,43 @@ async function copy(text) {
   return ok;
 }
 
-/** copy the text, open their chat and have it pasted there. The owner presses Send. */
+const askFor = (body) => fetch('/api/outreach/fill', { method: 'POST', body: JSON.stringify({ login: viewLogin(), ...body }) }).then((x) => x.json()).catch(() => null);
+/** ask for the chat; a yes only the owner can give is asked for here. null when it does not go on */
+async function queueFor(body, { toast, reload }) {
+  let r = await askFor(body);
+  if (r?.confirm) {
+    if (!confirm(`${r.confirm.text}.\n\nWrite to them anyway?`)) return null;
+    r = await askFor({ ...body, pass: r.confirm.code });
+  }
+  if (r?.queued) return r;
+  toast(!r ? 'Could not check whether they may be written to. Try again.' : r.held ? `On hold: ${r.hold.text}` : `Nothing was copied: ${r.reason ?? r.error ?? 'no answer'}`);
+  if (r?.held) reload();
+  return null;
+}
+const ended = (id) => fetch('/api/outreach/paste?id=' + id).then((x) => x.json()).catch(() => null);
+
+/** copy the text and have it pasted into their chat. Nothing is copied until the holding login's browser has taken it.
+ *  The owner presses Send. */
 export async function openChat(c, text, { toast, reload, readerOffline = false }) {
   if (!text) return toast('Nothing to copy: the message is empty');
-  // the page may be hours old: ask again whether they may be written to, before anything is copied or opened
-  const g = await fetch('/api/outreach/gate?key=' + encodeURIComponent(c.key)).then((r) => r.json()).catch(() => null);
-  if (!g) return toast('Could not check whether they may be written to. Try again.');
-  if (!g.ok) { toast(`On hold: ${g.hold.text}`); return reload(); }
-  const copied = await copy(text);
-  const url = c.person.message_url || c.person.profile_url;
-  if (url) Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener' }).click();
   const left = [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
-  toast(!copied ? 'Could not copy: select the text and press Ctrl+C'
-    : left.length ? `Copied, but fill in ${left.join(', ')} before you send it`
-    : !url ? 'Copied. No LinkedIn link for this person' : 'Copied. Pasting it into the chat for you...');
-  if (!url || !copied || left.length) return;
-  const r = await fetch('/api/outreach/fill', { method: 'POST', body: JSON.stringify({ key: c.key, url, text, ...draftOf(c, text) }) }).then((x) => x.json()).catch(() => null);
-  toast(r?.pasted ? `Pasted into the chat. Check it and send it.${readerOffline ? ' Then click Mark sent.' : ' The desk will see that it went out.'}`
-    : r?.held ? r.reason : `Copied (could not paste: ${r?.reason ?? 'no answer'}). Press Ctrl+V in the chat and send it.`);
+  // the page may be hours old: the answer is worked out again before anything is copied or opened
+  const r = await queueFor({ key: c.key, ...(left.length ? {} : { text, ...draftOf(c, text) }) }, { toast, reload });
+  if (!r) return;
+  const copied = await copy(text);
+  toast(!copied ? 'Could not copy: select the text and press Ctrl+C' : left.length ? `Copied, but fill in ${left.join(', ')} before you send it` : 'Copied. Pasting it into the chat for you...');
+  if (left.length) return;
+  const d = await ended(r.id);
+  toast(d?.pasted ? `Pasted into the chat. Check it and send it.${readerOffline ? ' Then click Mark sent.' : ' The desk will see that it went out.'}`
+    : d?.waiting ? `Copied. The paste is queued: ${d.reason}.`
+    : d?.opened ? `Copied (${d.reason}). Press Ctrl+V in the chat and send it.` : `Not pasted: ${d?.reason ?? 'no answer'}`);
   reload();
+}
+/** only open their chat, to read it or answer by hand */
+export async function showChat(key, { toast, reload = () => {} }) {
+  const r = await queueFor({ key }, { toast, reload });
+  if (!r) return;
+  toast('Opening their chat...');
+  const d = await ended(r.id);
+  toast(d?.opened ? 'Their chat is open in the browser' : d?.waiting ? `Queued: ${d.reason}` : `Not opened: ${d?.reason ?? 'no answer'}`);
 }

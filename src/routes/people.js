@@ -23,11 +23,22 @@ export async function handle({ req, res, url, sendJson }) {
     const cs = await fresh('company-store.js');
     const pst = await fresh('people-store.js');
     const companies = await cs.allCompanies();
-    const people = await pst.allPeople(await cs.companiesByKey());
+    let people = await pst.allPeople(await cs.companiesByKey());
     const pcfg = JSON.parse(readFileSync(path.join(root, 'config', 'people-searches.json'), 'utf8'));
     const left = (await pst.toVisit(pcfg, 100000)).length;
     const pc = await fresh('pacing.js');
     const login = await loginOf(url.searchParams.get('login'), true); // whose limits the page shows
+    // people another login holds are shown with who holds them and why, and without buttons (src/outreach/gate.js lock)
+    const { ids } = await fresh('logins.js');
+    const view = await loginOf(url.searchParams.get('login'));
+    if (ids().length > 1) {
+      const { lock } = await fresh('outreach/gate.js');
+      const facts = pst.owner.locker();
+      people = people.map((p) => { // copies: the list is shared between requests
+        const f = facts(p.person_key, view);
+        return { ...p, holder: f.holder, lock: view || f.contested ? lock(f) : null };
+      });
+    }
     const pause = pc.paused('people');
     const q = pc.quietNow(undefined, null, login);
     const qt = await fresh('quota.js');

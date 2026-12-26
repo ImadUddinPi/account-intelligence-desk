@@ -32,8 +32,8 @@ function gapCount(key) {
 }
 
 /** the Focus 50, and with `also` the other accounts where someone is connected and still open on the desk */
-export async function rows({ also = false } = {}) {
-  const [ladder, as, V, desk, Q] = await Promise.all([fresh('accounts/ladder.js'), fresh('accounts/store.js'), fresh('outreach/verdict.js'), fresh('outreach/store.js').then((m) => m.list()).catch(() => ({ contacts: [] })), fresh('control/queue.js').catch(() => null)]);
+export async function rows({ also = false, login = null } = {}) {
+  const [ladder, as, V, desk, Q] = await Promise.all([fresh('accounts/ladder.js'), fresh('accounts/store.js'), fresh('outreach/verdict.js'), fresh('outreach/store.js').then((m) => m.list({ login })).catch(() => ({ contacts: [] })), fresh('control/queue.js').catch(() => null)]);
   const lint = readJson(path.join(root, 'config', 'outreach.json'))?.lint;
   const refresh = new Map((Q?.kvGet?.('copyRefresh')?.items ?? []).map((x) => [x.key, x.why]));
   // confirmed, first message not sent yet, per account
@@ -89,7 +89,7 @@ const GROUPS = ['reply', 'send', 'approve', 'later', 'waiting', 'held', 'nobody'
 function nextStep(x, people) {
   const free = people.filter((p) => ['overdue', 'first', 'follow', 'later'].includes(p.q));
   const names = (l) => l.map((p) => p.first).slice(0, 3).join(', ') + (l.length > 3 ? ` and ${l.length - 3} more` : '');
-  const reply = people.filter((p) => p.reply_open);
+  const reply = people.filter((p) => p.q === 'reply');
   if (reply.length) return { group: 'reply', text: `${names(reply)} replied` };
   const today = free.filter((p) => p.q !== 'later');
   const ready = today.filter((p) => p.draft?.ready);
@@ -97,26 +97,27 @@ function nextStep(x, people) {
   const read = free.filter((p) => p.draft && !p.draft.ready);
   if (read.length) return { group: 'approve', text: `Read the message for ${names(read)}` };
   if (free.length) return { group: 'later', text: `Planned: ${names(free)}` };
-  const out = people.filter((p) => ['waiting', 'replied', 'meeting', 'client'].includes(p.stage) || p.q === 'pasted');
+  const out = people.filter((p) => p.lock?.code !== 'other_login' && ['waiting', 'replied', 'meeting', 'client'].includes(p.stage) || p.q === 'pasted');
   if (out.length) return { group: 'waiting', text: out.some((p) => p.stage === 'waiting') ? `Waiting for ${names(out)}` : `In conversation with ${names(out)}` };
-  const held = people.filter((p) => p.gate);
-  if (held.length) return { group: 'held', text: `${names(held)}: ${held[0].gate.text}` };
+  const held = people.filter((p) => p.gate || p.lock);
+  if (held.length) return { group: 'held', text: `${names(held)}: ${(held[0].gate ?? held[0].lock).text}` };
   if (x.status.state === 'none' || x.status.state === 'old') return { group: 'write', text: x.connected ? 'Connected, but no current message' : 'No current message yet' };
   return { group: 'nobody', text: x.pending ? `${x.pending} ${x.pending === 1 ? 'invitation' : 'invitations'} open` : 'Nobody has accepted yet' };
 }
 
 const personOf = (c, firstName) => ({
   key: c.key, first: firstName(c.person.name) || c.person.name || c.key, role: c.role, stage: c.stage, q: c.q ?? null, step: c.step, next_step: c.next_step, connected: c.connected,
+  login: c.login ?? null, holder: c.holder ?? null, lock: c.lock ?? null,
   gate: c.gate ? { code: c.gate.code, text: c.gate.text, until: c.gate.until ?? null } : null, due_at: c.due_at ?? null, overdue: !!c.overdue, planned_for: c.planned_for ?? null, send_after: c.send_after ?? null,
   pasted_at: c.pasted_at, last_sent_at: c.last_sent_at ?? null, next_due_at: c.next_due_at ?? null, reply_open: !!c.reply_open, reply: c.reply ?? null, no_copy: c.no_copy ?? null, employer_seen: c.employer_seen ?? null,
   why: c.why ?? null, draft: c.draft ?? null, account: c.account ? { key: c.account.key, name: c.account.name, tier: c.account.tier, slot: c.account.slot } : null,
-  person: { name: c.person.name, title: c.person.title || c.person.headline || '', location: c.person.location ?? null, profile_url: c.person.profile_url, message_url: c.person.message_url },
+  person: { name: c.person.name, title: c.person.title || c.person.headline || '', location: c.person.location ?? null, profile_url: c.person.profile_url },
   last_sent: (c.history ?? []).filter((e) => e.kind === 'sent').at(-1)?.text ?? null,
 });
 
 /** everything the page needs, in one answer (GET /api/campaign) */
-export async function data() {
-  const [list, desk, D, settings] = await Promise.all([rows({ also: true }), fresh('outreach/store.js').then((m) => m.list()), fresh('outreach/drafts.js'), readJson(path.join(root, 'config', 'outreach.json')) ?? {}]);
+export async function data({ login = null } = {}) {
+  const [list, desk, D, settings] = await Promise.all([rows({ also: true, login }), fresh('outreach/store.js').then((m) => m.list({ login })), fresh('outreach/drafts.js'), readJson(path.join(root, 'config', 'outreach.json')) ?? {}]);
   const byAccount = new Map();
   for (const c of desk.contacts) {
     if (c.audience === 'network' || c.gate?.code === 'not_connected' || c.stage === 'closed') continue;
@@ -124,7 +125,7 @@ export async function data() {
     if (k) byAccount.set(k, [...(byAccount.get(k) ?? []), personOf(c, D.firstName)]);
   }
   const ORDER = { reply: 0, overdue: 1, first: 1, follow: 1, pasted: 2, later: 3, held: 5 };
-  const place = (p) => (p.reply_open ? 0 : ORDER[p.q] ?? 4);
+  const place = (p) => (p.lock?.code === 'other_login' ? 9 : p.reply_open ? 0 : ORDER[p.q] ?? 4);
   const accounts = list.map((x) => {
     const c = x.copy?.version === 3 ? x.copy : null;
     const ok = new Set(c?.approved?.ids ?? []);

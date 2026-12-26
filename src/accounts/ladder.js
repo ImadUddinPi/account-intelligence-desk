@@ -161,7 +161,7 @@ async function computeFresh(attributed) {
       return {
         person_key: p.person_key, name: p.name, title: p.title || p.headline || '', fit: p.fit ?? null, slot: SLOT_OF_FIT[p.fit] ?? 'CO',
         score: p.score ?? 0, function: p.function ?? null, state, invited_at: q?.done_at ?? null, accepted_at: q?.accepted_at ?? null, source: q?.source ?? null,
-        outreach: o?.stage ?? null, hold_code: o?.hold_code ?? null, profile_url: p.profile_url ?? null, message_url: p.message_url ?? null,
+        outreach: o?.stage ?? null, hold_code: o?.hold_code ?? null, profile_url: p.profile_url ?? null,
         via: p.source === 'website' ? 'website' : 'linkedin', location: p.location ?? null,
       };
     });
@@ -244,6 +244,7 @@ function nextAction(stage, slots, list, counts, target, hold) {
   if (asked) return { kind: 'waiting', text: `Waiting for ${asked.name} to answer`, person_key: asked.person_key };
   const open = list.filter((p) => p.state === 'accepted' && (!p.outreach || p.outreach === 'to_message'));
   const toMsg = open.find((p) => !p.hold_code) ?? open[0]; // whoever the desk would let you write to
+  if (toMsg?.hold_code === 'contested') return { kind: 'decide', text: `Two logins are in conversation with ${toMsg.name}: choose who carries on`, person_key: toMsg.person_key };
   if (toMsg?.hold_code === 'employer') return { kind: 'decide', text: `Check that ${toMsg.name} works here`, person_key: toMsg.person_key };
   if (toMsg && hold) return { kind: 'decide', text: `Your decision first: ${hold}`, person_key: toMsg.person_key };
   if (toMsg) return { kind: 'message', text: `Message ${toMsg.name} (accepted${toMsg.slot !== 'CO' ? `, ${toMsg.slot}` : ''})`, person_key: toMsg.person_key };

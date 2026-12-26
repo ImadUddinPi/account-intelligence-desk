@@ -76,7 +76,7 @@
 <div class="toast" id="toast"></div>
 <script type="module">
 import * as Evidence from '/outreach-evidence-ui.js';
-import { draftOf, openChat, post as record, approve } from '/outreach-client.js';
+import { draftOf, openChat, showChat, forLogin, viewLogin, post as record, approve } from '/outreach-client.js';
 import * as rules from '/outreach-rules.js'; // the same checks the server runs
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -106,14 +106,14 @@ function inTab(c, t) {
   if (c.audience === 'network' && c.stage === 'to_message') return false;
   if (t === 'to_message') return !!c.q;
   if (t === 'waiting') return c.stage === 'waiting' || (c.stage === 'to_message' && c.snoozed);
-  if (t === 'talking') return !c.reply_open && ['replied', 'meeting', 'client'].includes(c.stage);
+  if (t === 'talking') return (!c.reply_open || c.lock?.code === 'other_login') && ['replied', 'meeting', 'client'].includes(c.stage);
   if (t === 'closed') return c.stage === 'closed';
   return false;
 }
 
 async function load() {
   try {
-    data = await (await fetch('/api/outreach')).json();
+    data = await (await fetch(forLogin('/api/outreach'))).json();
   } catch (e) {
     $('#view').innerHTML = `<div class="empty">Could not load the desk (${esc(e.message)}).</div>`;
     return;
@@ -124,7 +124,7 @@ async function load() {
 function render() {
   const s = data.stats;
   const f = s.funnel;
-  $('#sum').textContent = `${((n) => `${n} ${n === 1 ? 'reply' : 'replies'} to answer`)(data.contacts.filter((c) => c.reply_open).length)} · ${data.queue.sentToday} of ${data.queue.perDay} sent today · ${s.byStage.waiting} waiting · ${f.messaged} messaged · ${f.replied} replied · ${f.meeting} meetings`;
+  $('#sum').textContent = `${((n) => `${n} ${n === 1 ? 'reply' : 'replies'} to answer`)(data.contacts.filter((c) => c.q === 'reply').length)} · ${data.queue.sentToday} of ${data.queue.perDay} sent today · ${s.byStage.waiting} waiting · ${f.messaged} messaged · ${f.replied} replied · ${f.meeting} meetings`;
   $('#tabs').innerHTML = TABS.map(([k, l]) => {
     const n = k === 'stats' ? '' : k === 'to_message' ? data.contacts.filter((c) => ['reply', 'overdue', 'first', 'follow'].includes(c.q)).length : data.contacts.filter((c) => inTab(c, k)).length;
     return `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${l}${n ? `<span class="n">${n}</span>` : ''}</button>`;
@@ -173,11 +173,14 @@ function replyCard(c) {
       <span class="sp"></span>
       <label class="mute">Date <input type="date" data-f="until" style="font:inherit;font-size:12px"></label>
       <input data-f="name" placeholder="Name of the other person" style="font:inherit;font-size:12px;width:170px">
-      ${c.person.message_url ? `<a class="b" href="${esc(c.person.message_url)}" target="_blank" rel="noopener">Open chat</a>` : ''}
+      <button class="b" data-a="chat">Open chat</button>
     </div>
+    ${c.lock ? `<div class="mute" style="margin-top:6px">${esc(c.lock.text)}</div>` : ''}
     <details style="margin-top:8px"><summary class="mute" style="cursor:pointer">What to send back</summary><ul style="margin:4px 0;padding-left:18px;font-size:12.5px">${Object.entries(LINES).filter(([k]) => data.replyLines?.[k]).map(([k, l]) => `<li><b>${l}:</b> ${say(k)}</li>`).join('')}</ul>${c.delivery ? `<div class="mute">With the list:</div><div style="font-size:12.5px">${esc(c.delivery)}</div>` : ''}</details>
   </div></div>`;
 }
+/** a person another login holds: who, why and since when, and nothing to click */
+const away = (c) => `<div class="row" style="opacity:.55"><div><b>${esc(c.person.name ?? c.key)}</b><span class="mute"> · ${esc(c.account?.name ?? c.person.company ?? '')}</span><div class="mute">${esc(c.lock.text)}</div></div></div>`;
 const box = (title, html, note = '') => `<h2 style="font-size:14px;margin:18px 0 8px">${title}${note ? ` <span class="mute" style="font-weight:400">${note}</span>` : ''}</h2>${html}`;
 const small = (list, line) => `<div class="card" style="display:block">${list.map((c) => `<div class="row" data-key="${esc(c.key)}"><div><b>${c.person.profile_url ? `<a href="${esc(c.person.profile_url)}" target="_blank" rel="noopener">${esc(c.person.name ?? c.key)}</a>` : esc(c.person.name ?? c.key)}</b><span class="mute"> · ${esc(c.account?.name ?? c.person.company ?? '')}</span><div class="mute">${line(c)}</div></div><div class="act">${c.q === 'pasted' ? '<button class="b sent" data-a="sent">Mark sent</button><button class="b" data-a="unpaste">Not sent, put it back</button>' : ''}${c.gate?.code === 'employer' ? '<button class="b" data-works="1" title="Open their profile and look first">They work here</button><button class="b" data-works="0">They don\'t</button>' : ''}</div></div>`).join('')}</div>`;
 const fold = (id, n, label, html) => (n ? `<details data-fold="${id}" ${folds.has(id) ? 'open' : ''} style="margin:12px 0"><summary style="cursor:pointer">${n} ${label}</summary><div style="margin-top:8px">${html}</div></details>` : '');
@@ -190,6 +193,7 @@ function renderQueue(list) {
   const cards = (l) => l.map((c) => cardMsg(c, i++)).join('');
   const notes = [];
   if (Q.away) notes.push(`<div class="note-line">Away until ${day(Q.away)}: only replies are shown. <button class="b" id="back">I am back</button></div>`);
+  for (const x of data.drafts) notes.push(`<div class="note-line w">A message to <b>${esc(x.name)}</b> may still be in the chat box of ${esc(x.label)}: ${esc(x.why)}. Delete it there. <button class="b" data-draft="${esc(x.key)}" data-from="${esc(x.login)}">Deleted</button></div>`);
   if (data.reader.offline) notes.push(`<div class="note-line w">${data.reader.last_ok ? `Reply reader offline since ${day(data.reader.last_ok)}` : 'Your conversations have not been read yet'}: follow-ups wait, first messages do not. Check LinkedIn for replies yourself.</div>`);
   const asks = data.ask.map((x) => `<div class="row"><div><b>${esc(x.name)}</b> <span class="mute">${x.last_by === 'them' ? 'wrote' : 'got a message from you'} ${day(x.last_at)}</span><div>${esc(x.snippet)}</div><div class="mute">More than one of your connections has this name. Who is it?</div></div><div class="act">${x.candidates.map((p) => `<button class="b" data-who="${x.id}" data-person="${esc(p.key)}" title="${esc(p.title)}">${esc(p.company || p.title.slice(0, 40) || p.key)}</button>`).join('')}<button class="b" data-who="${x.id}" data-person="">None of them</button></div></div>`).join('');
   const paused = data.paused.map((x) => `<div class="row"><div><b>${esc(x.account)}</b> <span class="mute">${esc(x.by)} replied ${ago(x.at)}</span><div class="mute">${x.n} ${x.n === 1 ? 'colleague is' : 'colleagues are'} paused: ${esc(x.names.join(', '))}</div></div><div class="act"><button class="b" data-pause="release" data-account="${esc(x.account_key)}">Write to them too</button><button class="b" data-pause="keep_paused" data-account="${esc(x.account_key)}">Keep paused</button></div></div>`).join('');
@@ -218,6 +222,7 @@ function renderQueue(list) {
     refs ? box('People you were pointed to', wrap(refs)) : '',
     fold('later', later.length, `more, over today's ${Q.perDay}`, small(later, (c) => `${STEP[c.next_step] ?? 'message'} planned for ${day(c.planned_for)}`)),
     fold('held', held.length, 'held', small(held, until)),
+    fold('other', q('other').length, 'held by another login', `<div class="card" style="display:block">${q('other').map(away).join('')}</div>`),
     fold('nocopy', nocopy.length, 'with no message written', small(nocopy, (c) => esc(c.no_copy ?? ''))),
     fold('unsure', unsure.length, 'not confirmed as connections', small(unsure, () => 'their invitation left the Sent page, but nothing shows they accepted')),
     Q.away ? '' : `<p class="mute" style="margin-top:20px">Going away? <input type="date" id="awayDate" style="font:inherit;font-size:12px"> <button class="b" id="away">Pause until then</button> Every due date moves with it.</p>`,
@@ -248,7 +253,7 @@ function personBlock(c) {
 function history(c) {
   const h = c.history.filter((e) => e.kind !== 'entered' || c.history.length < 3).slice(-4);
   if (!h.length) return '';
-  return `<div class="hist">${h.map((e) => `<div>${day(e.at)} · ${esc(e.kind)}${e.step ? ` (${STEP[e.step] ?? 'step ' + e.step})` : ''}${e.text && e.kind === 'sent' ? `: “${esc(e.text.slice(0, 90))}${e.text.length > 90 ? '…' : ''}”` : ''}</div>`).join('')}</div>`;
+  return `<div class="hist">${h.map((e) => `<div>${day(e.at)} · ${esc(e.kind.replace(/_/g, ' '))}${e.step ? ` (${STEP[e.step] ?? 'step ' + e.step})` : ''}${e.text && e.kind === 'sent' ? `: “${esc(e.text.slice(0, 90))}${e.text.length > 90 ? '…' : ''}”` : ''}</div>`).join('')}</div>`;
 }
 
 function cardMsg(c, i) {
@@ -287,6 +292,7 @@ function cardMsg(c, i) {
 }
 
 function rowOther(c) {
+  if (c.lock?.code === 'other_login') return away(c);
   const p = c.person;
   let line = '';
   if (c.stage === 'waiting') line = `${STEP[c.step] ?? 'message ' + c.step} sent ${ago(c.last_sent_at)} · ${c.step >= 3 ? 'closes' : 'follow-up'} ${ago(c.next_due_at)}${c.gate?.until ? ` (${esc(c.gate.text)})` : ''}`;
@@ -306,7 +312,7 @@ function rowOther(c) {
       <div class="mute">${line}</div>
       ${c.delivery && c.stage === 'replied' ? `<div style="margin:6px 0;padding:8px 10px;border-radius:8px;background:var(--soft)"><div class="mute">Send with the list${c.list?.exists ? ` (<a href="/outreach/list?slug=${esc(c.list.slug)}" target="_blank">${c.list.n} names</a> · <a href="/outreach/list?slug=${esc(c.list.slug)}&as=csv">CSV</a>)` : ''}</div>${esc(c.delivery)}</div>` : ''}
       <input class="note" placeholder="Note…" value="${esc(c.note ?? '')}" data-note="${esc(c.key)}"></div>
-    <div class="act">${p.message_url ? `<a class="b" href="${esc(p.message_url)}" target="_blank" rel="noopener" style="padding:5px 11px;border:1px solid var(--line);border-radius:8px">Open chat</a>` : ''}${btns.map(([a, l]) => `<button class="b" data-a="${a}">${l}</button>`).join('')}</div>
+    <div class="act"><button class="b" data-a="chat">Open chat</button>${btns.map(([a, l]) => `<button class="b" data-a="${a}">${l}</button>`).join('')}</div>
   </div>`;
 }
 
@@ -384,6 +390,7 @@ async function doAction(el, a) {
   const key = el.dataset.key;
   const c = contact(key);
   const ta = $('textarea', el);
+  if (a === 'chat') return showChat(key, { toast, reload: load });
   if (a === 'approve') {
     const r = await approve(c.draft);
     toast(r.ok ? 'Approved' : 'Could not approve: ' + (r.error ?? 'no answer'));
@@ -449,7 +456,7 @@ document.addEventListener('click', (e) => {
     focusIdx = 0;
     return render();
   }
-  const act = (action, extra) => send('/api/outreach/act', { key: '', action, ...extra });
+  const act = (action, extra) => send('/api/outreach/act', { key: '', action, login: viewLogin(), ...extra });
   const wk = e.target.closest('[data-works]');
   if (wk) return act('works_here', { key: wk.closest('[data-key]').dataset.key, yes: wk.dataset.works === '1' });
   if (e.target.id === 'back') return act('away', { until: null });
@@ -460,6 +467,8 @@ document.addEventListener('click', (e) => {
   if (pz) return act(pz.dataset.pause, { account_key: pz.dataset.account });
   const rf = e.target.closest('[data-ref]');
   if (rf) return act('referral_done', { id: rf.dataset.ref });
+  const dl = e.target.closest('[data-draft]');
+  if (dl) return send('/api/outreach/act', { key: dl.dataset.draft, action: 'draft_deleted', from: dl.dataset.from });
   const cm = e.target.closest('[data-comment]');
   if (cm) return send('/api/outreach/act', { key: cm.dataset.person, action: 'comment_done', post_key: cm.dataset.comment });
   const cl = e.target.closest('button[data-claim]');
