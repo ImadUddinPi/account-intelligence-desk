@@ -92,13 +92,17 @@ export async function handle({ req, res, url, sendJson }) {
     return sendJson(200, { ok: true, note: left ? `resumed; still paused from before: ${(left.kinds ?? []).join(', ')}` : 'resumed' });
   }
   // one login's card: pause · resume · retry (the person did what was asked) · lift (a rest put on it by another login)
+  // · confirm / look (its account) · start (an added login, with what its first reads have so far)
   if (url.pathname === '/api/ops/login' && req.method === 'POST') {
     const { login, action } = await readBody(req);
     const state = await fresh('logins/state.js');
     if (!state.row(login)) return sendJson(404, { ok: false, error: 'no such login' });
-    const act = { pause: () => state.pause(login), resume: () => state.resume(login), retry: () => state.tryAgain(login), lift: () => state.liftRest(login) }[action];
+    const act = { pause: () => state.pause(login), resume: () => state.resume(login), retry: () => state.tryAgain(login), lift: () => state.liftRest(login),
+      // an added login: this is the right account; look again after signing in to another; start before every first read is complete
+      confirm: () => state.confirmAccount(login), look: () => state.lookAgain(login), start: async () => (await fresh('logins/first-run.js')).clear(login, 'started by you with what was read') }[action];
     if (!act) return sendJson(400, { ok: false, error: 'unknown action' });
-    await act();
+    const done = await act();
+    if (done?.ok === false) return sendJson(400, done);
     (await queueMod()).wake(login);
     return sendJson(200, { ok: true, login: state.view(login) });
   }

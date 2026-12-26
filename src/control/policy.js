@@ -78,6 +78,9 @@ async function budgetFor(kind, alw, login) {
 /** what stands in this login's way before any limit is looked at: { reason, until? } or null */
 function loginSays(login, kind, args, state) {
   const r = state.row(login);
+  // which account is signed in comes before everything else (args.__account: the look itself)
+  const acc = args.__account ? null : state.accountState(login);
+  if (acc) return { reason: acc.reason };
   // an added login only reads until its first reads are done (args.__first: src/logins/first-run.js)
   if (!r?.cleared_at && !(kind === 'network' && args.__first)) return { reason: 'first run: this login only reads until its first reads are done' };
   const p = state.pausedLogin(login);

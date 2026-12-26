@@ -37,7 +37,8 @@ const after = async (keys) => { // what a read does at its end (src/logins/owner
   if (existsSync(path.join(root, 'src', 'logins', 'owner.js'))) for (const k of keys) (await import('../../src/logins/owner.js')).reconcile(k, `${login} dry run`);
 };
 if (cmd === 'register') Q.db.prepare('SELECT 1').get();
-else if (cmd === 'clear') Q.db.prepare(`UPDATE logins SET cleared_at = ?, cleared_how = 'dry run' WHERE id = ?`).run(now(), login);
+// clear also says that the right account is signed in
+else if (cmd === 'clear') Q.db.prepare(`UPDATE logins SET cleared_at = ?, cleared_how = 'dry run', account = 'in/dry-run', account_seen = 'in/dry-run', account_seen_at = '9999', account_confirmed_at = ? WHERE id = ?`).run(now(), now(), login);
 else if (cmd === 'connection') {
   const p = person(rest.join(' '));
   db.prepare(`INSERT OR REPLACE INTO login_connections (login, slug, name, headline, first_seen, last_seen, connected_on, member_id) VALUES (?,?,?,?,?,?,?,?)`).run(login, p.person_key, p.name, p.headline, now(), now(), ago(24 * 200), p.member_id);

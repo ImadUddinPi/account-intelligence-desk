@@ -51,6 +51,8 @@ export default async ({ page, h, log, args = {} }) => {
   } catch (e) {
     stopped = b.handle(e, log);
   }
+  // for the first run of an added login: was the whole page seen?
+  (await import('../control/queue.js')).ofLogin(login).set('sentRead', { at: new Date().toISOString(), rows: found.size, complete: complete && !stopped, stopped });
   if (stopped && !found.size) return { summary: `invite tracker: stopped (${stopped})` };
 
   const now = new Date().toISOString();
