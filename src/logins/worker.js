@@ -43,9 +43,10 @@ function openBrowser(login) {
   W.startedBrowserAt = Date.now();
   const b = browserOf(login);
   // L1: stable Edge by full path on the main profile (never `start msedge`: that resolves through App Paths, which can point
-  // at Edge Beta). An added login: its own folder and a port of its own; the last three keep a covered window working.
+  // at Edge Beta). An added login: its own folder and a port of its own; three keep a covered window working, and the
+  // last two keep Edge from signing itself in to the Windows user's Microsoft account and syncing that person's data into it.
   const args = b.attach === 'launch'
-    ? [`--user-data-dir=${b.folder}`, ...(b.profileDirectory ? [`--profile-directory=${b.profileDirectory}`] : []), '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling']
+    ? [`--user-data-dir=${b.folder}`, ...(b.profileDirectory ? [`--profile-directory=${b.profileDirectory}`] : []), '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-sync', '--disable-features=msImplicitSignin']
     : [`--profile-directory=${b.profileDirectory ?? 'Default'}`, ...(login === logins.FIRST ? [] : [`--user-data-dir=${b.folder}`])];
   spawn(programOf(login), args, { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref();
 }
