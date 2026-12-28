@@ -318,6 +318,9 @@ function syncBody(cfg) {
     const plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase().slice(0, 60);
     if (had.some((e) => e.kind !== 'replied' && plain(e.text) === plain(r.snippet)) || !had.some((e) => e.kind === 'replied' && e.at <= r.seen_at)) continue;
     event(r.person_key, 'answered', { login: r.login, step: r.step, text: r.snippet, source: 'detected', occurred_at: r.last_at ?? r.seen_at, occurred_precision: r.precision, observed_at: r.seen_at });
+    const m = ownDraft(r.person_key, r.snippet, "kind = 'reply'");
+    if (m) camp.usedMessage(m.id);
+    camp.talkMoved(r.person_key, 'us', { at: r.last_at ?? r.seen_at });
   }
   mirrorChannels();
   return { added, due, closed };
@@ -714,6 +717,18 @@ const best_company = (key) => db.prepare('SELECT company_key FROM people_links W
 const at_company = (key) => db.prepare('SELECT company_key FROM connect_queue WHERE person_key = ? AND company_key IS NOT NULL').get(key)?.company_key ?? best_company(key);
 const lastSent = (key, channel = 'linkedin') => db.prepare(`SELECT template, variant, step, message_id, fingerprint FROM outreach_events WHERE person_key = ? AND kind = 'sent' AND channel = ? ORDER BY at DESC, id DESC LIMIT 1`).get(key, channel) ?? {};
 
+/** the waiting draft these words came from: the same words, or the same beginning when it was changed before sending */
+function ownDraft(key, text, only) {
+  const plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
+  const said = plain(text);
+  for (const m of db.prepare(`SELECT id, text, pattern, step FROM messages WHERE person_key = ? AND state = 'ready' AND ${only} ORDER BY id DESC`).all(key)) {
+    const ours = plain(m.text);
+    if (ours === said) return { ...m, same: true };
+    if (ours.length >= 40 && ours.slice(0, 40) === said.slice(0, 40)) return { ...m, same: false };
+  }
+  return null;
+}
+
 /** a message went out. b: the draft's details, plus step (the step it was written for), source and occurred_at.
  *  The same step in the same round is recorded once, however many times it is reported. */
 export function recordSent(key, b = {}, row = null) {
@@ -728,6 +743,10 @@ export function recordSent(key, b = {}, row = null) {
         const m = db.prepare("SELECT id FROM messages WHERE person_key = ? AND state = 'ready' AND text = ? ORDER BY id DESC LIMIT 1").get(key, p.text);
         b = { ...b, text: p.text, template: b.template ?? p.template, message_id: b.message_id ?? (m ? `m${m.id}` : null) };
       }
+    }
+    if (b.text && !b.message_id) { // copied and sent by hand: it is still the message that was written for them
+      const m = ownDraft(key, b.text, "kind <> 'reply'");
+      if (m) b = { ...b, template: b.template ?? `written:${m.pattern}:${m.step}`, message_id: `m${m.id}`, ...(m.same ? {} : { drafted: m.text, edited: true }) };
     }
     if (o.step >= step || db.prepare(`SELECT 1 FROM outreach_events WHERE person_key = ? AND kind = 'sent' AND channel = ? AND coalesce(cycle, 1) = ? AND step = ?`).get(key, channel, o.cycle ?? 1, step))
       return { ok: true, already: true, message: 'already recorded' };
@@ -749,6 +768,7 @@ export function recordSent(key, b = {}, row = null) {
       reason: JSON.stringify({ message_id: b.message_id ?? null, opens_with: b.opens_with ?? null, claims: Array.isArray(b.claims) ? b.claims : [], drafted: b.edited ? String(b.drafted ?? '') : null, why: b.reason ?? null }),
     });
     if (/^m\d+$/.test(b.message_id ?? '')) camp.usedMessage(b.message_id.slice(1));
+    camp.talkMoved(key, 'us', { at, on: answered ? null : addBusinessDays(new Date(at), gap) });
     clearPaste(key);
     mirrorChannels();
     setStatus(key, 'sent');
@@ -788,6 +808,7 @@ export function recordReply(key, { text = null, occurred_at = null, precision = 
     db.prepare(`UPDATE outreach SET stage = CASE WHEN stage IN ('meeting', 'client') THEN stage ELSE 'replied' END, stage_at = ?, next_due_at = NULL, snoozed_until = NULL, closed_reason = NULL, reply_open = 1 WHERE person_key = ?`).run(now(), key);
     event(key, 'replied', { ...last, login, text, source, occurred_at: occurred_at ?? now(), occurred_precision: precision, confidence, account_key: best_company(key) });
     const g = guess(text);
+    camp.talkMoved(key, 'them');
     if (g) db.prepare('UPDATE outreach_events SET suggested = ? WHERE id = (SELECT max(id) FROM outreach_events WHERE person_key = ? AND kind = \'replied\')').run(JSON.stringify(g), key);
     clearPaste(key);
     mirrorChannels();
@@ -941,6 +962,7 @@ export async function act(key, action, b = {}) {
       break;
     case 'answered': // the owner wrote back; the next read of the conversations would show it too
       event(key, 'answered');
+      camp.talkMoved(key, 'us');
       return { ok: true };
     case 'notinterested':
       classify(key, o, 'not_interested');
