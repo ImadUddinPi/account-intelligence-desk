@@ -163,7 +163,9 @@ async function finish(key, { show, facts, rows, gap, say }) {
   const named = new Set(rows.map((r) => r.name.toLowerCase()));
   for (const c of gap?.companies ?? []) if (!named.has(c.name.toLowerCase())) rest.push({ name: c.name, sells: '', site: null, reason: null, seen_at: c.seen_at.map((s) => ({ at: s.rival, url: s.url })) });
   for (const r of [...top, ...rest]) delete r.excerpt; // read again when it is built again
-  const out = { company_key: key, slug: slugOf(key), show, built_at: new Date().toISOString(), rivals: gap?.rivals ?? [], own_read: gap?.own_read ?? false, top, rest, n: top.length + rest.length };
+  // the file and the messages carry the show's name; what was typed to find it is kept for the next time
+  const name = show.length > 45 ? show.split(/,| \(/)[0].trim() : show;
+  const out = { company_key: key, slug: slugOf(key), show: name, asked: show, built_at: new Date().toISOString(), rivals: gap?.rivals ?? [], own_read: gap?.own_read ?? false, top, rest, n: top.length + rest.length };
   const before = sampleOf(key)?.n;
   writeFileSync(fileOf(key), JSON.stringify(out, null, 2) + '\n');
   if (before && before !== out.n && (await fresh('campaigns/store.js')).dropNaming(key, before)) say(`${show}: a message that named ${before} companies is written again`);
@@ -180,7 +182,7 @@ export async function again(key, { say = () => {} } = {}) {
   const n = all.filter((r) => r.reason).length;
   say(`${s.show}: ${n} of ${[...s.top, ...s.rest].filter((r) => r.reason).length} reasons hold, with a date the page shows`);
   if (n < 3) return { ok: false, why: `only ${n} reasons hold` };
-  return finish(key, { show: s.show, facts, rows: all, gap: s.rivals.length ? { companies: [], rivals: s.rivals, own_read: s.own_read } : null, say });
+  return finish(key, { show: s.asked ?? s.show, facts, rows: all, gap: s.rivals.length ? { companies: [], rivals: s.rivals, own_read: s.own_read } : null, say });
 }
 /** what the page does not hold in our words to the organiser and to the company: [{ name, words, why }] */
 async function wrongIn(five) {
