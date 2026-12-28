@@ -722,6 +722,13 @@ export function recordSent(key, b = {}, row = null) {
     if (!o) return { ok: false, error: 'not on the desk' };
     const step = Number(b.step) || o.step + 1;
     const channel = b.channel ?? 'linkedin';
+    if (!b.text) { // marked as sent without its text: what was last put into the chat for them is what went out
+      const p = db.prepare("SELECT text, template FROM outreach_events WHERE person_key = ? AND kind = 'pasted' AND text IS NOT NULL AND id > coalesce((SELECT max(id) FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'paste_dropped')), 0) ORDER BY id DESC LIMIT 1").get(key, key);
+      if (p) {
+        const m = db.prepare("SELECT id FROM messages WHERE person_key = ? AND state = 'ready' AND text = ? ORDER BY id DESC LIMIT 1").get(key, p.text);
+        b = { ...b, text: p.text, template: b.template ?? p.template, message_id: b.message_id ?? (m ? `m${m.id}` : null) };
+      }
+    }
     if (o.step >= step || db.prepare(`SELECT 1 FROM outreach_events WHERE person_key = ? AND kind = 'sent' AND channel = ? AND coalesce(cycle, 1) = ? AND step = ?`).get(key, channel, o.cycle ?? 1, step))
       return { ok: true, already: true, message: 'already recorded' };
     const cfg = config();

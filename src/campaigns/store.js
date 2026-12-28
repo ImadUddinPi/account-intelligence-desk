@@ -153,7 +153,7 @@ export function openDeal(company_key, person_key, { from = null, login = null, c
     const on = new Date(ours ? last.at : Date.now());
     for (let left = ours ? 3 : 0; left > 0;) { on.setDate(on.getDate() + 1); if (on.getDay() % 6) left--; }
     if (on < new Date()) on.setTime(Date.now());
-    const id = Number(db.prepare('INSERT INTO deals (company_key, person_key, login, campaign_id, opened_at, opened_from, next_text, next_on) VALUES (?,?,?,?,?,?,?,?)').run(company_key, person_key, login, campaign_id, now(), from, ours ? 'Nudge them if it is still quiet' : 'Answer them', on.toLocaleDateString('sv-SE')).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO deals (company_key, person_key, login, campaign_id, opened_at, opened_from, next_text, next_on) VALUES (?,?,?,?,?,?,?,?)').run(company_key, person_key, login, campaign_id, now(), from, ours ? 'Nudge them if it is still quiet' : last ? 'Answer them' : 'Write to them, or send the list', on.toLocaleDateString('sv-SE')).lastInsertRowid);
     db.prepare('UPDATE company_ends SET ended_at = ? WHERE company_key = ? AND ended_at IS NULL').run(now(), company_key);
     logDeal(id, 'opened', from);
     return { ok: true, id };
