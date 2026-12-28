@@ -29,7 +29,10 @@ export function listOf(key) {
   const g = key ? readJson(path.join(root, 'data', 'assets', `${slugOf(key)}.gap.json`)) : null;
   if (!g) return null;
   const on = (g.candidates ?? []).filter((c) => c.verdict === 'on the list' && c.seen_at?.[0]);
-  return { n: on.length, rivals: g.rivals ?? [], built_at: g.built_at, own_read: !g.own_unknown && (g.own_checked?.pages?.length ?? 0) > 0, own_pages: g.own_checked?.pages ?? [], companies: on, slug: slugOf(key), exists: existsSync(path.join(root, 'data', 'assets', `${slugOf(key)}.gap.md`)) };
+  // their pages count as read only when companies could be read on them: a page of logos without names proves nothing
+  const own = g.own_checked ?? {};
+  const named = (own.companies_read ?? 0) + (own.held_from_research ?? 0) + (own.seen_by_eye?.length ?? 0);
+  return { n: on.length, rivals: g.rivals ?? [], built_at: g.built_at, own_read: !g.own_unknown && (own.pages?.length ?? 0) > 0 && named >= 5, own_pages: g.own_checked?.pages ?? [], companies: on, slug: slugOf(key), exists: existsSync(path.join(root, 'data', 'assets', `${slugOf(key)}.gap.md`)) };
 }
 
 export async function factsFor(row, { db, rs = null } = {}) {

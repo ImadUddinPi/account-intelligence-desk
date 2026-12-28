@@ -150,8 +150,8 @@ const WRITTEN = S({ drafts: L(S({ reason: T, pattern: { type: 'string', enum: PA
 const gaps = (p) => p.facts.filter((f) => /^g\d/.test(f.id)).length;
 const noMissing = (p) => (p.list && !p.list.own_read ? ' Their own exhibitor pages could not be read, so do not say that a company is missing from their show.' : '');
 const offered = (p) => p.thread.some((m) => m.by === 'us' && camp.offers(m.text));
-/** a list that can be offered in a first message: built, long enough, and checked against their own pages */
-const canOffer = (p) => p.list?.n >= 8 && p.list.own_read && gaps(p) >= 2;
+/** a list that can be offered in a first message: built, long enough, and with two companies to name */
+const canOffer = (p) => p.list?.n >= 8 && gaps(p) >= 2;
 const TASK = {
   first: (p) => `Write the first message to ${p.person.first || p.person.name}. ${p.way === 'offer' ? `This one offers: see "Offering". The list of ${p.list.n} is built.` : 'This one asks: see "Asking". It offers nothing.'}${p.person.accepted_days_ago <= 3 ? ' They have just accepted.' : ' They accepted a while ago, so do not thank them for connecting.'}${gaps(p) >= 2 ? '' : ' There are no two companies to name.'}${noMissing(p)}`,
   follow_up: (p) => `They have not answered the first message. Write the follow-up in the same conversation.${offered(p) ? ' We offered the list the first time and heard nothing, so do not offer it again: one new fact and one easy question about their show.' : gaps(p) ? ' Name one company from the list they have not had from us.' : ''}${offered(p) ? '' : p.list?.n >= 8 ? ` The list of ${p.list.n} is built and may be offered.` : ' No list is built: say "I can put together a list of 50" only if you offer one.'}${noMissing(p)} Do not mention that they did not answer.`,
