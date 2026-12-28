@@ -30,6 +30,7 @@ export const PLACE = ['the decision-maker', 'a director', 'a manager', 'a specia
 /** what became of one person: { at: open | failed | known, ... } */
 function standing(p, r, now, planned) {
   if (p.works === 'no') return { kind: 'failed', why: 'does not work there', at: p.stage_at ?? p.accepted_at ?? null, began: p.invited_at };
+  if (p.works === 'aside' && !p.step) return { kind: 'past' }; // nobody knows whether they work there, and the question was set aside
   const o = p.outreach;
   const began = p.invited_at ?? p.accepted_at ?? null;
   if (['replied', 'meeting', 'client'].includes(o) || p.reply_open) return { kind: 'open', state: 'talking', since: p.stage_at };

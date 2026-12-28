@@ -224,6 +224,8 @@ export function decisions(keys, days = 5) {
   });
   return have;
 }
+/** the questions of one kind that were set aside and never answered, by what they are about */
+export const setAside = (kind) => db.prepare('SELECT key FROM decisions WHERE set_aside_at IS NOT NULL AND answered_at IS NULL AND key LIKE ?').all(`${kind}:%`).map((r) => r.key.slice(kind.length + 1));
 export function workingDays(from, to = new Date()) {
   let n = 0;
   for (const d = new Date(from); ; ) {

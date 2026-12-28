@@ -50,8 +50,9 @@ function askCompany(a, person) {
 function questions(desk, ladder) {
   const out = [];
   const byKey = new Map(desk.contacts.map((c) => [c.key, c]));
+  const passed = new Set(camp.setAside('works')); // their turn has passed on; the question can still be answered
   for (const c of desk.contacts) {
-    if (c.gate?.code !== 'employer' || c.account?.turn !== c.key) continue;
+    if (c.gate?.code !== 'employer' || (c.account?.turn !== c.key && !passed.has(c.key))) continue;
     const other = /names another employer|profile says they work at|said they do not work/.test(c.gate.text);
     out.push({ id: `works:${c.key}`, kind: 'works', title: `Does ${c.person.name} work at ${c.account.name}?`, company_key: c.account.key, person: c.person.name, person_key: c.key, profile: c.person.profile_url, text: `Their headline: "${c.person.headline ?? c.person.title ?? 'empty'}"${c.employer_seen ? `. Their profile says they work at ${c.employer_seen}` : ''}`,
       recommend: other ? 'no' : null, because: other ? 'They name another employer. The next person there gets the turn' : 'Nothing read so far says so. Look at the profile', yes: 'Yes, they do', no: 'No', urgent: true });

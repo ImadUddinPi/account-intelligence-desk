@@ -132,6 +132,7 @@ async function computeFresh(attributed) {
   try {
     works = new Map(ps.db.prepare(`SELECT person_key, v FROM person_notes WHERE k = 'works_here'`).all().map((r) => [r.person_key, r.v]));
   } catch {} // never asked yet
+  for (const k of camp.setAside('works')) if (!works.has(k)) works.set(k, 'aside'); // asked, and nobody said: the turn passes on
   const meta = as.all();
   const linked = inv.connections(ps.db); // connected to any login: the company counts the person once
   const answer = inv.answers(ps.db); // the one answer per invitation (src/control/invitations.js)

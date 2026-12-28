@@ -26,7 +26,20 @@ function env() {
   return dir ? { ...e, CLAUDE_CONFIG_DIR: dir } : e;
 }
 
-export async function ask({ what = 'question', system, prompt, schema, model = 'sonnet', web = false, timeoutMs = 180000 }) {
+// worth asking again: nothing came back, or the service was busy. Not a wrong login, a used-up allowance or a bad answer
+const PASSING = /did not answer|overloaded|\b(?:429|500|502|503|529)\b|timed? ?out|ECONN|network|socket/i;
+/** the answer; asked again twice, after 5 and 20 seconds, when it failed for a passing reason */
+export async function ask(q) {
+  for (const wait of [5000, 20000, 0]) {
+    try {
+      return await once(q);
+    } catch (e) {
+      if (!wait || !PASSING.test(e.message)) throw e;
+      await new Promise((ok) => setTimeout(ok, wait));
+    }
+  }
+}
+async function once({ what = 'question', system, prompt, schema, model = 'sonnet', web = false, timeoutMs = 180000 }) {
   const cwd = path.join(os.tmpdir(), 'desk-ai'); // an empty folder: nothing there to be read as instructions
   mkdirSync(cwd, { recursive: true });
   const tools = web ? 'WebSearch,WebFetch' : '';
@@ -34,6 +47,7 @@ export async function ask({ what = 'question', system, prompt, schema, model = '
   const t0 = Date.now();
   let out = '';
   let err = '';
+  let code = null;
   let failed = null;
   let j = null;
   try {
@@ -43,11 +57,11 @@ export async function ask({ what = 'question', system, prompt, schema, model = '
       p.stdout.on('data', (d) => (out += d));
       p.stderr.on('data', (d) => (err += d));
       p.on('error', (e) => { clearTimeout(kill); no(e); });
-      p.on('exit', () => { clearTimeout(kill); ok(); });
+      p.on('close', (c) => { clearTimeout(kill); code = c; ok(); }); // closed, not only ended: the last of its answer has arrived
       p.stdin.on('error', () => {});
       p.stdin.end(prompt);
     });
-    try { j = JSON.parse(out.slice(out.indexOf('{'))); } catch { throw new Error(`Claude did not answer: ${(err || out).trim().slice(0, 200)}`); }
+    try { j = JSON.parse(out.slice(out.indexOf('{'))); } catch { throw new Error(`Claude did not answer (ended with ${code}): ${(err || out).trim().slice(0, 200)}`); }
     if (j.is_error || !j.structured_output) throw new Error(String(j.result ?? j.subtype ?? 'no answer').slice(0, 200));
     return j.structured_output;
   } catch (e) {
