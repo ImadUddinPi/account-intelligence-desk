@@ -35,10 +35,14 @@ function rail() {
   $('#rail').innerHTML = (open.length ? Object.entries(all.steps).map(([k, name]) => { const l = open.filter((d) => d.step === k); return l.length ? `<h2>${name} <span>${l.length}</span></h2>${l.map(row).join('')}` : ''; }).join('') : '<p class="empty" style="padding:20px 14px">No deal is open. One opens when you mark a reply as Interested on Today, or from a company\'s page.</p>')
     + (closed.length ? `<details ${closed.some((d) => d.id === id) ? 'open' : ''}><summary>${plural(closed.length, 'closed deal')}</summary></details>${closed.some((d) => d.id === id) || $('#rail details[open]') ? closed.map(row).join('') : ''}` : '');
 }
-const message = () => { const last = p.conversation.at(-1); return p.answer && p.answer.written_at > (last?.at ?? '') ? answerOf(p.answer) : null; }; // what was written before their last words is no answer to them
+const message = () => { const last = p.conversation.at(-1); return p.answer && p.answer.written_at > (last?.at ?? '') ? (silent() ? { ...p.answer, message_id: `m${p.answer.id}`, template: `written:${p.answer.pattern}:${p.conversation.length + 1}` } : answerOf(p.answer)) : null; }; // what was written before their last words is no answer to them
 const KINDS = [['answer', 'Answer them'], ['accept', 'They want the list'], ['send_list', 'Send the list'], ['after_list', 'Ask about the list'], ['offer_call', 'Offer the next step'], ['nudge', 'Nudge'], ['revive', 'Start again after a break']];
+/** nobody there has answered yet: the next message of the sequence, not a talk */
+const silent = () => !p.conversation.some((m) => m.by === 'them');
+const STEPS = [['first', 'First message'], ['follow_up', 'Follow-up'], ['last_note', 'Last note']];
+const kinds = () => (silent() ? [STEPS[Math.min(p.conversation.length, 2)]] : KINDS);
 /** the kind that fits where this deal is */
-const next = () => (p.conversation.at(-1)?.by === 'them' ? (p.step === 'list_sent' ? 'offer_call' : 'answer') : p.step === 'list_sent' ? 'after_list' : 'nudge');
+const next = () => (silent() ? kinds()[0][0] : p.conversation.at(-1)?.by === 'them' ? (p.step === 'list_sent' ? 'offer_call' : 'answer') : p.step === 'list_sent' ? 'after_list' : 'nudge');
 function main() {
   const box = $('#mid');
   if (!p) { box.innerHTML = `<h1>Deals</h1><p class="empty">${all.deals.some((d) => !d.outcome) ? 'Pick a deal on the left.' : 'A deal is the deep work after a positive reply: the conversation, what we know, what was sent and the next step, all on one page.'}</p>`; $('#side').innerHTML = ''; return; }
@@ -49,7 +53,7 @@ function main() {
       : `<div class="steps" role="group" aria-label="Step">${Object.entries(p.steps).map(([k, n]) => `<button class="b ${k === p.step ? 'pick' : ''}" data-step="${k}">${n}</button>`).join('')}<span class="sp"></span><button class="b" data-close="won">Won</button><button class="b" data-close="lost">Lost</button><button class="b" data-close="later">Later</button></div><div id="closing" class="act" hidden></div>
     <div class="sheet next"><label class="f">Next step${late ? ' <span class="warn">every open deal needs one</span>' : ''}<input type="text" id="next" value="${esc(p.next_text ?? '')}" placeholder="Send the list, ask what they thought, propose a call"></label><label class="f">On<input type="date" id="on" value="${esc(p.next_on ?? inDays(1))}"></label><button class="b main" data-next>Save</button></div>`}
     <div class="block"><h2>The conversation</h2>${talk(p.conversation) || '<p class="mu">Nothing read yet. The desk reads your LinkedIn conversations every few hours.</p>'}</div>
-    ${p.person && !p.outcome ? `<div class="block"><h2>Your next message</h2>${paper(p.person.person_key, message(), { reply: true, kinds: KINDS.map(([k, n]) => [k, n, k === next()]) })}${ifTheyAsk()}</div>` : ''}
+    ${p.person && !p.outcome ? `<div class="block"><h2>Your next message</h2>${paper(p.person.person_key, message(), { reply: !silent(), step: p.conversation.length + 1, kinds: kinds().map(([k, n]) => [k, n, k === next()]) })}${ifTheyAsk()}</div>` : ''}
     ${p.outcome ? '' : toSend(c)}
     <div class="block"><h2>Notes</h2><textarea id="notes" placeholder="What they said on the call, who decides, what they want to pay for">${esc(p.notes ?? '')}</textarea><p class="mu sm" id="saved" style="margin:4px 0 0">Saved as you type.</p></div>
     <div class="block"><h2>What happened</h2><ul class="list">${p.log.map((l) => `<li>${esc({ opened: 'Opened', step: 'Step', next: 'Next step', closed: 'Closed', reopened: 'Opened again', note: 'Note' }[l.kind] ?? l.kind)}${l.text ? `: ${esc(l.text)}` : ''} <span class="mu sm">${when(l.at)}</span></li>`).join('')}</ul></div>`;
@@ -100,7 +104,7 @@ async function save(body, said) {
 }
 async function act(key, action, extra = {}) {
   const r = await post('/api/outreach/act', { key, action, ...extra });
-  toast(r.ok ? 'Written down as answered' : r.error, r.ok ? { undo: async () => { await post('/api/outreach/act', { key, action: 'undo' }); load(); } } : {});
+  toast(r.ok ? ({ sent: 'Written down as sent', answered: 'Written down as answered', snooze: 'Not today' }[action] ?? 'Saved') : r.error, r.ok ? { undo: async () => { await post('/api/outreach/act', { key, action: 'undo' }); load(); } } : {});
   edits.delete(key); editing.delete(key);
   load();
 }
@@ -129,7 +133,7 @@ document.addEventListener('click', async (e) => {
     return $('#why').focus();
   }
   if (b.dataset.really) return save({ action: 'close', outcome: b.dataset.really, until: $('#until')?.value ?? null, why: $('#why').value.trim() || null }, `Closed as ${b.dataset.really}`);
-  if (p?.person && (await onPaper(b, { key: p.person.person_key, name: p.person.name, m: message(), reply: true, draw, load, act, chat: { next_step: p.conversation.filter((x) => x.by === 'us').length + 1, account: { key: p.company_key, tier: p.company?.tier } } }))) return;
+  if (p?.person && (await onPaper(b, { key: p.person.person_key, name: p.person.name, m: message(), reply: !silent(), draw, load, act, chat: { next_step: p.conversation.filter((x) => x.by === 'us').length + 1, account: { key: p.company_key, tier: p.company?.tier } } }))) return;
   if (b.dataset.do) act(p.person.person_key, b.dataset.do);
 });
 let timer = 0;
