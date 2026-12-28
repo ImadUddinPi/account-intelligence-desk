@@ -5,7 +5,8 @@
 // tools at all, or with web: true only the two that search and read public pages. No settings, plugins or notes are loaded.
 // Every call is written down in ai_runs. data/ai.json (this machine only): { bin, configDir }, both optional.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { root } from './settings.js';
@@ -42,8 +43,13 @@ export async function ask(q) {
 async function once({ what = 'question', system, prompt, schema, model = 'sonnet', web = false, timeoutMs = 180000 }) {
   const cwd = path.join(os.tmpdir(), 'desk-ai'); // an empty folder: nothing there to be read as instructions
   mkdirSync(cwd, { recursive: true });
+  // the instructions go in a file: Windows takes 32,767 characters on a command line, and the style guide alone is most of that
+  const told = path.join(os.tmpdir(), 'desk-ai-told');
+  mkdirSync(told, { recursive: true });
+  const file = path.join(told, `${randomUUID()}.txt`);
+  writeFileSync(file, system);
   const tools = web ? 'WebSearch,WebFetch' : '';
-  const args = ['-p', '--model', model, '--tools', tools, ...(web ? ['--allowedTools', tools] : []), '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--output-format', 'json', '--system-prompt', system, '--json-schema', JSON.stringify(schema)];
+  const args = ['-p', '--model', model, '--tools', tools, ...(web ? ['--allowedTools', tools] : []), '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--output-format', 'json', '--system-prompt-file', file, '--json-schema', JSON.stringify(schema)];
   const t0 = Date.now();
   let out = '';
   let err = '';
@@ -68,6 +74,7 @@ async function once({ what = 'question', system, prompt, schema, model = 'sonnet
     failed = e.message;
     throw e;
   } finally {
+    rmSync(file, { force: true });
     const u = j?.usage ?? {};
     db.prepare('INSERT INTO ai_runs (at, what, model, ms, tokens_in, tokens_out, ok, error) VALUES (?,?,?,?,?,?,?,?)').run(new Date().toISOString(), what, model, Date.now() - t0, (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), u.output_tokens ?? 0, failed ? 0 : 1, failed);
   }
