@@ -9,6 +9,7 @@
 // Only names of companies and shows leave this laptop.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
@@ -107,14 +108,24 @@ export async function prove(rows, say = () => {}) {
   return all.map(({ date, near, excerpt, ...c }) => (c.reason ? { ...c, excerpt } : c));
 }
 
+/** name and website of a company nothing is written about yet */
+function companyOf(key) {
+  try {
+    const d = new DatabaseSync(path.join(root, 'data', 'companies.db'), { readOnly: true });
+    const r = d.prepare('SELECT name, website FROM companies WHERE company_key = ?').get(key);
+    d.close();
+    return r ?? null;
+  } catch { return null; }
+}
 export async function build(key, { show: wanted = null, say = () => {} } = {}) {
   const copy = readCopy(slugOf(key));
   const facts = (copy?.claims ?? []).filter((c) => c.verified_at).map((c) => c.says);
-  const show = wanted || copy?.event?.name || copy?.name;
+  const co = companyOf(key);
+  const show = wanted || copy?.event?.name || copy?.name || co?.name;
   if (!show) return { ok: false, why: 'no show is known to build it for' };
   const list = wanted ? null : listOf(key); // a list from comparable shows belongs to the show it was built for
   const gap = list && list.n >= 8 ? list : null;
-  const about = `What is known about it: ${facts.slice(0, 10).join('. ') || 'nothing yet, so look it up first'}.`;
+  const about = `What is known about it: ${facts.slice(0, 10).join('. ') || 'nothing yet, so look it up first'}.${co?.website ? ` The organiser's site: ${co.website}` : ''}`;
   let found;
   if (gap) {
     const names = gap.companies.map((c) => c.name).slice(0, 24);
