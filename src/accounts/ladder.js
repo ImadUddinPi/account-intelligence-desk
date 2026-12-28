@@ -105,7 +105,12 @@ function viewOf(all, include) {
 
 async function computeFresh(attributed) {
   const include = 'all';
-  const [ps, cs, as, rsM, needM, poolM] = await Promise.all([fresh('people-store.js'), fresh('company-store.js'), fresh('accounts/store.js'), fresh('accounts/research.js'), fresh('accounts/need.js'), fresh('accounts/pool.js')]);
+  const [ps, cs, as, rsM, needM, poolM, camp, { statusOf, CLOSED }] = await Promise.all([fresh('people-store.js'), fresh('company-store.js'), fresh('accounts/store.js'), fresh('accounts/research.js'), fresh('accounts/need.js'), fresh('accounts/pool.js'), fresh('campaigns/store.js'), fresh('campaigns/status.js')]);
+  await camp.ready();
+  const ends = camp.ends();
+  const deals = camp.openDeals();
+  const campaignOf = camp.membership();
+  const mail = await (await fresh('campaigns/email.js')).overlap().catch(() => new Map()); // companies cold email writes to as well
   const research = rsM.everything();
   const acfg = poolM.config();
   const { confirmed, holds } = confirmedEvents();
@@ -117,8 +122,17 @@ async function computeFresh(attributed) {
   const cq = new Map(ps.db.prepare(`SELECT * FROM connect_queue WHERE scope = 'account'`).all().map((r) => [r.person_key, r]));
   let outreach = new Map();
   try {
-    outreach = new Map(ps.db.prepare('SELECT person_key, stage, step, last_sent_at, stage_at, hold_code FROM outreach').all().map((r) => [r.person_key, r]));
+    outreach = new Map(ps.db.prepare('SELECT person_key, stage, step, last_sent_at, stage_at, closed_reason, reply_open, hold_code FROM outreach').all().map((r) => [r.person_key, r]));
   } catch {} // outreach desk not used yet
+  let pasted = new Map(); // a message lies in their chat box and was not seen as sent yet
+  try {
+    pasted = new Map(ps.db.prepare(`SELECT person_key, pasted_at FROM outreach_channel WHERE channel = 'linkedin' AND pasted_at IS NOT NULL`).all().map((r) => [r.person_key, r.pasted_at]));
+  } catch {} // outreach desk not used yet
+  let works = new Map(); // the owner's word on whether somebody works there
+  try {
+    works = new Map(ps.db.prepare(`SELECT person_key, v FROM person_notes WHERE k = 'works_here'`).all().map((r) => [r.person_key, r.v]));
+  } catch {} // never asked yet
+  for (const k of camp.setAside('works')) if (!works.has(k)) works.set(k, 'aside'); // asked, and nobody said: the turn passes on
   const meta = as.all();
   const linked = inv.connections(ps.db); // connected to any login: the company counts the person once
   const answer = inv.answers(ps.db); // the one answer per invitation (src/control/invitations.js)
@@ -160,8 +174,8 @@ async function computeFresh(attributed) {
       } else if (linked.has(p.person_key)) state = 'accepted';
       return {
         person_key: p.person_key, name: p.name, title: p.title || p.headline || '', fit: p.fit ?? null, slot: SLOT_OF_FIT[p.fit] ?? 'CO',
-        score: p.score ?? 0, function: p.function ?? null, state, invited_at: q?.done_at ?? null, accepted_at: q?.accepted_at ?? null, source: q?.source ?? null,
-        outreach: o?.stage ?? null, hold_code: o?.hold_code ?? null, profile_url: p.profile_url ?? null, message_url: p.message_url ?? null,
+        score: p.score ?? 0, function: p.function ?? null, seniority: p.seniority ?? 0, standing: p.standing ?? null, state, invited_at: q?.done_at ?? null, accepted_at: q?.accepted_at ?? null, source: q?.source ?? null,
+        outreach: o?.stage ?? null, step: o?.step ?? 0, last_sent_at: o?.last_sent_at ?? null, stage_at: o?.stage_at ?? null, closed_reason: o?.closed_reason ?? null, reply_open: !!o?.reply_open, pasted_at: pasted.get(p.person_key) ?? null, works: works.get(p.person_key) ?? null, hold_code: o?.hold_code ?? null, profile_url: p.profile_url ?? null,
         via: p.source === 'website' ? 'website' : 'linkedin', location: p.location ?? null,
       };
     });
@@ -208,21 +222,25 @@ async function computeFresh(attributed) {
       login: m.login ?? null, tier: m.tier ?? 'explore', status: m.status ?? 'active', owner: m.owner ?? null, owner_by: m.owner_by ?? null, note: m.note ?? null, need_score: m.need_score ?? null,
       people_passes: m.people_passes ?? 0, decision: m.decision ?? null, decided_by: m.decided_by ?? null, reject_reason: m.reject_reason ?? null, cold_until: m.cold_until ?? null, rank: m.rank ?? null, rank_score: m.rank_score ?? null, warnings: (() => { try { return JSON.parse(m.warnings ?? 'null') ?? []; } catch { return []; } })(),
       stage, stage_label: STAGES[stage], counts, slots, last_touch: lastTouch, days_since_touch: lastTouch ? Math.floor((now - new Date(lastTouch).getTime()) / DAY) : null,
-      hold: holds.get(c.company_key) ?? null, next: nextAction(stage, slots, list, counts, target, holds.get(c.company_key)), people: list,
+      hold: holds.get(c.company_key) ?? null, turn: null, next: { kind: 'map', text: 'Find somebody to ask' }, people: list,
       pool: pool.get(co) ?? null, need, researched: (r?.runs ?? []).filter((x) => x.ok).map((x) => x.collector),
       next_event: need.show ? { name: need.show.name, starts_on: need.show.starts_on } : null,
     });
   }
-  // Phase E: for Focus and Watch accounts the next step is the allocator's plan (wave, person, or why it waits)
+  // one person at a time (turn.js): whose turn it is, and for accounts nobody answers yet the next step that follows from it
   try {
     const al = await fresh('accounts/allocator.js');
     const acfg2 = await al.withTiming(al.config());
     const pAcc = al.learnAccept(rows, acfg2);
     for (const a of rows) {
-      if (!['focus', 'watch'].includes(a.tier) || a.stage >= 6 || ['message', 'decide', 'waiting'].includes(a.next.kind)) continue;
-      const x = al.nextForAccount(a, pAcc, acfg2);
-      if (x.person) a.next = { kind: 'invite', text: `Wave ${x.wave}: invite ${x.person.name} (${x.slot}) when the daily plan reaches it`, person_key: x.person.person_key, wave: x.wave };
-      else if (x.why !== 'covered') a.next = { ...a.next, text: `${a.next.text} · ${x.why}`, waits: x.why };
+      a.turn = al.turn(a, acfg2);
+      a.where = statusOf(a, { end: ends.get(a.company_key), deal: deals.get(a.company_key) }); // the one status everybody sees
+      a.deal = deals.get(a.company_key)?.id ?? null;
+      const c = campaignOf(a.company_key, a.tier);
+      a.campaign = c && { id: c.id, name: c.name, state: c.state, login: c.login };
+      a.closed = CLOSED.includes(a.where.status);
+      a.email = mail.get(a.company_key) ?? null;
+      a.next = a.deal ? { kind: 'conversation', text: a.where.text, person_key: a.where.person } : a.closed ? { kind: 'done', text: `${a.where.label}. ${a.where.text}` } : nextStep(a, () => al.nextForAccount(a, pAcc, acfg2), al);
     }
   } catch {}
   rows.sort((a, b) => (['focus', 'watch'].includes(include) ? (a.rank ?? 9999) - (b.rank ?? 9999) : 0) || (include === 'pool' ? b.need.score - a.need.score : 0) || b.stage - a.stage || String(b.last_touch ?? '').localeCompare(String(a.last_touch ?? '')));
@@ -235,33 +253,24 @@ function sizeBand(c) {
   return n <= 10 ? 'micro' : n <= 50 ? 'small' : n <= 200 ? 'mid' : 'large';
 }
 
-/** the next useful step for the account (until the allocator plans waves, Phase E) */
-function nextAction(stage, slots, list, counts, target, hold) {
-  const first = (pred) => list.find(pred);
-  if (stage >= 6) return { kind: 'conversation', text: 'Conversation running: continue on the outreach desk' };
-  // one conversation per account: while someone there has been written to, the others wait (src/outreach/gate.js)
-  const asked = first((p) => p.outreach === 'waiting');
-  if (asked) return { kind: 'waiting', text: `Waiting for ${asked.name} to answer`, person_key: asked.person_key };
-  const open = list.filter((p) => p.state === 'accepted' && (!p.outreach || p.outreach === 'to_message'));
-  const toMsg = open.find((p) => !p.hold_code) ?? open[0]; // whoever the desk would let you write to
-  if (toMsg?.hold_code === 'employer') return { kind: 'decide', text: `Check that ${toMsg.name} works here`, person_key: toMsg.person_key };
-  if (toMsg && hold) return { kind: 'decide', text: `Your decision first: ${hold}`, person_key: toMsg.person_key };
-  if (toMsg) return { kind: 'message', text: `Message ${toMsg.name} (accepted${toMsg.slot !== 'CO' ? `, ${toMsg.slot}` : ''})`, person_key: toMsg.person_key };
-  if (!slots.DM) return { kind: 'map', text: 'Find a decision-maker (none known yet)' };
-  if (slots.DM === 'known') {
-    const dm = first((p) => p.slot === 'DM' && p.state === 'known');
-    return { kind: 'invite', text: `Invite ${dm.name} (decision-maker)`, person_key: dm.person_key };
+/** the next step at the account, from whose turn it is */
+function nextStep(a, invite, al) {
+  const { state, person: p, step } = a.turn;
+  const at = p?.person_key ?? null;
+  if (state === 'talking') return { kind: 'conversation', text: `In conversation with ${p.name}`, person_key: at };
+  if (state === 'waiting' && step > 0 && p.outreach === 'to_message' && !p.pasted_at) return { kind: 'message', text: `Follow up with ${p.name}`, person_key: at };
+  if (state === 'waiting') return { kind: 'waiting', text: `Waiting for ${p.name} to answer`, person_key: at };
+  if (state === 'write') {
+    if (p.hold_code === 'contested') return { kind: 'decide', text: `Two logins are in conversation with ${p.name}: choose who carries on`, person_key: at };
+    if (p.hold_code === 'employer') return { kind: 'decide', text: `Check that ${p.name} works here`, person_key: at };
+    if (a.hold) return { kind: 'decide', text: `Your decision first: ${a.hold}`, person_key: at };
+    return { kind: 'message', text: `Write to ${p.name}, who accepted`, person_key: at };
   }
-  if (!slots.CH) return { kind: 'map', text: 'Find a champion (sponsorship / marketing / partnerships)' };
-  if (slots.CH === 'known') {
-    const ch = first((p) => p.slot === 'CH' && p.state === 'known');
-    return { kind: 'invite', text: `Invite ${ch.name} (champion)`, person_key: ch.person_key };
-  }
-  if (counts.pending || counts.queued) return { kind: 'wait', text: `Waiting on ${counts.pending + counts.queued} invitation(s)` };
-  if (counts.accepted < target) {
-    const nx = first((p) => p.state === 'known');
-    if (nx) return { kind: 'invite', text: `Invite ${nx.name} (${nx.slot}) to reach ${target}`, person_key: nx.person_key };
-    return { kind: 'map', text: `Find more people (need ${target} connected)` };
-  }
-  return { kind: 'done', text: 'Covered' };
+  if (state === 'invited') return { kind: 'wait', text: `${p.name} was invited ${String(a.turn.since).slice(0, 10)}`, person_key: at };
+  if (state === 'planned') return { kind: 'wait', text: `${p.name} is planned for an invitation`, person_key: at };
+  if (state === 'none') return { kind: 'map', text: `Find more people: ${a.turn.why}` };
+  if (state === 'rest') return { kind: 'done', text: a.turn.why[0].toUpperCase() + a.turn.why.slice(1) };
+  const x = invite();
+  if (x.person) return { kind: 'invite', text: `Invite ${x.person.name}, ${al.PLACE[x.place]}`, person_key: at, wave: x.wave };
+  return { kind: 'invite', text: `${p.name} is next. Not yet: ${x.why}`, person_key: at, waits: x.why };
 }

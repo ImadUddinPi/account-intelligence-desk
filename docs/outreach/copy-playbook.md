@@ -1,5 +1,8 @@
 # Copy playbook: messages to event organisers
 
+**Since 2026-12-28 messages follow `data/message-style.md` (kept on this machine) and are written when somebody accepts, not in advance. This file is kept for its
+research and its sources.**
+
 **How it works now (2026-12-22, `docs/outreach/copy-engine-plan.md`).** One first message per person. Since 2026-12-24 up to two follow-ups, worded per role in `config/outreach.json` `followUps` and approved on `/campaign`: the first rests on one confirmed fact, the second lets them go. Before that: no follow-up unless the
 owner brings it back (`cadence.followUpBusinessDays` in `config/outreach.json`). A person sends every message, and only
 wording the owner has approved is offered for sending.

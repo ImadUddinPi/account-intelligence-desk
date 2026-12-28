@@ -43,9 +43,10 @@ function openBrowser(login) {
   W.startedBrowserAt = Date.now();
   const b = browserOf(login);
   // L1: stable Edge by full path on the main profile (never `start msedge`: that resolves through App Paths, which can point
-  // at Edge Beta). An added login: its own folder and a port of its own; the last three keep a covered window working.
+  // at Edge Beta). An added login: its own folder and a port of its own; three keep a covered window working, and the
+  // last two keep Edge from signing itself in to the Windows user's Microsoft account and syncing that person's data into it.
   const args = b.attach === 'launch'
-    ? [`--user-data-dir=${b.folder}`, ...(b.profileDirectory ? [`--profile-directory=${b.profileDirectory}`] : []), '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling']
+    ? [`--user-data-dir=${b.folder}`, ...(b.profileDirectory ? [`--profile-directory=${b.profileDirectory}`] : []), '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-sync', '--disable-features=msImplicitSignin']
     : [`--profile-directory=${b.profileDirectory ?? 'Default'}`, ...(login === logins.FIRST ? [] : [`--user-data-dir=${b.folder}`])];
   spawn(programOf(login), args, { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref();
 }
@@ -106,22 +107,26 @@ export async function afterJob(j) {
 /** works out and writes the login's state. true = this pass may plan and start work */
 export async function pass(ctx) {
   const { login, st } = ctx;
+  // with several logins every notice says whose it is
+  const notify = logins.ids().length > 1 ? (text, ...more) => ctx.notify(`${logins.labelOf(login)}: ${text}`, ...more) : ctx.notify;
   const [state, pace] = await Promise.all([fresh('logins/state.js'), fresh('pacing.js')]);
   if (!st) return state.set(login, 'starting'), false;
-  if (!st.connected) return await disconnected({ ...ctx, state }), false;
+  if (!st.connected) return await disconnected({ ...ctx, notify, state }), false;
+  if (W.disconnectedSince && login !== logins.FIRST) state.lookAgain(login); // the browser was away: it may be signed in to another account
   W.disconnectedSince = null;
   const cd = pace.cooldown(login);
   const person = ['signed_out', 'security_check'].includes(cd?.cause);
   if (cd && W.cooldownSeen !== cd.until) {
     W.cooldownSeen = cd.until;
     ctx.say(`cooldown until ${new Date(cd.until).toLocaleString()} (${cd.reason})`);
-    ctx.notify(person ? `${state.CAUSES[cd.cause][0]}: ${state.CAUSES[cd.cause][1]}.` : `LinkedIn showed a check/limit page (${cd.reason}). Paused until ${new Date(cd.until).toLocaleTimeString()}. Open the browser to see it; work resumes by itself.`, true);
+    notify(person ? `${state.CAUSES[cd.cause][0]}: ${state.CAUSES[cd.cause][1]}.` : `LinkedIn showed a check/limit page (${cd.reason}). Paused until ${new Date(cd.until).toLocaleTimeString()}. Open the browser to see it; work resumes by itself.`, true);
   }
   if (!(await online())) return state.set(login, 'offline'), false;
   if (person) state.set(login, 'waiting_for_person', cd.cause);
   else if (cd) state.set(login, 'cooling', cd.cause ?? 'limit');
   else if (state.resting(login)) state.set(login, 'cooling', 'rest');
   else if (!state.row(login).cleared_at) return await (await fresh('logins/first-run.js')).step({ ...ctx, state }), true;
+  else if (login !== logins.FIRST && !(await (await fresh('logins/first-run.js')).account({ ...ctx, state }))) return true; // only the look at the account may run
   else state.set(login, 'ready');
   return true;
 }

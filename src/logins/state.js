@@ -4,6 +4,12 @@ import { db } from '../control/queue.js';
 import * as logins from '../logins.js';
 
 const now = () => new Date().toISOString();
+// the account that is signed in: what the registered one is (account, account_name), and the last one seen
+for (const c of ['account_name', 'account_seen', 'account_seen_name', 'account_seen_at']) {
+  try {
+    db.exec(`ALTER TABLE logins ADD COLUMN ${c} TEXT`);
+  } catch {} // already there
+}
 export const event = (id, kind, state = null, cause = null) => db.prepare('INSERT INTO login_events (login, at, kind, state, cause) VALUES (?,?,?,?,?)').run(id, now(), kind, state, cause);
 
 export const row = (id) => db.prepare('SELECT * FROM logins WHERE id = ?').get(id) ?? null;
@@ -71,7 +77,44 @@ export async function tryAgain(id) {
   clearCooldown(logins.get(id).id);
   db.prepare(`UPDATE logins SET restarts = '[]' WHERE id = ?`).run(id);
   if (row(id).cause === 'keeps_stopping') set(id, 'stopped');
+  lookAgain(id);
   event(id, 'try_again');
+}
+
+// ---------------------------------------------------------------- which account an added login is signed in to
+/** null when the registered account is the one signed in, else { need: 'look' | 'confirm' | 'wrong', reason }. The first
+ *  login is the one in use since before there were several; it is not asked. */
+export function accountState(id) {
+  if (id === logins.FIRST) return null;
+  const r = row(id);
+  if (!r?.account_seen_at || r.account_seen_at < (r.worker_started ?? '')) return { need: 'look', reason: 'it looks first which account is signed in' };
+  if (!r.account_confirmed_at) return { need: 'confirm', reason: `signed in as ${r.account_seen_name ?? r.account_seen}: confirm that this is the right account` };
+  if (r.account_seen !== r.account) return { need: 'wrong', reason: `signed in as ${r.account_seen_name ?? r.account_seen}, but registered as ${r.account_name ?? r.account}` };
+  return null;
+}
+/** its worker read the signed-in account's own profile address */
+export function sawAccount(id, key, name = null) {
+  db.prepare('UPDATE logins SET account_seen = ?, account_seen_name = ?, account_seen_at = ? WHERE id = ?').run(key, name, now(), id);
+  if (row(id).account !== key) event(id, 'account_seen', null, key);
+}
+/** its browser came back, or somebody signed in again: look once more before anything else */
+export const lookAgain = (id) => id !== logins.FIRST && db.prepare('UPDATE logins SET account_seen_at = NULL WHERE id = ?').run(id).changes > 0;
+/** the holder's or owner's word: the account signed in now is this login's */
+export function confirmAccount(id) {
+  const r = row(id);
+  if (!r?.account_seen) return false;
+  db.prepare('UPDATE logins SET account = account_seen, account_name = account_seen_name, account_confirmed_at = ? WHERE id = ?').run(now(), id);
+  event(id, 'account_confirmed', null, r.account_seen);
+  return true;
+}
+/** what the first run has read so far, for the card */
+export function firstRun(id, progress) {
+  const v = JSON.stringify(progress);
+  if (row(id).first_run !== v) db.prepare('UPDATE logins SET first_run = ? WHERE id = ?').run(v, id);
+}
+export function clearLogin(id, how) {
+  db.prepare('UPDATE logins SET cleared_at = ?, cleared_how = ? WHERE id = ? AND cleared_at IS NULL').run(now(), how, id);
+  event(id, 'cleared', null, how);
 }
 
 // ---------------------------------------------------------------- what each login is doing (written by its worker)
@@ -96,6 +139,7 @@ export const CAUSES = {
   opened_by_hand: ['its browser was opened by hand, without the connection', 'close that window; the system opens it again the right way'],
   signed_out: ['LinkedIn is signed out', 'the holder signs in, then click Try again'],
   security_check: ['LinkedIn asks for a security check', 'the holder answers it in the browser, then click Try again'],
+  account: ['it looks which account is signed in', null],
   wrong_account: ['another LinkedIn account is signed in', 'sign in to the account this login was registered with, then click Try again'],
   confirm_account: ['the signed-in account has to be confirmed', 'check the name on this card and confirm it'],
   keeps_stopping: ['its worker stopped three times in half an hour', 'look at data/control.log, then click Try again'],
@@ -133,7 +177,7 @@ export function view(id) {
     paused: pausedLogin(id), silent: silent ? { since: r.heartbeat, last: s.label } : null,
     headline: r.desired === 'paused' ? 'Paused' : silent ? 'No signal' : s.label,
     rest: rest ? { ...rest, by_label: logins.labelOf(rest.by) } : null, cleared: r.cleared_at ? { at: r.cleared_at, how: r.cleared_how } : null, account: r.account, account_confirmed_at: r.account_confirmed_at,
-    first_run: JSON.parse(r.first_run ?? 'null'),
+    first_run: JSON.parse(r.first_run ?? 'null'), account_name: r.account_name, account_seen: r.account_seen, account_seen_name: r.account_seen_name,
   };
 }
 export const history = (id, n = 20) => db.prepare('SELECT at, kind, state, cause FROM login_events WHERE login = ? ORDER BY id DESC LIMIT ?').all(id, n);

@@ -2,7 +2,7 @@
 import { fresh, readBody, queueMod, nowMod } from './util.js';
 import path from 'node:path';
 import { root } from '../settings.js';
-import { FIRST, get as loginOf } from '../logins.js';
+import { FIRST, all as allLogins, get as loginOf } from '../logins.js';
 
 // forceStop patches the browser pages, so it must run in the process that holds them (the bridge/broker), not the dashboard's
 const forceStopRemote = (login) => fetch(`http://127.0.0.1:${loginOf(login).ports.api}/api/ops/force-stop`, { method: 'POST' }).then((r) => r.json()).then((j) => j.note ?? 'stop requested').catch(() => 'browser process not reachable');
@@ -57,6 +57,8 @@ export async function handle({ req, res, url, sendJson }) {
     const p = (await fresh('pacing.js')).paused('all', login);
     return sendJson(200, { held: !!p, reason: p?.reason ?? null, login });
   }
+  // the logins by name, for the filter in the top bar
+  if (url.pathname === '/api/ops/logins') return sendJson(200, { logins: allLogins().map((l) => ({ id: l.id, label: l.label })) });
   if (url.pathname === '/api/ops') return sendJson(200, await (await fresh('ops.js')).opsState(url.searchParams.get('login')));
   if (url.pathname === '/api/diag') {
     // live counters of this process (npm run diag); ?reset=1 starts the timings again
@@ -90,13 +92,17 @@ export async function handle({ req, res, url, sendJson }) {
     return sendJson(200, { ok: true, note: left ? `resumed; still paused from before: ${(left.kinds ?? []).join(', ')}` : 'resumed' });
   }
   // one login's card: pause · resume · retry (the person did what was asked) · lift (a rest put on it by another login)
+  // · confirm / look (its account) · start (an added login, with what its first reads have so far)
   if (url.pathname === '/api/ops/login' && req.method === 'POST') {
     const { login, action } = await readBody(req);
     const state = await fresh('logins/state.js');
     if (!state.row(login)) return sendJson(404, { ok: false, error: 'no such login' });
-    const act = { pause: () => state.pause(login), resume: () => state.resume(login), retry: () => state.tryAgain(login), lift: () => state.liftRest(login) }[action];
+    const act = { pause: () => state.pause(login), resume: () => state.resume(login), retry: () => state.tryAgain(login), lift: () => state.liftRest(login),
+      // an added login: this is the right account; look again after signing in to another; start before every first read is complete
+      confirm: () => state.confirmAccount(login), look: () => state.lookAgain(login), start: async () => (await fresh('logins/first-run.js')).clear(login, 'started by you with what was read') }[action];
     if (!act) return sendJson(400, { ok: false, error: 'unknown action' });
-    await act();
+    const done = await act();
+    if (done?.ok === false) return sendJson(400, done);
     (await queueMod()).wake(login);
     return sendJson(200, { ok: true, login: state.view(login) });
   }

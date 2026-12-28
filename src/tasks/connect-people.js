@@ -236,9 +236,8 @@ export async function networkBlocked(ps, p = null, viaProfile = true, login = lo
 
 // ---------------------------------------------------------------- daily fill: use the whole daily allowance
 // config/people-searches.json "fill": { enabled, perDay, from, to, minGapMinutes }. Tops today up to
-// min(perDay, connectPerDay, weekly room) with random relevant candidates (network-score pool: NA/EU/AU, not
-// connected or invited, portfolio limits, one per company per day), each with its own not_before time spread
-// from now to `to`, skipping quiet windows. Unsent fill rows from earlier days are re-spread too. Pure database.
+// min(perDay, connectPerDay, weekly room) with the people whose turn it is (accounts/allocator.js: one per company),
+// each with its own not_before time spread from now to `to`, skipping quiet windows. Unsent fill rows from earlier days are re-spread too. Pure database.
 function fillCfg() {
   try {
     return JSON.parse(readFileSync(path.join(root, 'config', 'people-searches.json'), 'utf8')).fill ?? {};
@@ -256,7 +255,7 @@ const atTime = (hhmm, base = new Date()) => {
 export async function planFill(log = () => {}, login = logins.must()) {
   const f = fillCfg();
   if (f.enabled === false) return { planned: 0, note: 'fill disabled' };
-  const [ps, pace, ns] = await Promise.all([fresh('people-store.js'), fresh('pacing.js'), fresh('network-score.js')]);
+  const [ps, pace] = await Promise.all([fresh('people-store.js'), fresh('pacing.js')]);
   const cap = inv.caps(ps.db, login);
   const n = ps.connectCounts(login);
   const now = new Date();
@@ -268,6 +267,14 @@ export async function planFill(log = () => {}, login = logins.must()) {
   // Phase E: unsent random picks from before the allocator give their place back (Focus / Watch come first now)
   const legacy = ps.db.prepare(`DELETE FROM connect_queue WHERE login = ? AND state = 'queued' AND source = 'fill' AND reason LIKE 'daily fill (random)%'`).run(login).changes;
   if (legacy) log(`fill: ${legacy} random picks from before the allocator released`);
+  // planned for somebody whose turn it no longer is: given back, so the right person can be planned (accounts/allocator.js)
+  try {
+    const stale = await (await fresh('accounts/allocator.js')).stalePlans(login);
+    for (const k of stale) ps.cancelConnect(k, login, { states: ['queued'], source: 'fill' });
+    if (stale.length) log(`fill: ${stale.length} planned invitations given back (another person's turn)`);
+  } catch (e) {
+    log(`fill: plans not checked: ${e.message.split('\n')[0]}`);
+  }
   // unsent fill rows (today's and older): they are re-spread below with the new ones
   const old = ps.db.prepare(`SELECT person_key FROM connect_queue WHERE login = ? AND state = 'queued' AND source = 'fill'`).all(login).map((r) => r.person_key);
   // today's target from the allowance pacer: perDay plus what the last days left unused (computer off), within the
@@ -296,42 +303,18 @@ export async function planFill(log = () => {}, login = logins.must()) {
     const r = ps.db.prepare('SELECT not_before FROM connect_queue WHERE person_key = ?').get(k);
     return !(r.not_before >= now.toISOString() && r.not_before <= end.toISOString());
   });
-  // new picks: the allocator (Phase E: Focus / Watch by waves) first, then Explore = the random pick
+  // new picks: one person at a time, chosen by the allocator. Nobody is picked at random any more: every invitation is for
+  // the person whose turn it is, or it is not sent
   const st = ps.sentToday(login);
   const usedCo = new Set([...st.companies, ...ps.db.prepare(`SELECT company_key FROM connect_queue WHERE state = 'queued' AND source = 'fill' AND company_key IS NOT NULL`).all().map((r) => r.company_key)]);
   const fresh_ = [];
-  let exploreN = Math.max(0, want - planned - keys.length);
-  try {
-    const al = await fresh('accounts/allocator.js');
-    if (al.config().enabled !== false && exploreN > 0) {
-      const a = await al.allocate(exploreN, { excludeCompanies: usedCo, log, login });
-      const got = await al.queuePicks(a.picks, login);
-      for (const k of got) fresh_.push(k);
-      for (const x of a.picks) usedCo.add(x.account.company_key);
-      exploreN = Math.max(0, exploreN - got.length);
-    }
-  } catch (e) {
-    log(`allocator failed (random fill instead): ${e.message.split('\n')[0]}`);
-  }
-  const pool = (await ns.candidates({ limit: 2000, includeBelow: false, login })).list.filter((c) => c.company && !usedCo.has(c.company));
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  let explored = 0;
-  const work = await fresh('logins/work.js');
-  for (const c of pool) {
-    if (explored >= exploreN) break;
-    if (usedCo.has(c.company)) continue;
-    // champion-first rule: a random pick is never a decision-maker (no champion is connected at a random company)
-    if (c.fit === 'Decision-maker') continue;
-    if ((await work.assign(c.company, login)) !== login) continue; // another login works this company
-    usedCo.add(c.company);
-    if (!ps.db.prepare('SELECT 1 FROM people WHERE person_key = ?').get(c.person_key)) ps.upsertBare(c.person_key, c.name, c.headline);
-    const r = ps.queueConnect(c.person_key, { source: 'fill', archetype: c.archetype, score: c.score, reason: `allocator: explore (random) ${c.reason}`, company_key: c.company, login });
-    if (r.ok && r.state === 'queued') {
-      fresh_.push(c.person_key);
-      explored++;
+  const need = Math.max(0, want - planned - keys.length);
+  if (need) {
+    try {
+      const al = await fresh('accounts/allocator.js');
+      fresh_.push(...(await al.queuePicks((await al.allocate(need, { excludeCompanies: usedCo, log, login })).picks, login)));
+    } catch (e) {
+      log(`allocator failed, nobody new planned: ${e.message.split('\n')[0]}`);
     }
   }
   const all = [...keys, ...fresh_].slice(0, Math.max(0, want - planned));
@@ -377,7 +360,7 @@ export async function planFill(log = () => {}, login = logins.must()) {
     order.push(...all);
   }
   tx(ps.db, () => order.forEach((k, i) => ps.db.prepare('UPDATE connect_queue SET not_before = ? WHERE person_key = ?').run(new Date(times[i]).toISOString(), k)));
-  const note = `planned ${all.length} (${fresh_.length} new: allocator + explore) between ${new Date(start).toLocaleTimeString()} and ${end.toLocaleTimeString()}`;
+  const note = `planned ${all.length} (${fresh_.length} new) between ${new Date(start).toLocaleTimeString()} and ${end.toLocaleTimeString()}`;
   log(`fill: ${note}`);
   return { planned: all.length, note };
 }

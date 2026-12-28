@@ -16,7 +16,7 @@ export default async ({ page, h, log, args = {} }) => {
   const ps = await fresh('people-store.js');
   const login = logins.must(args.__login, 'the connections read');
   const full = args.mode === 'full';
-  const maxRounds = args.maxRounds ?? (full ? 150 : 10);
+  let maxRounds = args.maxRounds ?? (full ? 150 : 10);
   const knownStop = full ? Infinity : args.knownStop ?? 5;
   const endAfter = full ? 4 : 2; // rounds without a new person before we call it the end of the list
   const startedAt = new Date().toISOString();
@@ -42,6 +42,8 @@ export default async ({ page, h, log, args = {} }) => {
       const m = (document.querySelector('main')?.innerText ?? '').match(/^\s*([\d.,]+)\s+connections?\s*$/im);
       return m ? Number(m[1].replace(/[.,]/g, '')) : null;
     });
+    // a round shows about three people: enough rounds for the whole list, and some to see that it has ended
+    if (full && args.maxRounds == null && pageTotal) maxRounds = Math.min(900, Math.max(maxRounds, Math.ceil(pageTotal / 2) + 10));
     let still = 0;
     for (let round = 0; round < maxRounds && still < endAfter && knownRun < knownStop; round++) {
       if (full && round) await b.check(args); // a long read: it stops for a quiet window or something more urgent, and is then not complete
@@ -93,7 +95,7 @@ export default async ({ page, h, log, args = {} }) => {
   // recorded last, so nobody is judged gone before the people just read are stored
   ps.db.prepare('INSERT INTO inventory_reads (started_at, finished_at, mode, rows, page_total, complete, stopped, login) VALUES (?,?,?,?,?,?,?,?)').run(
     startedAt, new Date().toISOString(), full ? 'full' : 'short', found.size, pageTotal, complete ? 1 : 0, stopped, login);
-  const s = `network inventory${full ? ` (full, ${complete ? 'complete' : 'NOT complete'}${pageTotal != null ? `, page says ${pageTotal}` : ''})` : ''}: ${found.size} read, ${fresh1} new (stored ${total}), ${accepted} invitations accepted${stopped ? ` (stopped: ${stopped})` : ''}`;
+  const s = `network inventory${full ? ` (full, ${complete ? 'complete' : 'NOT complete'}${pageTotal != null ? `, page says ${pageTotal}` : ''}${reachedEnd || stopped ? '' : ', the end of the list was not reached'})` : ''}: ${found.size} read, ${fresh1} new (stored ${total}), ${accepted} invitations accepted${stopped ? ` (stopped: ${stopped})` : ''}`;
   log(s);
   return { summary: s };
 };

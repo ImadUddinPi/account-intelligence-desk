@@ -48,6 +48,7 @@ export function matcher(login = logins.must()) {
       by.get(n).add(key);
     }
   };
+  const never = owner.notSame(login); // the owner said this login's conversation under that name is with somebody else
   for (const r of db.prepare('SELECT slug, name FROM login_connections WHERE login = ?').all(login)) put(r.name, r.slug);
   const ours = new Set();
   for (const r of db.prepare(`SELECT person_key, name FROM people WHERE person_key IN (SELECT person_key FROM outreach UNION SELECT person_key FROM person_owner UNION SELECT person_key FROM connect_queue WHERE state IN ${inv.sql(inv.LIVE)})`).all()) {
@@ -55,7 +56,7 @@ export function matcher(login = logins.must()) {
     ours.add(r.person_key);
   }
   return (name) => {
-    const all = [...new Set(forms(name).flatMap((n) => [...(by.get(n) ?? [])]))];
+    const all = [...new Set(forms(name).flatMap((n) => [...(by.get(n) ?? [])]))].filter((k) => !never.has(k));
     if (!all.length || /^linkedin (member|user)$/i.test(name)) return null;
     if (all.length === 1) return { key: all[0] };
     return all.some((k) => ours.has(k)) ? { ask: all } : null;

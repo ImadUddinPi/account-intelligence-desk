@@ -5,6 +5,20 @@ import { root } from '../settings.js';
 import { fresh, readBody } from './util.js';
 import { unchanged } from './etag.js';
 
+/** with several logins: who holds each person and their open flags, for rows that are about to be sent (copies) */
+async function withHolders() {
+  const L = await fresh('logins.js');
+  const names = L.all().map((l) => ({ id: l.id, label: l.label }));
+  if (names.length < 2) return { logins: names, mark: (people) => people };
+  const { owner } = await fresh('people-store.js');
+  const facts = owner.locker();
+  const flags = owner.flagsFor();
+  return { logins: names, mark: (people) => people.map((p) => {
+    const f = facts(p.person_key, null);
+    return { ...p, holder: f.holder && { ...f.holder, contested: !!f.contested }, flags: (flags.get(p.person_key) ?? []).map(owner.flagText) };
+  }) };
+}
+
 export async function handle({ req, res, url, sendJson }) {
   // accounts: coverage ladder per events company (docs/design/account-coverage.md), computed on read
   if (url.pathname === '/accounts') {
@@ -16,6 +30,12 @@ export async function handle({ req, res, url, sendJson }) {
   if (url.pathname === '/api/accounts' && url.searchParams.get('include') === 'queue') return sendJson(200, await (await fresh('accounts/focus.js')).queue());
   if (url.pathname === '/api/accounts/act' && req.method === 'POST') {
     const b = await readBody(req);
+    // the login that works this company from now on; what the other one had only planned there is dropped
+    if (b.action === 'login') {
+      const { owner } = await fresh('people-store.js');
+      const r = owner.handCompany(String(b.key ?? ''), String(b.login ?? ''));
+      return sendJson(r.ok ? 200 : 400, r);
+    }
     const r = await (await fresh('accounts/focus.js')).act(String(b.key ?? ''), String(b.action ?? ''), { by: b.by ? String(b.by).slice(0, 40) : null, reason: b.reason ?? null, owner: b.owner ?? null, note: b.note != null ? String(b.note).slice(0, 2000) : null });
     return sendJson(r.ok ? 200 : 400, r);
   }
@@ -58,7 +78,11 @@ h1 { font-size:22px; } h2 { font-size:12px; text-transform:uppercase; letter-spa
     if (await unchanged(req, res, url)) return true;
     const r = await (await fresh('accounts/ladder.js')).compute({ include: url.searchParams.get('include') ?? 'touched' });
     // the ladder is shared between callers: copy the rows before trimming their people
-    if (!url.searchParams.get('people')) return sendJson(200, { ...r, accounts: r.accounts.map((a) => ({ ...a, people: a.people.filter((p) => p.state !== 'known').slice(0, 6) })) });
+    const view = url.searchParams.get('login'); // the companies this login works, and those where it holds somebody
+    const h = await withHolders();
+    const list = r.accounts.map((a) => ({ ...a, people: h.mark(a.people) })).filter((a) => !view || a.login === view || a.people.some((p) => p.holder?.login === view));
+    if (!url.searchParams.get('people')) return sendJson(200, { ...r, logins: h.logins, accounts: list.map((a) => ({ ...a, people: a.people.filter((p) => p.state !== 'known').slice(0, 6) })) });
+    if (view || h.logins.length > 1) return sendJson(200, { ...r, logins: h.logins, accounts: list });
     return sendJson(200, r);
   }
   if (url.pathname === '/api/accounts/one') {
@@ -86,7 +110,8 @@ h1 { font-size:22px; } h2 { font-size:12px; text-transform:uppercase; letter-spa
     for (const s of research.signals) tl.push({ at: s.at, kind: 'signal', text: `Signal ${s.type}: “${s.evidence.slice(0, 140)}”` });
     tl.sort((x, y) => String(y.at).localeCompare(String(x.at)));
     const F = (await fresh('accounts/pool.js')).config().focus ?? {};
-    return sendJson(200, { ...a, research, timeline: tl.slice(0, 80), stages: r.stages, team: { owners: F.owners ?? [], rejectReasons: Object.keys(F.rejectReasons ?? {}), cap: F.cap } });
+    const h = await withHolders();
+    return sendJson(200, { ...a, people: h.mark(a.people), logins: h.logins, research, timeline: tl.slice(0, 80), stages: r.stages, team: { owners: F.owners ?? [], rejectReasons: Object.keys(F.rejectReasons ?? {}), cap: F.cap } });
   }
   return false;
 }

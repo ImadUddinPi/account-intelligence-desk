@@ -44,6 +44,7 @@ export function accountCopy(companyKey) {
   }
 }
 
+const { checkText, fingerprint } = await fresh('outreach/rules.js');
 const ps = await fresh('people-store.js');
 const db = ps.db;
 db.exec(`
@@ -196,6 +197,8 @@ export const lastRead = (login = logins.must()) => db.prepare(`SELECT max(finish
 export const owners = () => new Map(db.prepare('SELECT * FROM person_owner').all().map((r) => [r.person_key, r]));
 const holderOf = (key) => ps.owner.ownerOf(key)?.login ?? null;
 const { acting } = await fresh('logins/state.js');
+const camp = await fresh('campaigns/store.js');
+const { guess } = await fresh('campaigns/labels.js');
 
 /** Why now: the account's freshest dated signal (what happened, when, where it was read). null when it has none. */
 async function freshestSignals() {
@@ -307,6 +310,15 @@ function syncBody(cfg) {
   // the rest is over: a new round, from the first message
   for (const r of db.prepare(`SELECT person_key, closed_reason FROM outreach WHERE stage = 'closed' AND closed_reason IN ('no reply', 'not now') AND revisit_at IS NOT NULL AND revisit_at <= ?`).all(now()))
     if (!suppressed(r.person_key)) newCycle(r.person_key, `rest over (${r.closed_reason})`);
+  // what the owner wrote themselves in a running conversation, as the conversation list shows it: part of the thread, and
+  // the reason nothing is drafted while the last word is theirs
+  for (const r of db.prepare(`SELECT o.person_key, o.step, c.login, c.snippet, c.last_at, c.precision, c.seen_at FROM outreach o JOIN login_conversations c USING (person_key)
+    WHERE o.stage IN ('replied', 'meeting', 'client') AND c.last_by = 'me' AND coalesce(c.snippet, '') <> ''`).all()) {
+    const had = db.prepare(`SELECT text, kind, at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied')`).all(r.person_key);
+    const plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase().slice(0, 60);
+    if (had.some((e) => e.kind !== 'replied' && plain(e.text) === plain(r.snippet)) || !had.some((e) => e.kind === 'replied' && e.at <= r.seen_at)) continue;
+    event(r.person_key, 'answered', { login: r.login, step: r.step, text: r.snippet, source: 'detected', occurred_at: r.last_at ?? r.seen_at, occurred_precision: r.precision, observed_at: r.seen_at });
+  }
   mirrorChannels();
   return { added, due, closed };
 }
@@ -335,12 +347,14 @@ function sendAfter(rt, location) {
   return null;
 }
 
-/** every contact on the desk, with person + company context, the gate's answer and a draft of the next message */
-export async function list() {
+/** every contact on the desk, with person + company context, the gate's answer and a draft of the next message.
+ *  login: the login looking at it (left out: this process's, or the only one there is; with several and none chosen,
+ *  everybody's). People another login holds come with `lock` and are never offered for writing. */
+export async function list({ login = null } = {}) {
   const cfg = config();
   const synced = sync(cfg);
   await loadAccountKeys().catch(() => {});
-  const [{ cleared }, { draft, roleOf, firstName }, people, { affiliation }, { gate }, rt, psig] = await Promise.all([fresh('logins/state.js'),
+  const [{ cleared }, { draft, roleOf, firstName }, people, { affiliation }, { gate, lock }, rt, psig] = await Promise.all([fresh('logins/state.js'),
     fresh('outreach/drafts.js'), ps.allPeople(), fresh('accounts/allocator.js'), fresh('outreach/gate.js'), fresh('recipient-time.js'), personSignals()]);
   const best = new Map();
   for (const p of people) if (!best.has(p.person_key) || (p.company_key && !best.get(p.person_key).company_key)) best.set(p.person_key, p);
@@ -356,6 +370,10 @@ export async function list() {
   const answers = ps.inv.answers(db);
   const linked = ps.inv.connections(db);
   const owner = owners();
+  const view = acting(login);
+  const lockFacts = ps.owner.locker();
+  const flags = ps.owner.flagsFor();
+  const several = logins.ids().length > 1;
   const pastes = new Map(db.prepare(`SELECT person_key, pasted_at, draft_ref FROM outreach_channel WHERE channel = 'linkedin' AND pasted_at IS NOT NULL`).all().map((r) => [r.person_key, r.pasted_at]));
   const c = cfg.cadence ?? {};
   const firstH = c.firstWithinHours ?? 48;
@@ -370,7 +388,8 @@ export async function list() {
     const own = mySignals.get(o.person_key) ?? null;
     const by = linked.get(o.person_key);
     // the login that writes to them: whoever holds them, else the one with the invitation or the connection
-    const holder = owner.get(o.person_key)?.login ?? cq?.login ?? (by ? [...by].sort()[0] : null);
+    const lf = lockFacts(o.person_key, null);
+    const holder = lf.holder?.login ?? cq?.login ?? (by ? [...by].sort()[0] : null);
     const ans = answers.get(o.person_key);
     return {
       key: o.person_key,
@@ -382,6 +401,8 @@ export async function list() {
       snoozed: !!snoozed,
       pasted_at: pastes.get(o.person_key) ?? null,
       login: holder,
+      holder: several && lf.holder ? { ...lf.holder, contested: !!lf.contested } : null,
+      flags: (flags.get(o.person_key) ?? []).map((f) => ps.owner.flagText(f)),
       // connected to the login that would write; another login's connection does not let this one send
       connected: (ans?.state === 'connected' && ans.row.login === holder) || !!by?.has(holder),
       next_step: nextStep,
@@ -393,7 +414,7 @@ export async function list() {
       person: {
         name: p.name, headline: p.headline, title: p.title, fit: p.fit, standing: p.standing, angle: p.angle, function: p.function, score: p.priority ?? p.score,
         company_key: p.company_key ?? null, company: p.company_name, company_type: p.company_type, company_tier: p.company_tier, company_url: p.company_url, company_website: p.company_website, location: p.location,
-        profile_url: p.profile_url, message_url: p.message_url ?? p.profile_url, status: p.status,
+        profile_url: p.profile_url, status: p.status,
       },
       invited: cq ? { source: cq.source, reason: cq.reason, at: cq.done_at } : null,
       history: (events.get(o.person_key) ?? []).slice(-12),
@@ -417,7 +438,7 @@ export async function list() {
   const shows = new Map();
   const paused = [];
   const turns = new Map(); // person -> why a colleague comes first
-  const colleague = new Map(); // account -> the reply that pauses the others
+  const closed = new Map(); // account -> why nobody there is written to now
   const coBlocked = new Map(db.prepare(`SELECT company_key, reason FROM outreach_suppress WHERE scope = 'company'`).all().map((s) => [s.company_key, s.reason]));
   try {
     const r = await (await fresh('accounts/ladder.js')).compute({ include: 'all' });
@@ -431,7 +452,7 @@ export async function list() {
     for (const row of rows) {
       const x = acc.get(row.key);
       if (!x) continue;
-      row.account = { key: x.a.company_key, name: x.a.name, tier: x.a.tier, stage: x.a.stage_label, owner: x.a.owner, slot: x.slot };
+      row.account = { key: x.a.company_key, name: x.a.name, tier: x.a.tier, where: x.a.where, campaign: x.a.campaign, deal: x.a.deal, email: x.a.email, turn: x.a.turn?.person?.person_key ?? null, next_event: x.a.next_event, hq: x.a.hq, size: x.a.size, stage: x.a.stage_label, owner: x.a.owner, slot: x.slot };
       // the Experience entry read from their profile settles it when there is one; the headline otherwise
       const at = noteOf(row.key, 'employer');
       // data/copy/<slug>.json `employers`: the organiser behind the show, so "at <organiser>" counts as working there
@@ -449,58 +470,24 @@ export async function list() {
       if (!byCo.has(x.a.company_key)) byCo.set(x.a.company_key, []);
       byCo.get(x.a.company_key).push(row);
     }
-    // a reply pauses the colleagues until the owner releases them; an absence note or "wrong person" does not
-    const released = new Map(db.prepare(`SELECT account_key, max(at) t FROM outreach_events WHERE kind = 'release' GROUP BY 1`).all().map((x) => [x.account_key, x.t]));
-    const kept = new Map(db.prepare(`SELECT account_key, max(at) t FROM outreach_events WHERE kind = 'keep_paused' GROUP BY 1`).all().map((x) => [x.account_key, x.t]));
-    for (const e of db.prepare(`SELECT person_key, at, reply_class FROM outreach_events WHERE kind = 'replied' AND coalesce(reply_class, '') NOT IN ('out_of_office', 'wrong_person') ORDER BY at`).all()) {
-      const k = acc.get(e.person_key)?.a.company_key;
-      if (k && !(released.get(k) >= e.at)) colleague.set(k, { key: e.person_key, name: byKey.get(e.person_key)?.person.name ?? e.person_key, at: e.at });
+    for (const a of r.accounts) {
+      if (a.closed) closed.set(a.company_key, `${a.where.label}: ${a.where.text}`);
+      else if (a.email?.side === 'email' && !['talking', 'waiting'].includes(a.turn?.state)) closed.set(a.company_key, `cold email writes to this company: ${a.email.why}`);
+      else if (a.campaign && a.campaign.state !== 'running') closed.set(a.company_key, `the campaign "${a.campaign.name}" is paused`);
     }
-    for (const [k, x] of colleague) {
-      const others = (byCo.get(k) ?? []).filter((y) => y.key !== x.key && ['to_message', 'waiting'].includes(y.stage));
-      const quiet = kept.get(k) && t - new Date(kept.get(k)).getTime() < (c.colleagueReviewDays ?? 14) * DAYMS;
-      if (others.length && !quiet) paused.push({ account_key: k, account: acc.get(x.key).a.name, by: x.name, at: x.at, n: others.length, names: others.slice(0, 4).map((y) => y.person.name) });
+    // one person at a time (accounts/turn.js): everybody else at the account waits
+    const { whyWait } = await fresh('accounts/allocator.js');
+    for (const a of r.accounts) for (const row of byCo.get(a.company_key) ?? []) {
+      if (row.stage !== 'to_message' || row.pasted_at || !a.turn || a.turn.person?.person_key === row.key) continue;
+      turns.set(row.key, a.turn.person ? whyWait(a.turn) : a.turn.why);
     }
-    // one conversation per account; the champion first; the decision-maker after 4 business days without an answer
-    const live = (x) => x.stage === 'waiting' || (x.stage === 'to_message' && (x.step > 0 || x.pasted_at));
-    const waitingChampion = (x) => x.stage === 'to_message' && x.step === 0 && x.account.slot === 'CH' && x.connected && x.audience === 'events' && x.affiliation !== 'other';
-    for (const list of byCo.values()) {
-      for (const row of list.filter((x) => x.stage === 'to_message' && x.step === 0 && !x.pasted_at)) {
-        const others = list.filter((x) => x !== row);
-        const open = others.find(live);
-        if (open) {
-          const quiet4 = open.last_sent_at && addBusinessDays(new Date(open.last_sent_at), 4) <= new Date();
-          if (!(row.account.slot === 'DM' && open.account.slot !== 'DM' && quiet4))
-            turns.set(row.key, `one conversation per account: ${open.person.name ?? open.key} was messaged ${String(open.last_sent_at ?? open.pasted_at ?? '').slice(0, 10)}${row.account.slot === 'DM' ? ' (the decision-maker follows after 4 business days without a reply)' : ''}`);
-        } else if (row.account.slot === 'DM' && others.some(waitingChampion)) {
-          turns.set(row.key, `champion first: ${others.find(waitingChampion).person.name} gets the first message at this account`);
-        }
-      }
-    }
-    // one open contact per role: colleagues who would get the same kind of message are written to one at a time,
-    // in the ladder's order (confirmed first, then slot, then score)
-    const SLOT = { DM: 0, CH: 1, IN: 2, CO: 3 };
-    for (const list of byCo.values()) {
-      const open = list.filter((x) => x.stage === 'to_message' && x.step === 0 && x.audience === 'events' && x.affiliation !== 'other')
-        .sort((a, b) => b.connected - a.connected || (SLOT[a.account.slot] ?? 9) - (SLOT[b.account.slot] ?? 9) || (b.person.score ?? 0) - (a.person.score ?? 0));
-      const first = new Map();
-      for (const row of open) {
-        row.turn = 0;
-        const f = first.get(row.role);
-        if (!f) first.set(row.role, { row, n: 1 });
-        else {
-          row.turn = f.n++;
-          if (!turns.has(row.key)) turns.set(row.key, `after ${f.row.person.name ?? f.row.key} replies, or ${c.closeAfterBusinessDays ?? 7} business days: they get the same kind of message`);
-        }
-      }
-    }
-    // monthly cap (Ramp-style guardrail): only a share of the Focus accounts is opened each calendar month
+    // an optional monthly cap: only a share of the Focus accounts is opened each calendar month (cadence.monthlyAccountCapPct)
     const focus = r.accounts.filter((a) => a.tier === 'focus').length;
-    const pct = c.monthlyAccountCapPct ?? 40;
-    const cap = Math.max(1, Math.round((focus * pct) / 100));
+    const pct = c.monthlyAccountCapPct ?? null;
+    const cap = pct == null ? Infinity : Math.max(1, Math.round((focus * pct) / 100));
     const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
     for (const e of db.prepare(`SELECT person_key FROM outreach_events WHERE kind = 'sent' AND channel = 'linkedin' AND step = 1 AND at >= ?`).all(monthStart)) if (acc.get(e.person_key)) opened.add(acc.get(e.person_key).a.company_key);
-    capInfo = { focus, pct, cap, opened: opened.size };
+    capInfo = { focus, pct, cap: pct == null ? null : cap, opened: opened.size };
     if (opened.size >= cap) capText = `monthly cap: ${opened.size} of ${focus} Focus accounts already opened this month (limit ${cap}, ${pct}%)`;
   } catch (e) {
     capInfo = null; // accounts not available: no hand-off rules
@@ -510,16 +497,24 @@ export async function list() {
   // ---- the gate, for everyone who could be written to
   const reads = new Map(logins.ids().map((l) => [l, lastRead(l)]));
   const gaps = c.followUpBusinessDays ?? [4, 5];
+  const freshRead = (l) => reads.get(l) && t - new Date(reads.get(l)).getTime() <= (c.replyCheckStaleHours ?? 36) * 3600000;
   for (const row of rows) {
+    // the login looking at it, against the one that holds them; somebody two logins talk to is asked for the one that looks
+    const seen = lockFacts(row.key, view ?? row.login);
+    if (!seen.holder && row.login) seen.holder = { login: row.login, label: logins.labelOf(row.login), since: null, why: 'invited or connected' };
+    row.lock = lock(seen);
+    // looking as a login that has nothing to do with somebody another one holds: the page leaves them out
+    row.elsewhere = row.lock?.code === 'other_login' && !!view && view !== row.login && !ps.owner.linkedLogins(row.key).includes(view);
     if (!['to_message', 'waiting'].includes(row.stage)) continue;
     const { copy } = copyFor(row);
-    const mate = row.account ? colleague.get(row.account.key) : null;
     const sup = suppressed(row.key);
-    const g = gate({
+    const base = seen.contested ? seen : lockFacts(row.key, row.login);
+    let g = gate({
+      ...base, stale: null,
       blocked: sup ? sup.reason ?? 'asked not to be contacted' : row.account && coBlocked.has(row.account.key) ? coBlocked.get(row.account.key) ?? 'the company asked not to be contacted' : null,
       accountHold: copy?.hold ?? null,
       replied: !!row.reply_open,
-      colleague: mate && mate.key !== row.key ? mate : null,
+      closed: row.account ? closed.get(row.account.key) ?? null : null,
       connected: row.connected,
       step: row.step, touches: row.touches ?? 0, readAt: reads.get(row.login) ?? null,
       event: copy?.event?.starts_on ? copy.event : row.account ? shows.get(row.account.key) : null, momentOk: !!copy?.moment_ok,
@@ -528,8 +523,12 @@ export async function list() {
       own: row.audience === 'network',
       turn: turns.get(row.key) ?? null,
     }, c);
-    row.gate = g;
-    if (row.stage === 'to_message') row.hold = g?.text ?? undefined;
+    if (!g && several && row.stage === 'to_message') g = gate({ connected: true, step: 0, stale: ps.owner.linkedLogins(row.key, base.as ?? row.login).filter((l) => !freshRead(l)).map((l) => logins.labelOf(l)) }, c);
+    row.confirm = g?.passable ? { code: g.code, text: g.text } : null;
+    if (g?.passable) g = null;
+    row.held_by = g?.code ?? null; // what holds it for the login that holds them, whoever is looking
+    row.gate = row.lock ?? g;
+    if (row.stage === 'to_message') row.hold = row.gate?.text ?? undefined;
     // a show window stops the clock: the follow-up's gap starts again on the day the window ends
     if (g?.code === 'show_window' && row.step > 0 && row.step <= gaps.length && (row.due_at ?? '') < g.until + 'T23') {
       const next = addBusinessDays(new Date(`${g.until}T09:00:00`), gaps[row.step - 1]).toISOString();
@@ -542,7 +541,7 @@ export async function list() {
     const up = db.prepare('UPDATE outreach SET hold_code = ?, hold_since = ?, hold_days = ?, hold_last = coalesce(?, hold_last) WHERE person_key = ?');
     for (const row of rows) {
       if (row.stage !== 'to_message' || row.step > 0) continue;
-      const code = row.gate?.code ?? null;
+      const code = row.held_by ?? null;
       if (code === (row.hold_code ?? null)) continue;
       const days = (row.hold_days ?? 0) + (row.hold_code && row.hold_since ? (t - new Date(row.hold_since).getTime()) / DAYMS : 0);
       up.run(code, code ? now() : null, days, code, row.key);
@@ -553,10 +552,17 @@ export async function list() {
   // ---- the drafts, now that each person's role, turn and employer are known
   const approvals = templateApprovals();
   for (const row of rows) {
-    if (row.stage !== 'to_message' || row.snoozed || row.audience === 'network' || row.affiliation === 'other') continue;
+    if (row.stage !== 'to_message' || row.snoozed || row.audience === 'network' || row.affiliation === 'other' || row.lock) continue;
     const { key: k, copy, assetExists, gapNames } = copyFor(row);
     const p = best.get(row.key) ?? { person_key: row.key };
     const had = (events.get(row.key) ?? []).filter((e) => e.kind === 'sent');
+    // written for this person (campaigns/writer.js): it comes before any older wording
+    const mine = camp.messageFor(row.key, row.next_step, row.cycle ?? 1);
+    if (mine) {
+      row.draft = written(mine, cfg, copy);
+      row.send_after = sendAfter(rt, row.person.location);
+      continue;
+    }
     const d = draft(row.account && p.company_key !== row.account.key ? { ...p, company_name: row.account.name } : p, row.next_step, cfg, {
       used, variant: row.variant_pick, turn: row.turn ?? 0, copy, assetExists, gapNames, approvals, signal: row.signal,
       sent: new Set(row.cycle > 1 ? had.map((e) => e.fingerprint).filter(Boolean) : []), // a second round never repeats a first message
@@ -594,9 +600,10 @@ export async function list() {
   const day0 = new Date();
   day0.setHours(0, 0, 0, 0);
   const sentBy = new Map(db.prepare(`SELECT login, count(*) n FROM outreach_events WHERE kind = 'sent' AND at >= ? GROUP BY 1`).all(day0.toISOString()).map((r) => [r.login, r.n]));
-  const Q = { reply: 0, overdue: 1, first: 2, follow: 3, later: 4, pasted: 5, held: 6, nocopy: 7 };
+  const Q = { reply: 0, overdue: 1, first: 2, follow: 3, later: 4, pasted: 5, held: 6, nocopy: 7, other: 8 };
   for (const row of rows) {
-    if (row.reply_open) row.q = 'reply';
+    if (row.lock?.code === 'other_login') row.q = row.reply_open || (row.stage === 'to_message' && !row.snoozed && row.audience !== 'network') ? 'other' : null;
+    else if (row.reply_open) row.q = 'reply';
     else if (row.stage !== 'to_message' || row.snoozed || row.audience === 'network') row.q = null;
     else if (row.pasted_at) row.q = 'pasted';
     else if (row.hold) row.q = 'held';
@@ -614,7 +621,6 @@ export async function list() {
     const sentToday = sentBy.get(l) ?? 0;
     return [l, { perDay, sentToday, room: away ? 0 : Math.max(0, perDay - sentToday), away }];
   }));
-  const view = acting();
   const taken = {};
   for (const row of rows.filter((r) => ['overdue', 'first', 'follow'].includes(r.q))) {
     const { room, away } = queues[row.login] ?? queues[view ?? logins.ids()[0]];
@@ -639,21 +645,45 @@ export async function list() {
   const posts = psig ? psig.toComment({ max: cfg.queue?.commentPosts ?? 5, blocked: (key) => !!suppressed(key), blockedCompany: (key) => coBlocked.has(key) }) : [];
   return {
     at: now(), synced, cadence: cfg.cadence, cap: capInfo, lint: cfg.lint ?? {}, contacts: rows, stats: stats(),
-    queue, queues, reader, readers, view, paused, ask, posts, replyLines: cfg.replyLines ?? {},
+    queue, queues, reader, readers, view, drafts: draftsLeft(byKey), overlaps: several ? await overlapsHere(byKey) : [], logins: logins.all().map((l) => ({ id: l.id, label: l.label })), paused, ask, posts, replyLines: cfg.replyLines ?? {},
     referrals: db.prepare('SELECT * FROM outreach_referrals WHERE done_at IS NULL ORDER BY at').all().map((x) => ({ ...x, by: byKey.get(x.person_key)?.person.name ?? x.person_key, account: byKey.get(x.person_key)?.account?.name ?? null })),
   };
 }
 
+/** a message from the writer, as the desk shows it: its text, its facts, its marks. The owner's Send is the approval */
+function written(m, cfg, copy) {
+  const kind = { follow_up: 'follow_up', last_note: 'close_out' }[m.kind] ?? 'message';
+  const checks = checkText(m.text, { step: m.step, lint: cfg.lint, kind });
+  if (m.state === 'blocked') checks.unshift({ level: 'bad', msg: m.why ?? 'it did not pass the checks' });
+  return { text: m.text, source: 'written for them', template: `written:${m.pattern}:${m.step}`, message_id: `m${m.id}`, fp: fingerprint(m.text), uses: m.uses, claims: m.facts, ours: m.ours, score: m.score, points: m.points, must: m.must, id: m.id, why_this: m.reason, alts: m.alts, opens_with: m.pattern, variant: 0, variants: 1, checks, approvable: false,
+    ready: !checks.some((x) => x.level === 'bad'), reason: `written ${String(m.written_at).slice(0, 10)}, scored ${m.score ?? '-'} of 100`, copy_slug: null, list: copy?.asset?.file ? { n: copy.asset.n, top: copy.asset.top ?? [], rivals: copy.asset.rivals ?? [], built_at: copy.asset.built_at, slug: slugOf(copy.company_key), exists: listFacts(copy).assetExists } : null, notes: [] };
+}
+
+/** the overlaps between logins, with the company's name (src/logins/owner.js) */
+async function overlapsHere(byKey) {
+  const list = ps.owner.overlapList();
+  if (!list.length) return list;
+  const companies = await (await fresh('company-store.js')).companiesByKey();
+  return list.map((x) => ({ ...x, company: byKey.get(x.key)?.account?.name ?? companies.get(x.company)?.name ?? null }));
+}
+
+/** messages that may still lie in the chat box of a login that no longer writes to the person: to be deleted there by hand */
+function draftsLeft(byKey) {
+  return db.prepare(`SELECT person_key, login, max(at) at, text FROM outreach_events e WHERE kind = 'draft_left' AND NOT EXISTS (SELECT 1 FROM outreach_events d WHERE d.person_key = e.person_key AND d.login IS e.login AND d.kind = 'draft_deleted' AND d.at >= e.at) GROUP BY 1, 2`).all()
+    .map((r) => ({ key: r.person_key, login: r.login, label: logins.labelOf(r.login), at: r.at, why: r.text, name: byKey.get(r.person_key)?.person.name ?? r.person_key }));
+}
+
 /** what the owner has to do today, for the badge and the Operations page: people with a reply to answer, a message ready to
  *  send, or a message to read and approve first. Kept for 45 seconds, since every open page asks. */
-let todayWas = null;
-export async function today() {
-  if (todayWas && Date.now() - todayWas.t < 45000) return todayWas.v;
-  const { contacts, queue } = await list();
+const todayWas = new Map(); // login looked at -> its answer
+export async function today({ login = null } = {}) {
+  const was = todayWas.get(login);
+  if (was && Date.now() - was.t < 45000) return was.v;
+  const { contacts, queue } = await list({ login });
   const due = contacts.filter((c) => ['overdue', 'first', 'follow'].includes(c.q));
-  const v = { reply: contacts.filter((c) => c.reply_open).length, send: due.filter((c) => c.draft?.ready).length, approve: due.filter((c) => c.draft && !c.draft.ready).length, pasted: contacts.filter((c) => c.q === 'pasted').length, waiting: contacts.filter((c) => c.stage === 'waiting').length, sentToday: queue.sentToday, perDay: queue.perDay };
+  const v = { reply: contacts.filter((c) => c.q === 'reply').length, send: due.filter((c) => c.draft?.ready).length, approve: due.filter((c) => c.draft && !c.draft.ready).length, pasted: contacts.filter((c) => c.q === 'pasted').length, waiting: contacts.filter((c) => c.stage === 'waiting').length, sentToday: queue.sentToday, perDay: queue.perDay };
   v.total = v.reply + due.length;
-  todayWas = { t: Date.now(), v };
+  todayWas.set(login, { t: Date.now(), v });
   return v;
 }
 
@@ -676,10 +706,12 @@ export function stats() {
   return { byStage, funnel, wording, toMessage, unconfirmed, network, classes, suppressed: suppressedN };
 }
 
-const STATUS_FOR = { sent: 'contacted', replied: 'replied', interested: 'replied', meeting: 'meeting', client: 'meeting', notnow: 'not now', skip: 'skip', wrongperson: 'skip', dnc: 'skip', referral: 'skip' };
+const STATUS_FOR = { sent: 'contacted', replied: 'replied', interested: 'replied', meeting: 'meeting', client: 'meeting', notnow: 'not now', skip: 'skip', wrongperson: 'skip', dnc: 'skip', referral: 'skip', notinterested: 'skip', question: 'replied' };
 const setStatus = (key, action) => STATUS_FOR[action] && db.prepare(`UPDATE people SET status = ?, status_at = ? WHERE person_key = ?`).run(STATUS_FOR[action], now(), key);
 /** the company a person works at (first link), for suppression */
 const best_company = (key) => db.prepare('SELECT company_key FROM people_links WHERE person_key = ? LIMIT 1').get(key)?.company_key ?? null;
+/** the company this person is worked at: the one their invitation was for, else the first they are linked to */
+const at_company = (key) => db.prepare('SELECT company_key FROM connect_queue WHERE person_key = ? AND company_key IS NOT NULL').get(key)?.company_key ?? best_company(key);
 const lastSent = (key, channel = 'linkedin') => db.prepare(`SELECT template, variant, step, message_id, fingerprint FROM outreach_events WHERE person_key = ? AND kind = 'sent' AND channel = ? ORDER BY at DESC, id DESC LIMIT 1`).get(key, channel) ?? {};
 
 /** a message went out. b: the draft's details, plus step (the step it was written for), source and occurred_at.
@@ -690,6 +722,13 @@ export function recordSent(key, b = {}, row = null) {
     if (!o) return { ok: false, error: 'not on the desk' };
     const step = Number(b.step) || o.step + 1;
     const channel = b.channel ?? 'linkedin';
+    if (!b.text) { // marked as sent without its text: what was last put into the chat for them is what went out
+      const p = db.prepare("SELECT text, template FROM outreach_events WHERE person_key = ? AND kind = 'pasted' AND text IS NOT NULL AND id > coalesce((SELECT max(id) FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'paste_dropped')), 0) ORDER BY id DESC LIMIT 1").get(key, key);
+      if (p) {
+        const m = db.prepare("SELECT id FROM messages WHERE person_key = ? AND state = 'ready' AND text = ? ORDER BY id DESC LIMIT 1").get(key, p.text);
+        b = { ...b, text: p.text, template: b.template ?? p.template, message_id: b.message_id ?? (m ? `m${m.id}` : null) };
+      }
+    }
     if (o.step >= step || db.prepare(`SELECT 1 FROM outreach_events WHERE person_key = ? AND kind = 'sent' AND channel = ? AND coalesce(cycle, 1) = ? AND step = ?`).get(key, channel, o.cycle ?? 1, step))
       return { ok: true, already: true, message: 'already recorded' };
     const cfg = config();
@@ -709,6 +748,7 @@ export function recordSent(key, b = {}, row = null) {
       hold_reason: row?.gate?.code ?? o.hold_code ?? null, days_held: Math.round(held * 10) / 10,
       reason: JSON.stringify({ message_id: b.message_id ?? null, opens_with: b.opens_with ?? null, claims: Array.isArray(b.claims) ? b.claims : [], drafted: b.edited ? String(b.drafted ?? '') : null, why: b.reason ?? null }),
     });
+    if (/^m\d+$/.test(b.message_id ?? '')) camp.usedMessage(b.message_id.slice(1));
     clearPaste(key);
     mirrorChannels();
     setStatus(key, 'sent');
@@ -747,6 +787,8 @@ export function recordReply(key, { text = null, occurred_at = null, precision = 
     const last = lastSent(key);
     db.prepare(`UPDATE outreach SET stage = CASE WHEN stage IN ('meeting', 'client') THEN stage ELSE 'replied' END, stage_at = ?, next_due_at = NULL, snoozed_until = NULL, closed_reason = NULL, reply_open = 1 WHERE person_key = ?`).run(now(), key);
     event(key, 'replied', { ...last, login, text, source, occurred_at: occurred_at ?? now(), occurred_precision: precision, confidence, account_key: best_company(key) });
+    const g = guess(text);
+    if (g) db.prepare('UPDATE outreach_events SET suggested = ? WHERE id = (SELECT max(id) FROM outreach_events WHERE person_key = ? AND kind = \'replied\')').run(JSON.stringify(g), key);
     clearPaste(key);
     mirrorChannels();
     setStatus(key, 'replied');
@@ -799,13 +841,45 @@ function shiftBusinessDays(iso, n) {
   return t;
 }
 
-/** may this person be written to right now? The same answer the queue was built with, asked again */
-export async function gateFor(key) {
-  const row = (await list()).contacts.find((r) => r.key === key);
-  return { row, hold: !row ? { code: 'not_on_desk', text: 'not on the desk' } : ['to_message', 'waiting'].includes(row.stage) ? row.gate : { code: row.stage, text: row.reply_open ? 'they replied: say what kind of reply it is first' : `${row.stage}: nothing to send here` } };
+/** how things stood before the owner's last click on this person, so that one click can be taken back */
+function remember(key, o) {
+  const e = db.prepare(`SELECT id, reply_class FROM outreach_events WHERE person_key = ? AND kind = 'replied' ORDER BY id DESC LIMIT 1`).get(key);
+  setSetting(`undo:${key}`, { at: now(), row: o, reply: e ?? null, status: db.prepare('SELECT status FROM people WHERE person_key = ?').get(key)?.status ?? null, works: noteOf(key, 'works_here') });
+}
+/** the last click on this person never happened: their row, the label, the message, the company's end and the deal it opened */
+function undo(key) {
+  const was = getSetting(`undo:${key}`);
+  if (!was) return { ok: false, error: 'there is nothing to take back' };
+  const co = at_company(key);
+  return tx(db, () => {
+    const cols = Object.keys(was.row).filter((k) => k !== 'person_key');
+    db.prepare(`UPDATE outreach SET ${cols.map((k) => `${k} = ?`).join(', ')} WHERE person_key = ?`).run(...cols.map((k) => was.row[k]), key);
+    db.prepare(`DELETE FROM outreach_events WHERE person_key = ? AND at >= ? AND source = 'click' AND kind IN ('sent', 'closed', 'answered', 'snoozed', 'meeting', 'client', 'paste_dropped')`).run(key, was.at);
+    if (was.reply) db.prepare('UPDATE outreach_events SET reply_class = ? WHERE id = ?').run(was.reply.reply_class, was.reply.id);
+    db.prepare('DELETE FROM outreach_suppress WHERE person_key = ? AND at >= ?').run(key, was.at);
+    db.prepare('DELETE FROM outreach_referrals WHERE person_key = ? AND at >= ?').run(key, was.at);
+    db.prepare('DELETE FROM company_ends WHERE company_key = ? AND at >= ?').run(co, was.at);
+    db.prepare('UPDATE company_ends SET ended_at = NULL WHERE company_key = ? AND ended_at >= ?').run(co, was.at);
+    db.prepare('DELETE FROM deal_log WHERE deal_id IN (SELECT id FROM deals WHERE person_key = ? AND opened_at >= ?)').run(key, was.at);
+    db.prepare('DELETE FROM deals WHERE person_key = ? AND opened_at >= ?').run(key, was.at);
+    db.prepare(`UPDATE messages SET state = 'ready', used_at = NULL WHERE person_key = ? AND used_at >= ?`).run(key, was.at);
+    db.prepare(`UPDATE people SET status = ? WHERE person_key = ?`).run(was.status, key);
+    if (noteOf(key, 'works_here') !== was.works) db.prepare(`DELETE FROM person_notes WHERE person_key = ? AND k = 'works_here'`).run(key);
+    db.prepare('DELETE FROM outreach_settings WHERE k = ?').run(`undo:${key}`);
+    mirrorChannels();
+    return { ok: true };
+  });
 }
 
-/** action: sent · replied · interested · meeting · client · notnow · wrongperson · referral · ooo · dnc · skip · snooze ·
+/** may `login` write to this person right now? The same answer the queue was built with, asked again.
+ *  { hold } a no, { confirm } a yes the owner has to say themselves (pass: the code they said yes to) */
+export async function gateFor(key, login = null, pass = null) {
+  const row = (await list({ login })).contacts.find((r) => r.key === key);
+  return { row, confirm: row?.confirm && row.confirm.code !== pass ? row.confirm : null, hold: !row ? { code: 'not_on_desk', text: 'not on the desk' } : row.lock ? row.lock : ['to_message', 'waiting'].includes(row.stage) ? row.gate : ['replied', 'meeting', 'client'].includes(row.stage) && !row.reply_open && !suppressed(key) ? null : { code: row.stage, text: row.reply_open ? 'they replied: say what kind of reply it is first' : `${row.stage}: nothing to send here` } };
+  // (a labelled reply is answered from Today or the deal page: only the lock between logins and "do not contact" stand in the way)
+}
+
+/** action: sent · replied · interested · question · answered · notinterested · undo · meeting · client · notnow · wrongperson · referral · ooo · dnc · skip · snooze ·
  *  reopen · note · redraft · unpaste; for an account: release · keep_paused; for the desk: away · referral_done */
 export async function act(key, action, b = {}) {
   if (action === 'away') {
@@ -821,12 +895,19 @@ export async function act(key, action, b = {}) {
   }
   const o = db.prepare('SELECT * FROM outreach WHERE person_key = ?').get(key);
   if (!o) return { ok: false, error: 'not on the desk' };
+  // whoever acts for a login that does not hold the person gets no further, with `force` or without
+  const { lock } = await fresh('outreach/gate.js');
+  const facts = ps.owner.locker()(key, b.login || null);
+  const locked = lock({ ...facts, as: b.login || facts.holder?.login });
+  if (locked && (action === 'sent' || locked.code === 'other_login') && action !== 'draft_deleted') return { ok: false, held: true, hold: locked, error: locked.text };
+  if (action === 'undo') return undo(key);
+  if (!['note', 'redraft'].includes(action)) remember(key, o);
   const cfg = config();
   const set = (sql, ...args) => db.prepare(`UPDATE outreach SET ${sql} WHERE person_key = ?`).run(...args, key);
   switch (action) {
     case 'sent': {
       if (b.step && o.step >= Number(b.step)) return { ok: true, already: true, message: 'already recorded' };
-      const { row, hold } = await gateFor(key);
+      const { row, hold } = await gateFor(key, b.login || null);
       // `force`: the owner says it has already gone out, so it is written down with the hold it broke
       if (hold && !b.force) return { ok: false, held: true, hold, error: `on hold: ${hold.text}` };
       const r = recordSent(key, b, row);
@@ -838,6 +919,8 @@ export async function act(key, action, b = {}) {
       db.prepare(`INSERT INTO person_notes (person_key, k, v, seen_at) VALUES (?, 'works_here', ?, ?) ON CONFLICT(person_key, k) DO UPDATE SET v = excluded.v, seen_at = excluded.seen_at`).run(key, b.yes ? 'yes' : 'no', now());
       return { ok: true };
     }
+    case 'draft_deleted': // the owner deleted what was left in a login's chat box
+      return event(key, 'draft_deleted', { login: b.from ?? null }), { ok: true };
     case 'unpaste':
       clearPaste(key);
       event(key, 'paste_dropped', { text: 'not sent' });
@@ -845,9 +928,25 @@ export async function act(key, action, b = {}) {
     case 'replied':
       recordReply(key, { text: String(b.reply ?? '').trim().slice(0, 4000) || null });
       break;
-    case 'interested':
+    case 'interested': { // the deep work starts: one deal page for the company, everybody else there waits
       classify(key, o, 'interested');
       set(`stage = 'replied', stage_at = ?, next_due_at = NULL, snoozed_until = NULL`, now());
+      const d = camp.openDeal(at_company(key), key, { from: b.from ?? 'Interested', login: facts.holder?.login ?? null });
+      if (d.ok) return { ok: true, deal: d.id };
+      break;
+    }
+    case 'question': // stays with the owner until they have answered
+      classify(key, o, 'question');
+      set(`stage = 'replied', stage_at = ?, next_due_at = NULL, snoozed_until = NULL`, now());
+      break;
+    case 'answered': // the owner wrote back; the next read of the conversations would show it too
+      event(key, 'answered');
+      return { ok: true };
+    case 'notinterested':
+      classify(key, o, 'not_interested');
+      set(`stage = 'closed', stage_at = ?, closed_reason = 'not interested', next_due_at = NULL, revisit_at = NULL`, now());
+      event(key, 'closed', { text: 'not interested' });
+      camp.endCompany(at_company(key), 'lost', { why: 'They said no', person_key: key });
       break;
     case 'meeting':
     case 'client': {
@@ -855,6 +954,8 @@ export async function act(key, action, b = {}) {
       set(`stage = ?, stage_at = ?, next_due_at = NULL, snoozed_until = NULL`, action, now());
       // credit the outcome to the wording of the last message sent
       event(key, action, { ...lastSent(key), text: String(b.reply ?? '').trim().slice(0, 4000) || null, account_key: best_company(key) });
+      const d = camp.openDeal(at_company(key), key, { from: action === 'meeting' ? 'A meeting' : 'A client', login: facts.holder?.login ?? null });
+      if (d.ok && action === 'client') camp.closeDeal(d.id, 'won');
       break;
     }
     case 'notnow': {
@@ -864,6 +965,7 @@ export async function act(key, action, b = {}) {
       classify(key, o, 'not_now');
       set(`stage = 'closed', stage_at = ?, closed_reason = 'not now', next_due_at = NULL, revisit_at = ?`, now(), d.toISOString());
       event(key, 'closed', { text: 'not now' });
+      camp.endCompany(at_company(key), 'later', { until: d.toISOString(), why: 'Not now', person_key: key });
       break;
     }
     case 'ooo': {
@@ -901,6 +1003,7 @@ export async function act(key, action, b = {}) {
       set(`stage = 'closed', stage_at = ?, closed_reason = 'do not contact', next_due_at = NULL, snoozed_until = NULL, revisit_at = NULL`, now());
       clearPaste(key);
       event(key, 'closed', { text: `do not contact (${scope})` });
+      camp.endCompany(co ?? at_company(key), 'do_not_contact', { why: 'They asked not to be written to', person_key: key });
       break;
     }
     case 'skip':

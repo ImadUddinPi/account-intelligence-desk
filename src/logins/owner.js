@@ -63,6 +63,48 @@ export function openQuestion(key, login) {
   return db.prepare('SELECT login, name, candidates FROM conversation_questions WHERE resolved_at IS NULL AND login IS NOT ?').all(login).find((q) => JSON.parse(q.candidates).some((c) => keys.includes(c))) ?? null;
 }
 
+// ---------------------------------------------------------------- the lock, as the desk and the pages ask it
+const WHY = { conversation: 'in conversation', invitation: 'invited them', connection: 'connected', connected: 'connected', accepted: 'they accepted its invitation', unconfirmed: 'invited them', desk: 'on its message desk', plan: 'planned to invite them', owner: 'you gave them to it', 'closed invitation': 'invited them before', 'failed invitation': 'tried to invite them' };
+export const whyHeld = (own) => WHY[own?.via] ?? own?.via ?? 'holds them';
+/** (key, login) -> the facts src/outreach/gate.js lock() decides by. What it needs is read once, so it can be asked for
+ *  every person on a page; make a new one for every page. */
+export function locker() {
+  const held = new Map(db.prepare('SELECT * FROM person_owner').all().map((r) => [r.person_key, r]));
+  const twins = new Map(); // people with two records
+  for (const r of db.prepare('SELECT member_id, group_concat(person_key, char(10)) ks FROM people WHERE member_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1').all()) for (const k of r.ks.split('\n')) twins.set(k, r.ks.split('\n'));
+  const asked = db.prepare('SELECT login, name, candidates FROM conversation_questions WHERE resolved_at IS NULL').all().map((q) => ({ ...q, keys: JSON.parse(q.candidates) }));
+  const talks = db.prepare('SELECT login, talk_by, they_wrote FROM person_login WHERE person_key = ? AND talk_at IS NOT NULL ORDER BY login');
+  return (key, as) => {
+    const keys = twins.get(key) ?? [key];
+    const own = held.get(key) ?? keys.map((k) => held.get(k)).find(Boolean) ?? null;
+    const t = own?.state === 'contested' ? keys.flatMap((k) => talks.all(k)) : [];
+    const q = asked.find((x) => x.login !== as && keys.some((k) => x.keys.includes(k)));
+    return {
+      as, holder: own ? { login: own.login, label: label(own.login), since: own.since, why: whyHeld(own) } : null,
+      contested: own?.state === 'contested' ? [...new Set([own.login, ...t.map((x) => x.login)])].map(label).join(' and ') : null,
+      mayAnswer: t.some((x) => x.login === as && x.they_wrote && x.talk_by === 'them'),
+      question: q ? { login: q.login, label: label(q.login), name: q.name } : null,
+    };
+  };
+}
+/** the other logins linked to a person: connected, invited or in a conversation */
+export const linkedLogins = (key, but) => [...links(key)].filter(([id, x]) => id !== but && logins.ids().includes(id) && strength(x) < 4).map(([id]) => id);
+
+/** the person is no longer (only) `from`'s to write to: a message put in its chat box is taken off the desk's list, a paste
+ *  that still waits is cancelled, and the desk says that a draft may be left in that chat (kind 'draft_left'). */
+function dropPaste(key, to, why) {
+  const keys = sameAs(key);
+  try {
+    for (const p of db.prepare(`SELECT person_key, login FROM outreach_channel WHERE person_key IN (${marks(keys)}) AND channel = 'linkedin' AND pasted_at IS NOT NULL AND login IS NOT ?`).all(...keys, to)) {
+      db.prepare(`UPDATE outreach_channel SET state = 'due', pasted_at = NULL, draft_ref = NULL, login = NULL WHERE person_key = ? AND channel = 'linkedin'`).run(p.person_key);
+      db.prepare(`INSERT INTO outreach_events (person_key, at, kind, channel, text, source, login) VALUES (?, ?, 'draft_left', 'linkedin', ?, 'system', ?)`).run(p.person_key, now(), why, p.login);
+    }
+  } catch { /* the desk has not been opened yet */ }
+  try {
+    open('control.db').prepare(`UPDATE work SET state = 'cancelled', finished_at = ?, error = ? WHERE state = 'queued' AND dedupe IN (${marks(keys)}) AND login IS NOT ?`).run(now(), why, ...keys.map((k) => `paste:${k}`), to);
+  } catch { /* no queue yet */ }
+}
+
 // ---------------------------------------------------------------- the working login of a company (accounts.login)
 const adb = () => open('accounts.db');
 export const workingLogin = (company) => (company ? adb().prepare('SELECT login FROM accounts WHERE company_key = ?').get(company)?.login ?? null : null);
@@ -218,17 +260,92 @@ export function reconcile(key, by = 'read') {
     if (talking.includes(own.login) || others.length > 1) {
       db.prepare(`UPDATE person_owner SET state = 'contested' WHERE person_key = ?`).run(own.person_key);
       event(own.person_key, own.login, null, 'contested', by, plain(l));
+      dropPaste(key, null, `${[...new Set([own.login, ...others])].map(label).join(' and ')} are both in conversation with them`);
       flag('talk_several', key, [...new Set([own.login, ...others])], l);
       dropPlanned(key);
       return { contested: true, login: own.login };
     }
     put(own.person_key, others[0], 'conversation');
+    dropPaste(key, others[0], `${label(others[0])} is in conversation with them and holds them now`);
     event(own.person_key, own.login, others[0], 'conversation', by, plain(l));
     flag('linked_elsewhere', key, [own.login, others[0]], l);
     dropPlanned(key, others[0]);
     return { from: own.login, to: others[0] };
   });
 }
+
+// ---------------------------------------------------------------- the list of overlaps, and the owner's choices
+const KIND = {
+  connected_several: (who) => `connected to ${who}`, invited_several: (who) => `invited by ${who}`, talk_several: (who) => `in conversation with ${who}`,
+  name_match: (who) => `${who} has a conversation matched by name only`, two_records: () => 'two records with one LinkedIn id', linked_elsewhere: (who) => `linked to more than one of ${who}`,
+};
+/** a flag in words, with the names of the logins: for the list and for a person's row on any page */
+export const flagText = (f) => (KIND[f.kind] ?? ((who) => `${f.kind}: ${who}`))(f.logins.map(label).join(' and '));
+
+/** open flags, one entry per person, whoever two logins talk to first: what overlaps, the evidence per login, who holds them */
+export function overlapList() {
+  const by = new Map();
+  for (const f of db.prepare('SELECT * FROM overlap_flags WHERE closed_at IS NULL ORDER BY opened_at').all()) by.set(f.subject, [...(by.get(f.subject) ?? []), { ...f, logins: f.logins.split(',') }]);
+  return [...by].map(([key, flags]) => {
+    const p = db.prepare('SELECT name, headline FROM people WHERE person_key = ?').get(key);
+    const own = ownerOf(key);
+    const byName = new Set(db.prepare(`SELECT login FROM login_conversations WHERE matched = 'name' AND person_key IN (${marks(sameAs(key))})`).all(...sameAs(key)).map((r) => r.login));
+    const seen = [...links(key)].map(([id, x]) => ({
+      login: id, label: label(id), by_name: !!x.byName || byName.has(id),
+      has: [x.talk && { what: x.they_wrote && x.wrote ? 'a conversation' : x.they_wrote ? 'they wrote to it' : 'it wrote to them', at: x.talk }, x.out && { what: 'an invitation is out', at: x.out }, x.connected != null && { what: 'connected', at: x.connected || null }, x.planned && { what: 'an invitation is planned', at: x.planned }].filter(Boolean),
+    })).sort((a, b) => a.login.localeCompare(b.login));
+    return { key, name: p?.name ?? key, headline: p?.headline ?? '', company: companyOf(key), contested: own?.state === 'contested', holder: own ? { login: own.login, label: label(own.login), since: own.since, why: whyHeld(own) } : null,
+      flags: flags.map((f) => ({ id: f.id, kind: f.kind, text: flagText(f), at: f.opened_at })), links: seen };
+  }).sort((a, b) => b.contested - a.contested || String(a.flags[0].at).localeCompare(String(b.flags[0].at)));
+}
+/** an open flag is settled; it opens again only when the logins' links to the person have changed since */
+function closeFlags(key, by, how) {
+  const l = links(key);
+  const keys = sameAs(key);
+  for (const f of db.prepare(`SELECT id, logins FROM overlap_flags WHERE closed_at IS NULL AND subject IN (${marks(keys)})`).all(...keys))
+    db.prepare('UPDATE overlap_flags SET closed_at = ?, closed_by = ?, closed_how = ?, evidence = ? WHERE id = ?').run(now(), by, how, JSON.stringify({ sig: signature(l, f.logins.split(',')), links: plain(l) }), f.id);
+}
+/** the conversation in this login's list belongs to somebody else of the same name. Remembered: the name is not matched to
+ *  them again for that login (src/outreach/talks.js), and whoever was held only because of it is let go. */
+function notTheSame(key, login, by) {
+  const keys = sameAs(key);
+  const names = [norm(db.prepare('SELECT name FROM people WHERE person_key = ?').get(key)?.name)];
+  names.push(...db.prepare(`SELECT thread_key FROM login_conversations WHERE login = ? AND person_key IN (${marks(keys)})`).all(login, ...keys).map((r) => r.thread_key));
+  const n = db.prepare(`UPDATE login_conversations SET person_key = NULL, matched = 'nobody' WHERE login = ? AND coalesce(matched, '') <> 'person' AND (person_key IN (${marks(keys)}) OR (person_key IS NULL AND thread_key IN (${marks(names)})))`).run(login, ...keys, ...names).changes;
+  if (!n) return refuse('not_by_name', `${label(login)} has no conversation with them that was matched by name`);
+  db.prepare(`UPDATE person_login SET talk_by = NULL, talk_at = NULL, wrote = 0, they_wrote = 0 WHERE login = ? AND person_key IN (${marks(keys)})`).run(login, ...keys);
+  const own = ownerOf(key);
+  let to = own?.login ?? null;
+  if (own && (own.state === 'contested' || (own.login === login && own.via === 'conversation'))) {
+    const best = strongest(links(key), companyOf(key));
+    if (best?.login) put(own.person_key, best.login, { 1: 'conversation', 2: 'invitation', 3: 'connection', 4: 'plan' }[strength(links(key).get(best.login))]);
+    else if (!best) db.prepare('DELETE FROM person_owner WHERE person_key = ?').run(own.person_key);
+    to = best?.contested ? own.login : best?.login ?? null;
+  }
+  event(own?.person_key ?? key, login, to, NOT_SAME, by, plain(links(key)));
+  if (to !== own?.login) dropPaste(key, to, 'the conversation was with somebody else of the same name');
+  return { ok: true, to };
+}
+const NOT_SAME = 'not the same person';
+/** the people whose name this login's conversations were found not to be with */
+export const notSame = (login) => new Set(db.prepare('SELECT person_key FROM owner_events WHERE via = ? AND from_login = ?').all(NOT_SAME, login).map((r) => r.person_key));
+/** the owner settles an overlap: give (to a login: keep or hand over) · release · different (login: whose conversation is
+ *  with somebody else). Closes the person's open flags, with who and when. */
+export function settle(key, action, login = null, by = 'owner') {
+  if (['give', 'different'].includes(action)) logins.get(login);
+  const r = { give: () => handOver(key, login, by), release: () => release(key, by), different: () => guarded(() => notTheSame(key, login, by)) }[action]?.();
+  if (!r) return { ok: false, error: 'unknown choice' };
+  if (!r.ok) return { ...r, error: r.text };
+  guarded(() => closeFlags(key, by, action === 'give' ? `${r.from === login ? 'kept with' : 'given to'} ${login}` : action === 'release' ? 'released' : `${login}: ${NOT_SAME}`));
+  return r;
+}
+/** people two logins are in conversation with, whom the owner has not been told about yet; told once per opening of the flag */
+export function untold() {
+  const rows = db.prepare(`SELECT f.id, f.subject, f.logins FROM overlap_flags f WHERE f.kind = 'talk_several' AND f.closed_at IS NULL AND f.notified_at IS NULL`).all().filter((f) => ownerOf(f.subject)?.state === 'contested');
+  for (const f of rows) db.prepare('UPDATE overlap_flags SET notified_at = ? WHERE id = ?').run(now(), f.id);
+  return rows.map((f) => ({ key: f.subject, company: companyOf(f.subject), labels: f.logins.split(',').map(label) }));
+}
+export const openOverlaps = () => db.prepare('SELECT count(DISTINCT subject) n FROM overlap_flags WHERE closed_at IS NULL').get().n;
 
 export const heldByOthers = (login) => db.prepare(`SELECT person_key FROM person_owner WHERE login <> ? OR state = 'contested'`).all(login).map((r) => r.person_key);
 export const workedByOthers = (login) => adb().prepare('SELECT company_key FROM accounts WHERE login IS NOT NULL AND login <> ?').all(login).map((r) => r.company_key);
@@ -242,6 +359,7 @@ export function release(key, by = 'owner', why = 'released') {
     dropPlanned(key);
     db.prepare('DELETE FROM person_owner WHERE person_key = ?').run(own.person_key);
     event(own.person_key, own.login, null, why, by, plain(links(key)));
+    dropPaste(key, null, 'nobody holds them any more');
     return { ok: true, from: own.login };
   });
 }
@@ -255,6 +373,7 @@ export function handOver(key, to, by = 'owner') {
     put(own?.person_key ?? key, to, own?.login === to ? own.via : 'owner');
     event(own?.person_key ?? key, own?.login ?? null, to, own?.login === to ? 'kept' : 'handed over', by, plain(l));
     dropPlanned(key, to);
+    dropPaste(key, to, `${label(to)} holds them now`);
     return { ok: true, from: own?.login ?? null, to };
   });
 }

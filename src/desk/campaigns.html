@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-desk="campaigns">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaigns</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/desk/ui.css">
+<style>
+  .wrap { max-width:980px; }
+  .camp { margin-top:18px; padding:18px 20px; } .camp .track { max-width:none; margin-top:16px; }
+  .two { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:6px 28px; margin-top:14px; } .two h3 { margin:8px 0 2px; } .two p { margin:0; white-space:pre-line; }
+  form { display:grid; gap:12px; margin-top:16px; } form .two { margin:0; } .step { display:grid; grid-template-columns:220px minmax(0, 1fr) auto; gap:8px; }
+  section.more { margin-top:44px; }
+  @media (max-width: 760px) { .two, .step { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main class="wrap"><div class="row"><h1 class="grow">Campaigns</h1><button class="b main" id="new">New campaign</button></div><p id="line" class="mu" style="margin:6px 0 0"></p><div id="form"></div><div id="ways"></div><div id="list"><p class="empty">Loading the campaigns.</p></div><section class="more" id="email"></section></main>
+<script type="module">
+import { $, $$, esc, get, post, day, when, plural, toast, company, forLogin } from '/desk/ui.js';
+let d = null;
+let editing = null; // the campaign in the form, or {} for a new one
+const STATE = { running: 'Running', paused: 'Paused', draft: 'Not started', ended: 'Ended' };
+// companies that came this far, counted once each
+const way = (r) => `<ol class="track" aria-label="How far its companies came">${[['Companies', r.companies], ['Invited', r.invited], ['Accepted', r.accepted], ['Messaged', r.messaged], ['Replied', r.replied], ['Deal', r.deals]].map(([n, v]) => `<li class="${v ? 'on' : ''}"><b>${v}</b>${n}</li>`).join('')}</ol>`;
+
+function card(c) {
+  const r = c.results;
+  return `<article class="sheet camp" data-id="${c.id}"><div class="row"><h2 class="grow">${esc(c.name)}</h2><span class="${c.state === 'running' ? 'ok' : c.state === 'ended' ? 'mu' : 'warn'}">${STATE[c.state]}${c.started_at && c.state !== 'draft' ? ` since ${day(c.started_at)}` : ''}</span></div>
+    <p style="margin:4px 0 0">${esc(c.audience ?? '')}</p>${r.companies ? way(r) : `<p class="note" style="margin-top:14px">No companies yet. Pick them on <a href="${forLogin('/desk/companies')}">Companies</a> with "Choose several".</p>`}
+    ${r.companies ? `<p class="mu sm" style="margin:14px 0 0">${plural(c.people.invited, 'person', 'people')} invited, ${c.people.accepted} accepted${r.won ? `, ${r.won} won` : ''}. Counts include what was done before there were campaigns. <a href="${forLogin(`/desk/companies?campaign=${c.id}`)}">See its companies</a></p>` : ''}
+    <details style="margin-top:12px"><summary>Offer, steps and who sends</summary><div class="two"><div><h3>The offer</h3><p>${esc(c.offer ?? 'None written yet')}</p><h3>For whom</h3><p>${esc(c.for_whom ?? '')}</p><h3>Goal</h3><p>${esc(c.goal ?? '')}</p><h3>Sent from</h3><p>${esc(d.logins.find((l) => l.id === c.login)?.label ?? 'The login that works the company')}</p></div><div><h3>The messages</h3><ul class="list">${c.steps.map((s) => `<li>${esc(s.what)}<div class="mu sm">${esc(s.when)}</div></li>`).join('')}</ul></div></div></details>
+    <div class="act">${c.state === 'draft' ? `<button class="b main" data-state="running" ${r.companies ? '' : 'disabled'}>Start it</button>` : ''}${c.state === 'running' ? '<button class="b" data-state="paused">Pause</button>' : ''}${c.state === 'paused' ? '<button class="b main" data-state="running">Go on</button>' : ''}${c.state !== 'ended' ? '<button class="b" data-edit>Edit</button>' : ''}${['running', 'paused'].includes(c.state) && !c.tiers ? '<button class="b quiet" data-state="ended">End it</button>' : ''}</div></article>`;
+}
+/** two kinds of first message run side by side, so that the count decides and not a guess */
+function ways(w) {
+  if (!w || !(w.ask.sent + w.offer.sent)) return '';
+  const row = (name, says, x) => `<tr><td><b>${name}</b><div class="mu sm">${says}</div></td><td class="num">${x.sent}</td><td class="num">${x.answered}</td><td class="num">${x.wanted}</td></tr>`;
+  const short = Math.max(0, w.enough - Math.min(w.ask.sent, w.offer.sent));
+  const verdict = short ? `Too early to tell. Read it when each kind has gone to ${w.enough} people: ${plural(short, 'more message')} to go for the smaller one.` : w.winner ? `${w.winner.best === 'ask' ? 'Asking' : 'Offering'} brings clearly more people who want the list, so four out of five first messages now do that.` : 'No clear difference so far, so the two stay even.';
+  return `<section class="sheet camp"><h2>What to open with</h2><p class="mu" style="margin:4px 0 10px;max-width:70ch">Half the first messages only ask about their show, half offer the list straight away. The writer keeps the two even until one is clearly better.</p><table><thead><tr><th>First message</th><th class="num">Sent</th><th class="num">Answered</th><th class="num">Wanted the list</th></tr></thead><tbody>${row('Asks', 'One question about their show', w.ask)}${row('Offers', 'Why now, two companies, "Want the list?"', w.offer)}</tbody></table><p class="mu sm" style="margin:10px 0 0">${verdict}</p></section>`;
+}
+function form() {
+  if (!editing) return void ($('#form').innerHTML = '');
+  const c = editing;
+  const field = (n, label, rows = 0, hint = '') => `<label class="f">${label}${rows ? `<textarea name="${n}" rows="${rows}" placeholder="${esc(hint)}">${esc(c[n] ?? '')}</textarea>` : `<input type="text" name="${n}" value="${esc(c[n] ?? '')}" placeholder="${esc(hint)}">`}</label>`;
+  $('#form').innerHTML = `<form class="sheet camp"><h2>${c.id ? `Edit ${esc(c.name)}` : 'New campaign'}</h2><div class="two">${field('name', 'Name', 0, 'Packaging shows, spring')}${field('for_whom', 'For whom', 0, 'Ourselves, or the client')}</div>${field('audience', 'One audience', 2, 'Which companies, and why now')}${field('offer', 'One offer', 3, 'What they get, in the order it comes up')}<div class="two">${field('goal', 'Goal', 0, '3 paying clients')}<label class="f">Sent from<select name="login"><option value="">The login that works the company</option>${d.logins.map((l) => `<option value="${l.id}" ${l.id === c.login ? 'selected' : ''}>${esc(l.label)}</option>`).join('')}</select></label></div>
+    <div><h3>The messages</h3><p class="mu sm" style="margin:0 0 8px">You approve these once, by starting the campaign. Each message is then written for one person and waits on Today until you send it.</p><div id="steps" style="display:grid;gap:8px">${(c.steps ?? d.campaigns[0]?.steps ?? []).map((s) => `<div class="step"><input type="text" value="${esc(s.when)}" aria-label="When"><input type="text" value="${esc(s.what)}" aria-label="What it says"><button type="button" class="b quiet small" data-drop>Remove</button></div>`).join('')}</div></div>
+    <div class="act" style="margin:0"><button class="b main">Save</button><button type="button" class="b" data-cancel>Cancel</button></div></form>`;
+  $('[name=name]').focus();
+}
+function draw() {
+  const live = d.campaigns.filter((c) => c.state !== 'ended');
+  const over = d.campaigns.filter((c) => c.state === 'ended');
+  const p = d.people;
+  $('#line').textContent = p.written < 30 ? `${plural(p.written, 'person', 'people')} written to so far, ${p.answered} answered. After 30 people with fewer than 3 answers, the first message changes.` : `${p.written} people written to, ${p.answered} answered.${p.answered < 3 ? ' That is fewer than 3: change the first message.' : ''}`;
+  $('#ways').innerHTML = ways(d.ways);
+  $('#list').innerHTML = live.map(card).join('') + (over.length ? `<details style="margin-top:18px"><summary>${plural(over.length, 'ended campaign')}</summary>${over.map(card).join('')}</details>` : '');
+}
+async function mail() {
+  const e = await get('/api/desk/email');
+  const el = $('#email');
+  if (!e.set_up) return void (el.innerHTML = '');
+  const act = e.list.filter((x) => x.side === 'linkedin' && x.first_on && !x.replied);
+  el.innerHTML = `<div class="row"><h2 class="grow">Also in cold email</h2><button class="b small" id="mail">Read the lists again</button><a class="b small" href="/desk/skip-for-email.txt">Skip list for the upload</a></div><p class="mu" style="margin:6px 0 10px;max-width:75ch">${e.list.length ? `${plural(e.list.length, 'company is', 'companies are')} on both sides. Whoever wrote first keeps the company. If nobody has, LinkedIn takes the Focus companies and email takes the rest.` : 'No company is on both sides.'} Read ${e.read_at ? when(e.read_at) : 'never'} from the email project's own files, so it knows what those files say and nothing newer.</p>
+    ${act.length ? `<p class="note">Take ${act.map((x) => `${esc(x.name)} (before ${day(x.first_on)})`).join(', ')} out of the email upload: LinkedIn is already with them. The skip list has them.</p>` : ''}
+    ${e.list.length ? `<table style="margin-top:10px"><thead><tr><th>Company</th><th>By email</th><th>Who keeps it</th></tr></thead><tbody>${e.list.map((x) => `<tr><td>${company(x.key, x.name)}</td><td>${plural(x.people, 'person', 'people')}${x.replied ? ', answered' : x.uploaded ? ', uploaded' : ''}${x.first_on ? ` from ${day(x.first_on)}` : ''}</td><td><b>${x.side === 'linkedin' ? 'LinkedIn' : 'Email'}</b><div class="mu sm">${esc(x.why)}</div></td></tr>`).join('')}</tbody></table>` : ''}`;
+}
+async function load() { d = await get('/api/desk/campaigns'); draw(); }
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const id = Number(b.closest('[data-id]')?.dataset.id);
+  if (b.id === 'new') { editing = {}; return form(); }
+  if (b.dataset.edit !== undefined) { editing = d.campaigns.find((c) => c.id === id); form(); return scrollTo({ top: 0 }); }
+  if (b.dataset.cancel !== undefined) { editing = null; return form(); }
+  if (b.dataset.drop !== undefined) return b.closest('.step').remove();
+  if (b.dataset.state) { if (b.dataset.state === 'ended' && !confirm('End this campaign? Its companies are free for another one.')) return; const r = await post('/api/desk/campaigns', { id, state: b.dataset.state }); toast(r.ok ? { running: 'Running', paused: 'Paused: nobody new is invited or written to', ended: 'Ended' }[b.dataset.state] : r.error); return load(); }
+  if (b.id === 'mail') { b.disabled = true; b.textContent = 'Reading'; const r = await post('/api/desk/email'); toast(r.ok ? r.note ?? 'Read again' : r.error); return mail(); }
+});
+$('#form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(e.target));
+  const steps = $$('.step').map((s) => { const [a, b] = $$('input', s); return { when: a.value, what: b.value }; }).filter((s) => s.what);
+  const r = await post('/api/desk/campaigns', { ...(editing.id ? { id: editing.id } : {}), ...v, steps });
+  if (!r.ok) return toast(r.error);
+  toast(editing.id ? 'Saved' : 'Saved. Now pick its companies'); editing = null; form(); load();
+});
+await load();
+mail();
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

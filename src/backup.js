@@ -1,5 +1,5 @@
 // Nightly backup: a consistent copy of every database in data/ (SQLite VACUUM INTO, safe while the system runs and
-// WAL files are in use) plus the written copy (data/copy, data/assets, data/copy-approvals.json) and the logins (data/logins.json, data/logins/). Secrets are never copied. One folder per day under
+// WAL files are in use) plus the written copy (data/copy, data/assets, data/copy-approvals.json, data/message-style.md) and the logins (data/logins.json, data/logins/). Secrets are never copied. One folder per day under
 // data/backups/, the newest 14 kept. Restore: stop the conductor and bridge, copy the files from a day's folder back
 // into data/ (drop the matching *-wal / *-shm files first). Run by hand with:  npm run backup
 import { existsSync, mkdirSync, readdirSync, rmSync, cpSync } from 'node:fs';
@@ -25,7 +25,7 @@ export function backup() {
       db.close();
     }
   }
-  for (const n of ['copy', 'assets', 'copy-approvals.json', 'logins.json']) {
+  for (const n of ['copy', 'assets', 'copy-approvals.json', 'logins.json', 'message-style.md', 'message-anchors.md', 'ready-answers.md', 'desk.json', 'ai.json', 'email-project.json']) {
     if (!existsSync(path.join(data, n))) continue;
     cpSync(path.join(data, n), path.join(dir, n), { recursive: true });
     files++;

@@ -56,42 +56,26 @@
       "company/the-us-banktech-summit": ["Converge Events"],
       "company/norway-summit": ["Norway Chess"]
     },
-    "_about": "Phase E (docs/design/account-coverage.md §4–5, src/accounts/allocator.js): who gets today's invitations. The daily fill still decides how many and when. enabled false = the old random fill.",
-    "enabled": true,
+    "_about": "Who gets today's invitations (src/accounts/allocator.js, docs/design/campaign-system.md). The daily fill still decides how many and when.",
     "shares": {
       "focus": 0.6,
       "watch": 0.25,
       "explore": 0.15
     },
     "topFirst": 0,
-    "_topFirst": "Focus accounts ranked 1 to topFirst get their eligible invitation before any other Focus account. Changes only the order: caps, waves and the champion-first gate stay as they are. 0 = off.",
-    "maxOpenPerAccount": 2,
-    "waveDays": {
-      "dm": 5,
-      "second": 10
+    "_topFirst": "Focus accounts ranked 1 to topFirst get their eligible invitation before any other Focus account. Changes only the order. 0 = off.",
+    "onePerson": {
+      "_about": "One person at a time at every company (src/accounts/turn.js): the decision-maker first. acceptDays: an invitation not accepted by then passes the turn on (52 of the first 55 acceptances came within 14 days). maxPeople without an answer, then the company rests restDays. since: only tries that began on or after this day count.",
+      "acceptDays": 14,
+      "maxPeople": 3,
+      "restDays": 90,
+      "since": "2026-12-28"
     },
-    "coldAfterUnanswered": 2,
-    "coldDays": 45,
+    "types": ["Direct event organizer", "Event management agency"],
+    "_types": "Company types that are invited outside Focus. The offer is for companies that run events, so their suppliers are left out.",
     "prior": 0.3,
     "priorWeight": 10,
     "watchSignalDays": 30,
-    "experiments": {
-      "_about": "Phase F: Focus accounts are split by a stable hash into champion-first and decision-maker-first for the opening invitation; the weekly review compares acceptance (nothing is declared under 30 per arm). Ends on 'until'.",
-      "firstThread": {
-        "enabled": false,
-        "until": "2026-12-20",
-        "_about": "Phase F experiment ended 2026-11-24: the champion-first gate replaced it (the team judged the decision-maker acceptance rate too low). Kept for the record."
-      }
-    },
-    "championGate": {
-      "_about": "A decision-maker is invited only after a champion or insider at the company has accepted (mutual connection). Exception: a micro company with no champion or insider known after this many people searches.",
-      "enabled": true,
-      "slots": [
-        "CH",
-        "IN"
-      ],
-      "exemptMicroAfterPasses": 2
-    },
     "hotDays": 14,
     "hotTypes": [
       "urgency.inventory_left",

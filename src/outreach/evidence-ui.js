@@ -124,3 +124,9 @@ export function tag(label, ids, ctx = {}) {
   const m = mark(ids, new Map((ctx.claims ?? []).map((c) => [c.id, c])), ctx);
   return `<span class="ev" tabindex="0" role="button" aria-haspopup="dialog" data-ev="${m.id}" data-s="${m.s}">${esc(label)}</span>`;
 }
+/** any words with a card of our own behind them (marks, a status, a rule). label is text, card is HTML */
+export function note(label, card, { state = 'ok', cls = '' } = {}) {
+  const id = `e${++seq}`;
+  store.set(id, card);
+  return `<span class="ev ${cls}" tabindex="0" role="button" aria-haspopup="dialog" data-ev="${id}" data-s="${state}">${esc(label)}</span>`;
+}

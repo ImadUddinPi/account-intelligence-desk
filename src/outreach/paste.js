@@ -1,0 +1,70 @@
+// "Copy & open chat" and "Open chat", as work for the login that holds the person: the only way any page reaches a chat.
+//   ask({ key, text?, login?, pass?, ...draft })   may it, and can that login's browser do it now? then it is queued
+//   wait(id)                                       how the queued paste ended, for as long as a page waits
+// With a text the whole touch gate is asked (store.gateFor); without one the chat is only opened, so only the lock between
+// the logins is asked: reading an answer needs no permission to write. The broker opens the tab, src/tasks/fill-chat.js
+// pastes into that tab and writes it down. Nothing here sends.
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { root } from '../settings.js';
+import { codeStamp } from '../stamp.js';
+import * as logins from '../logins.js';
+import * as Q from '../control/queue.js';
+
+const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const WAIT_SECONDS = 40;
+const DRAFT = ['step', 'template', 'variant', 'message_id', 'fp', 'reason', 'opens_with', 'claims', 'drafted', 'edited', 'signal_type', 'signal_ref', 'account_key', 'tier', 'role'];
+
+/** can this login's browser take a paste now? null, or why not in plain words */
+async function cannot(login) {
+  const [state, policy] = await Promise.all([fresh('logins/state.js'), fresh('control/policy.js')]);
+  const v = state.view(login);
+  const who = logins.ids().length > 1 ? `${v?.label ?? login}: ` : '';
+  if (!v?.browser) return `${who}no browser is set up here for this login`;
+  if (v.paused) return `${who}paused`;
+  if (['waiting_for_person', 'browser_closed', 'offline', 'starting'].includes(v.state)) return `${who}${v.cause_text ?? v.state_label.toLowerCase()}${v.do ? ` (${v.do})` : ''}`;
+  const c = await policy.can('adhoc', { __login: login, ignoreQuiet: true });
+  if (!c.ok) return `${who}${c.reason}`;
+  const st = await fetch(`http://127.0.0.1:${logins.get(login).ports.api}/status`, { signal: AbortSignal.timeout(2500) }).then((r) => r.json()).catch(() => null);
+  return st?.connected ? null : `${who}its browser is not connected`;
+}
+
+export async function ask({ key, text = null, login = null, pass = null, ...rest }) {
+  const [ps, state, store, { lock }] = await Promise.all([fresh('people-store.js'), fresh('logins/state.js'), fresh('outreach/store.js'), fresh('outreach/gate.js')]);
+  const p = ps.db.prepare('SELECT * FROM people WHERE person_key = ?').get(key);
+  const url = p && (ps.messageUrl(p) ?? p.profile_url);
+  if (!url || !/^https:\/\/www\.linkedin\.com\//.test(url)) return { queued: false, reason: 'no LinkedIn address is known for this person' };
+  const as = login ?? ps.owner.ownerOf(key)?.login ?? state.acting();
+  if (!as) return { queued: false, reason: 'choose a login first' };
+  if (text) {
+    const g = await store.gateFor(key, as, pass);
+    if (g.hold) return { queued: false, held: true, hold: g.hold, reason: `on hold: ${g.hold.text}` };
+    if (g.confirm) return { queued: false, confirm: g.confirm };
+  } else {
+    const l = lock(ps.owner.locker()(key, as));
+    if (l) return { queued: false, held: true, hold: l, reason: l.text };
+  }
+  const no = await cannot(as);
+  if (no) return { queued: false, reason: no };
+  // somebody nobody holds yet: opening a chat to write is a claim like any other
+  const c = ps.owner.ownerOf(key) ? { ok: true } : ps.owner.claim(key, as, 'plan');
+  if (!c.ok) return { queued: false, held: true, hold: { code: c.code, text: c.text }, reason: c.text };
+  // a newer text replaces one that still waits
+  for (const w of Q.queued(as)) if (w.dedupe === `paste:${key}`) Q.cancel(w.id, 'asked again');
+  const draft = Object.fromEntries(DRAFT.filter((k) => rest[k] !== undefined).map((k) => [k, rest[k]]));
+  const r = Q.enqueue({ login: as, kind: 'adhoc', task: 'src/tasks/fill-chat.js', args: { __open: url, ignoreQuiet: true, key, text, pass, draft, asked_at: new Date().toISOString() }, priority: Q.PRIORITY.button, source: 'paste', dedupe: `paste:${key}` });
+  // the page copies the text the moment it has this answer: the new tab takes the keyboard away a little later
+  setTimeout(() => Q.wake(as), 500);
+  return { queued: true, id: r.id, login: as, label: logins.labelOf(as) };
+}
+
+export async function wait(id, seconds = WAIT_SECONDS) {
+  for (let i = 0; ; i++) {
+    const w = Q.get(id);
+    if (!w || w.source !== 'paste') return { pasted: false, reason: 'no such paste' };
+    if (['done', 'failed', 'cancelled'].includes(w.state)) return { pasted: w.summary === 'pasted', opened: /^(pasted|chat opened|chat box not empty)/.test(w.summary ?? ''), reason: w.error ?? w.summary };
+    if (i >= seconds * 2) return { pasted: false, waiting: true, reason: w.state === 'running' ? 'the chat is still opening' : `it waits behind the work that runs now${w.waiting ? ` (${w.waiting})` : ''} and is pasted when that reaches a safe step` };
+    await sleep(500);
+  }
+}

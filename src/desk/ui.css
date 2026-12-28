@@ -1,0 +1,78 @@
+/* The look of the six desk pages. Lettering of exhibition signs (Bahnschrift, the DIN face Windows ships) for names and
+   numbers, Segoe UI for text; petrol and grey, colour only where something is asked of the owner. */
+:root {
+  --floor:#e9eeee; --sheet:#fff; --ink:#17282c; --mute:#566a6f; --line:#d3dcdc; --petrol:#0b5d66; --petrol-soft:#dcecec;
+  --ok:#1d7148; --warn:#8a5200; --warn-soft:#faefdb; --bad:#a5302a; --bad-soft:#f9e7e5;
+  --bg:var(--floor); --card:var(--sheet); --panel:var(--sheet); --accent:var(--petrol); --soft:var(--petrol-soft); --ev-ok:#1d714866; --ev-soon:#8a5200aa;
+  --sign:Bahnschrift, "DIN Alternate", "Segoe UI Semibold", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --floor:#111a1c; --sheet:#182427; --ink:#e4ebea; --mute:#9aabad; --line:#2b3a3d; --petrol:#6cc5cb; --petrol-soft:#183a3f; --ok:#5bcf98; --warn:#eab04e; --warn-soft:#33270f; --bad:#ff948b; --bad-soft:#3b1f1d; --ev-ok:#5bcf9877; } }
+:root[data-theme="dark"] {
+  --floor:#111a1c; --sheet:#182427; --ink:#e4ebea; --mute:#9aabad; --line:#2b3a3d; --petrol:#6cc5cb; --petrol-soft:#183a3f; --ok:#5bcf98; --warn:#eab04e; --warn-soft:#33270f; --bad:#ff948b; --bad-soft:#3b1f1d; --ev-ok:#5bcf9877; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--floor); color:var(--ink); font:14px/1.5 "Segoe UI", system-ui, sans-serif; }
+a { color:var(--petrol); text-decoration:none; } a:hover { text-decoration:underline; }
+button, input, select, textarea { font:inherit; color:inherit; }
+:focus-visible { outline:2px solid var(--petrol); outline-offset:2px; }
+h1, h2, h3, .sign { font-family:var(--sign); font-weight:600; font-stretch:92%; letter-spacing:.005em; }
+h1 { font-size:24px; line-height:1.2; margin:0; } h2 { font-size:17px; line-height:1.3; margin:0; } h3 { font-size:14px; margin:0 0 6px; }
+.mu { color:var(--mute); } .sm { font-size:12.5px; } .num { font-family:var(--sign); font-variant-numeric:tabular-nums; }
+.ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+.row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .grow { flex:1; min-width:0; } .cut { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+.b { padding:6px 13px; border:1px solid var(--line); border-radius:6px; background:var(--sheet); cursor:pointer; white-space:nowrap; }
+.b:hover { border-color:var(--petrol); text-decoration:none; } .b:disabled { opacity:.5; cursor:default; }
+.b.main { background:#0b5d66; border-color:#0b5d66; color:#fff; font-weight:600; } .b.main:hover { background:#084b53; }
+.b.pick { border-color:var(--petrol); box-shadow:inset 0 0 0 1px var(--petrol); font-weight:600; } .b.quiet { border-color:transparent; background:none; color:var(--mute); } .b.quiet:hover { color:var(--ink); border-color:var(--line); }
+.b.small { padding:3px 9px; font-size:12.5px; }
+input[type=text], input[type=search], input[type=date], select, textarea { padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:var(--sheet); }
+textarea { width:100%; line-height:1.55; resize:vertical; }
+label.f { display:grid; gap:4px; font-size:12.5px; color:var(--mute); } label.f > * { color:var(--ink); font-size:14px; }
+
+/* how far a company has come: the stops of the way to a deal */
+.track { display:flex; align-items:flex-start; list-style:none; margin:10px 0 0; padding:0; max-width:620px; }
+.track li { flex:1; position:relative; text-align:left; font-size:12px; color:var(--mute); padding-top:16px; }
+.track li::before { content:""; position:absolute; top:5px; left:0; right:0; height:2px; background:var(--line); } .track li:last-child { flex:none; } .track li:last-child::before { display:none; }
+.track li::after { content:""; position:absolute; top:1px; left:0; width:10px; height:10px; border-radius:50%; background:var(--floor); border:2px solid var(--line); }
+.track li.on::after, .track li.on::before { background:var(--petrol); border-color:var(--petrol); } .track li.at::after { background:var(--sheet); border-color:var(--petrol); border-width:3px; } .track li.at { color:var(--ink); font-weight:600; } .track li.at::before { background:var(--line); }
+.track b { display:block; font-family:var(--sign); font-size:19px; line-height:1.15; color:var(--ink); font-weight:600; }
+.dots { display:inline-flex; gap:3px; align-items:center; vertical-align:middle; } .dots i { width:7px; height:7px; border-radius:50%; background:var(--line); } .dots i.on { background:var(--petrol); }
+.end { font-weight:600; } .end.won { color:var(--ok); } .end.lost, .end.do_not_contact { color:var(--bad); } .end.later { color:var(--warn); }
+
+.sheet { background:var(--sheet); border:1px solid var(--line); border-radius:8px; }
+.note { padding:8px 12px; border-radius:6px; background:var(--warn-soft); color:var(--warn); } .note.bad { background:var(--bad-soft); color:var(--bad); }
+.empty { color:var(--mute); padding:28px 0; max-width:52ch; }
+.toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); display:flex; gap:14px; align-items:center; max-width:min(640px, calc(100vw - 32px)); padding:10px 16px; border-radius:8px; background:#17282c; color:#fff; box-shadow:0 8px 28px #0005; z-index:95; }
+.toast button { border:0; background:none; color:#8fd8dc; font-weight:600; cursor:pointer; padding:0; white-space:nowrap; }
+details > summary { cursor:pointer; color:var(--mute); } details > summary:hover { color:var(--ink); }
+.menu { position:relative; } .menu > summary { list-style:none; } .menu > summary::-webkit-details-marker { display:none; }
+.menu > div { position:absolute; right:0; bottom:calc(100% + 6px); z-index:20; min-width:270px; padding:6px; background:var(--sheet); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px #0003; }
+.menu > div button { display:block; width:100%; text-align:left; padding:7px 10px; border:0; border-radius:5px; background:none; cursor:pointer; } .menu > div button:hover { background:var(--floor); } .menu > div button span { display:block; font-size:12px; color:var(--mute); }
+.list { list-style:none; margin:0; padding:0; } .list > li { padding:7px 0; border-top:1px solid var(--line); } .list > li:first-child { border-top:0; }
+table { border-collapse:collapse; width:100%; } th { text-align:left; font-weight:600; font-size:12.5px; color:var(--mute); } th, td { padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+.marks { border-collapse:collapse; } .marks td { padding:3px 8px 3px 0; border:0; } .marks td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+.wrap { max-width:1180px; margin:0 auto; padding:22px 20px 60px; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+
+/* list, work, what is known: the three columns of Today, Deals and Companies */
+.app { display:grid; grid-template-columns:310px minmax(0, 1fr) 330px; height:calc(100vh - 41px); }
+.rail { overflow:auto; background:var(--sheet); border-right:1px solid var(--line); padding-bottom:30px; }
+.rail h2 { font-size:14px; padding:16px 14px 5px; display:flex; justify-content:space-between; } .rail h2 span { font-weight:400; color:var(--mute); }
+.it { display:block; width:100%; text-align:left; border:0; border-left:4px solid transparent; background:none; padding:7px 14px 8px 10px; cursor:pointer; }
+.it:hover { background:var(--floor); } .it[aria-current="true"] { background:var(--petrol-soft); border-left-color:var(--petrol); }
+.it div { display:flex; gap:8px; } .it b { font-weight:600; } .it .r { margin-left:auto; font-size:12.5px; white-space:nowrap; }
+.rail details { margin:14px 14px 0; font-size:13px; } .rail details li { padding:5px 0; }
+.mid { overflow:auto; padding:22px 28px 70px; } .mid > * { max-width:760px; }
+.side { overflow:auto; background:var(--sheet); border-left:1px solid var(--line); padding:20px 18px 60px; font-size:13.5px; } .side section + section { margin-top:20px; } .side li { padding:6px 0; }
+.msg { font-size:16px; line-height:1.65; white-space:pre-wrap; }
+.paper { margin-top:18px; padding:16px 18px 14px; } .paper textarea { font-size:16px; line-height:1.6; min-height:130px; }
+.meta { display:flex; gap:5px 18px; flex-wrap:wrap; margin-top:12px; font-size:13px; color:var(--mute); }
+.act { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; align-items:center; }
+.talk { margin-top:18px; display:grid; gap:10px; } .talk > div { max-width:88%; padding:9px 13px; border-radius:8px; white-space:pre-wrap; } .talk .us { justify-self:end; background:var(--petrol-soft); } .talk .them { background:var(--sheet); border:1px solid var(--line); } .talk small { display:block; margin-top:3px; color:var(--mute); }
+@media (max-width: 1150px) { .app { grid-template-columns:270px minmax(0, 1fr); } .side { display:none; } }
+@media (max-width: 760px) { .app { display:block; height:auto; } .rail, .mid { overflow:visible; border:0; } }
+
+.alts { margin-top:12px; } .alts > div { border-top:1px solid var(--line); padding:10px 0; } .alts > div:first-of-type { margin-top:8px; } .alts .msg { font-size:14.5px; line-height:1.55; margin:0 0 6px; }
+.asks { margin-top:16px; } .asks > .list > li { padding:6px 0; } .asks p { margin:6px 0 8px; max-width:62ch; line-height:1.55; }
