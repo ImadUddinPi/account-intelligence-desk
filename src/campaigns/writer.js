@@ -217,7 +217,7 @@ export async function write(row, { kind = null, say = () => {}, note = null } = 
   const last = row.history.filter((e) => e.kind === 'replied').at(-1);
   // a message that would do is not replaced by one that would not, unless the owner asked for something in particular
   const had = KINDS[k].talk ? last && camp.replyFor(last.id) : camp.messageFor(row.key, step, row.cycle ?? 1);
-  if (!ok && !note && had?.state === 'ready' && had.pattern !== 'answer') {
+  if (!ok && !note && had?.state === 'ready' && (!KINDS[k].talk || had.pattern === k)) {
     say(`${row.person.name}: ${KINDS[k].name.toLowerCase()}, nothing better than the one that is there (${best.score ?? 'no marks'} against ${had.score})`);
     return { ok: true, kept: true, id: had.id, kind: k, score: had.score, text: had.text, why: best.wrong_text };
   }
