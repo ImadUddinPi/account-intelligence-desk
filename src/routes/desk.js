@@ -118,6 +118,7 @@ export async function handle({ req, res, url, sendJson }) {
     const d = await (await fresh('campaigns/companies.js')).dealPage(Number(url.searchParams.get('id')));
     return d ? sendJson(200, d) : sendJson(404, { error: 'no such deal' });
   }
+  if (p === '/api/desk/answers') return sendJson(200, (await fresh('campaigns/writer.js')).answers());
   // ---- signals
   if (p === '/api/desk/signals') return sendJson(200, await (await fresh('campaigns/signals.js')).list({ days: Number(url.searchParams.get('days')) || 14, kind: url.searchParams.get('kind') || null, tier: url.searchParams.get('tier') || null }));
   return false;

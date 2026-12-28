@@ -25,7 +25,7 @@ export function backup() {
       db.close();
     }
   }
-  for (const n of ['copy', 'assets', 'copy-approvals.json', 'logins.json', 'message-style.md', 'message-anchors.md', 'desk.json', 'ai.json', 'email-project.json']) {
+  for (const n of ['copy', 'assets', 'copy-approvals.json', 'logins.json', 'message-style.md', 'message-anchors.md', 'ready-answers.md', 'desk.json', 'ai.json', 'email-project.json']) {
     if (!existsSync(path.join(data, n))) continue;
     cpSync(path.join(data, n), path.join(dir, n), { recursive: true });
     files++;

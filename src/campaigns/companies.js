@@ -52,10 +52,12 @@ export async function one(key) {
     people: people.slice(0, 40), log: log.slice(0, 60),
     claims: copy?.version === 3 ? (copy.claims ?? []).map(({ id, says, source, evidence, verified_at, verified_by, expires_on, why_not }) => ({ id, says, source, evidence, verified_at, verified_by, expires_on, why_not })) : [], slug: slugOf(key), notes: copy?.notes ?? [], hold_answer: copy?.hold_answer ?? null,
     list: list && { n: list.n, rivals: list.rivals, built_at: list.built_at, slug: list.slug, exists: list.exists, companies: list.companies.slice(0, 60).map((c) => ({ name: c.name, at: c.seen_at.map((s) => s.rival), url: c.seen_at[0].url })) },
-    signals: d.signals.filter((s) => s.type !== 'change.page').slice(0, 25).map((s) => ({ type: s.type, at: s.at, text: saying(s.type, s.evidence, 220), url: s.url, source: s.source })), jobs: d.jobs.slice(0, 12), events: d.editions.filter((e) => e.starts_on >= new Date().toISOString().slice(0, 10)).slice(0, 5),
+    signals: once(d.signals.filter((s) => s.type !== 'change.page').slice(0, 40).map((s) => ({ type: s.type, at: s.at, text: saying(s.type, s.evidence, 220), url: s.url, source: s.source }))).slice(0, 25), jobs: d.jobs.slice(0, 12), events: d.editions.filter((e) => e.starts_on >= new Date().toISOString().slice(0, 10)).slice(0, 5),
     messages: keys.length ? db.prepare(`SELECT m.id, m.person_key, m.kind, m.text, m.score, m.state, m.written_at, p.name FROM messages m LEFT JOIN people p USING (person_key) WHERE m.company_key = ? ORDER BY m.id DESC LIMIT 12`).all(key) : [], deals: camp.deals().filter((x) => x.company_key === key),
   };
 }
+/** the same job seen again on another day is one line */
+const once = (list) => { const seen = new Set(); return list.filter((s) => { const k = `${s.type} ${String(s.text).replace(/\s*[·|]\s*posted.*$/i, '').toLowerCase()}`; return !seen.has(k) && seen.add(k); }); };
 const SALES = /sponsor|exhibit|partnership|commercial|business development|\bsales\b|account (?:executive|manager)|revenue/i;
 /** why this company may need us now: news found on its page, then sales roles it is hiring for, then what the account file says */
 function reasons(a, d, copy) {
@@ -121,7 +123,7 @@ export async function campaigns() {
   const L = await fresh('logins.js');
   // the owner's tripwires (docs/design/campaign-system.md "Goal")
   const people = { written: wrote.size, answered: said.size, lists: db.prepare(`SELECT count(DISTINCT deal_id) n FROM deal_log WHERE kind = 'step' AND text = 'List sent'`).get().n };
-  return { campaigns: [...by.values()], uncovered: none.length, people, status: STATUS, logins: L.all().map((l) => ({ id: l.id, label: l.label })) };
+  return { campaigns: [...by.values()], uncovered: none.length, people, ways: camp.ways(), status: STATUS, logins: L.all().map((l) => ({ id: l.id, label: l.label })) };
 }
 
 const who = (key) => key && db.prepare('SELECT person_key, name, headline, profile_url, location FROM people WHERE person_key = ?').get(key);

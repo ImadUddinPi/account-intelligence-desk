@@ -20,7 +20,7 @@
 </div>
 <script type="module">
 import { $, esc, get, post, day, when, plural, inDays, toast, outside, company, forLogin } from '/desk/ui.js';
-import { paper, onPaper, talk, aside, forget, answerOf, edits, editing } from '/desk/parts.js';
+import { paper, onPaper, talk, aside, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk } from '/desk/parts.js';
 
 let all = null;
 let p = null; // the open deal page
@@ -48,7 +48,7 @@ function main() {
       : `<div class="steps" role="group" aria-label="Step">${Object.entries(p.steps).map(([k, n]) => `<button class="b ${k === p.step ? 'pick' : ''}" data-step="${k}">${n}</button>`).join('')}<span class="sp"></span><button class="b" data-close="won">Won</button><button class="b" data-close="lost">Lost</button><button class="b" data-close="later">Later</button></div><div id="closing" class="act" hidden></div>
     <div class="sheet next"><label class="f">Next step${late ? ' <span class="warn">every open deal needs one</span>' : ''}<input type="text" id="next" value="${esc(p.next_text ?? '')}" placeholder="Send the list, ask what they thought, propose a call"></label><label class="f">On<input type="date" id="on" value="${esc(p.next_on ?? inDays(1))}"></label><button class="b main" data-next>Save</button></div>`}
     <div class="block"><h2>The conversation</h2>${talk(p.conversation) || '<p class="mu">Nothing read yet. The desk reads your LinkedIn conversations every few hours.</p>'}</div>
-    ${p.person && !p.outcome ? `<div class="block"><h2>Your next message</h2>${paper(p.person.person_key, message(), { reply: true, kinds: KINDS.map(([k, n]) => [k, n, k === next()]) })}</div>` : ''}
+    ${p.person && !p.outcome ? `<div class="block"><h2>Your next message</h2>${paper(p.person.person_key, message(), { reply: true, kinds: KINDS.map(([k, n]) => [k, n, k === next()]) })}${ifTheyAsk()}</div>` : ''}
     ${p.delivery || c?.list ? `<div class="block"><h2>To send</h2>${c?.list ? `<p>${plural(c.list.n, 'company', 'companies')} seen at ${esc(c.list.rivals.join(' and '))}: <a href="/outreach/list?slug=${esc(c.list.slug)}" target="_blank" rel="noopener">read the list</a>, <a href="/outreach/list?slug=${esc(c.list.slug)}&as=csv">save as a spreadsheet</a></p>` : ''}${p.delivery ? `<p class="mu">The words that go with it: ${esc(p.delivery)}</p>` : ''}<div class="act" style="margin-top:6px"><button class="b" data-listsent>I sent the list</button></div></div>` : ''}
     <div class="block"><h2>Notes</h2><textarea id="notes" placeholder="What they said on the call, who decides, what they want to pay for">${esc(p.notes ?? '')}</textarea><p class="mu sm" id="saved" style="margin:4px 0 0">Saved as you type.</p></div>
     <div class="block"><h2>What happened</h2><ul class="list">${p.log.map((l) => `<li>${esc({ opened: 'Opened', step: 'Step', next: 'Next step', closed: 'Closed', reopened: 'Opened again', note: 'Note' }[l.kind] ?? l.kind)}${l.text ? `: ${esc(l.text)}` : ''} <span class="mu sm">${when(l.at)}</span></li>`).join('')}</ul></div>`;
@@ -56,7 +56,7 @@ function main() {
 }
 const draw = () => { rail(); main(); };
 async function load() {
-  all = await get('/api/desk/deals');
+  [all] = await Promise.all([get('/api/desk/deals'), readyAnswers()]);
   if (!id && all.deals.some((d) => !d.outcome)) id = all.deals.find((d) => !d.outcome).id;
   p = id ? await get(`/api/desk/deal?id=${id}`) : null;
   if (p && !p.id) p = null;

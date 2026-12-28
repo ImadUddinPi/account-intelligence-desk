@@ -16,7 +16,7 @@
 </style>
 </head>
 <body>
-<main class="wrap"><div class="row"><h1 class="grow">Campaigns</h1><button class="b main" id="new">New campaign</button></div><p id="line" class="mu" style="margin:6px 0 0"></p><div id="form"></div><div id="list"><p class="empty">Loading the campaigns.</p></div><section class="more" id="email"></section></main>
+<main class="wrap"><div class="row"><h1 class="grow">Campaigns</h1><button class="b main" id="new">New campaign</button></div><p id="line" class="mu" style="margin:6px 0 0"></p><div id="form"></div><div id="ways"></div><div id="list"><p class="empty">Loading the campaigns.</p></div><section class="more" id="email"></section></main>
 <script type="module">
 import { $, $$, esc, get, post, day, when, plural, toast, company, forLogin } from '/desk/ui.js';
 let d = null;
@@ -33,6 +33,17 @@ function card(c) {
     <details style="margin-top:12px"><summary>Offer, steps and who sends</summary><div class="two"><div><h3>The offer</h3><p>${esc(c.offer ?? 'None written yet')}</p><h3>For whom</h3><p>${esc(c.for_whom ?? '')}</p><h3>Goal</h3><p>${esc(c.goal ?? '')}</p><h3>Sent from</h3><p>${esc(d.logins.find((l) => l.id === c.login)?.label ?? 'The login that works the company')}</p></div><div><h3>The messages</h3><ul class="list">${c.steps.map((s) => `<li>${esc(s.what)}<div class="mu sm">${esc(s.when)}</div></li>`).join('')}</ul></div></div></details>
     <div class="act">${c.state === 'draft' ? `<button class="b main" data-state="running" ${r.companies ? '' : 'disabled'}>Start it</button>` : ''}${c.state === 'running' ? '<button class="b" data-state="paused">Pause</button>' : ''}${c.state === 'paused' ? '<button class="b main" data-state="running">Go on</button>' : ''}${c.state !== 'ended' ? '<button class="b" data-edit>Edit</button>' : ''}${['running', 'paused'].includes(c.state) && !c.tiers ? '<button class="b quiet" data-state="ended">End it</button>' : ''}</div></article>`;
 }
+/** two kinds of first message run side by side, so that the count decides and not a guess */
+const ENOUGH = 30;
+function ways(w) {
+  if (!w || !(w.ask.sent + w.offer.sent)) return '';
+  const row = (name, says, x) => `<tr><td><b>${name}</b><div class="mu sm">${says}</div></td><td class="num">${x.sent}</td><td class="num">${x.answered}</td><td class="num">${x.wanted}</td></tr>`;
+  const short = Math.max(0, ENOUGH - Math.min(w.ask.sent, w.offer.sent));
+  const rate = (x) => x.wanted / x.sent;
+  const verdict = short ? `Too early to tell. Read it when each kind has gone to ${ENOUGH} people: ${plural(short, 'more message')} to go for the smaller one.`
+    : Math.abs(rate(w.ask) - rate(w.offer)) < 0.1 ? 'No clear difference so far.' : `${rate(w.ask) > rate(w.offer) ? 'Asking' : 'Offering'} brings more people who want the list.`;
+  return `<section class="sheet camp"><h2>What to open with</h2><p class="mu" style="margin:4px 0 10px;max-width:70ch">Half the first messages only ask about their show, half offer the list straight away. The writer keeps the two even.</p><table><thead><tr><th>First message</th><th class="num">Sent</th><th class="num">Answered</th><th class="num">Wanted the list</th></tr></thead><tbody>${row('Asks', 'One question about their show', w.ask)}${row('Offers', 'Why now, two companies, "Want the list?"', w.offer)}</tbody></table><p class="mu sm" style="margin:10px 0 0">${verdict}</p></section>`;
+}
 function form() {
   if (!editing) return void ($('#form').innerHTML = '');
   const c = editing;
@@ -47,6 +58,7 @@ function draw() {
   const over = d.campaigns.filter((c) => c.state === 'ended');
   const p = d.people;
   $('#line').textContent = p.written < 30 ? `${plural(p.written, 'person', 'people')} written to so far, ${p.answered} answered. After 30 people with fewer than 3 answers, the first message changes.` : `${p.written} people written to, ${p.answered} answered.${p.answered < 3 ? ' That is fewer than 3: change the first message.' : ''}`;
+  $('#ways').innerHTML = ways(d.ways);
   $('#list').innerHTML = live.map(card).join('') + (over.length ? `<details style="margin-top:18px"><summary>${plural(over.length, 'ended campaign')}</summary>${over.map(card).join('')}</details>` : '');
 }
 async function mail() {

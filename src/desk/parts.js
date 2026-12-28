@@ -69,6 +69,11 @@ export async function known(key) {
   if (!held.has(key)) held.set(key, await get(`/api/desk/company?key=${encodeURIComponent(key)}`).catch(() => null));
   return held.get(key);
 }
+/** what people ask and what to say: a list to look things up in, each with a copy button */
+let ready = null;
+export async function readyAnswers() { ready ??= await get('/api/desk/answers').catch(() => []); return ready; }
+export const ifTheyAsk = () => (ready?.length ? `<details class="asks"><summary>If they ask something</summary><ul class="list">${ready.map((a, i) => `<li><details><summary>${esc(a.ask)}</summary><p>${esc(a.say)}</p><button class="b" data-say="${i}">Copy</button></details></li>`).join('')}</ul></details>` : '');
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-say]'); if (b) navigator.clipboard.writeText(ready[Number(b.dataset.say)].say).then(() => toast('Copied'), () => toast('Could not copy')); });
 export const reasonText = (r) => (typeof r === 'string' ? r : r?.text ?? r?.reason ?? r?.why ?? r?.label ?? '');
 export const eventLine = (c) => (c.event?.starts_on ? `${esc(c.event.name ?? 'Next show')}, ${day(c.event.starts_on, { year: 'numeric' })}` : 'No date known for their next show');
 export function aside(c, rests = []) {

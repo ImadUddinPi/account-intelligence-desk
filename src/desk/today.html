@@ -22,7 +22,7 @@
 <script type="module">
 import { $, $$, esc, get, post, day, when, plural, inDays, toast, track, outside, company, forLogin } from '/desk/ui.js';
 import { LABELS, labelOf } from '/campaign-labels.js';
-import { paper, onPaper, talk, aside, known, forget, answerOf, edits, editing, busy } from '/desk/parts.js';
+import { paper, onPaper, talk, aside, known, forget, answerOf, edits, editing, busy, readyAnswers, ifTheyAsk } from '/desk/parts.js';
 
 let d = null;
 let sel = sessionStorage.getItem('today') || null;
@@ -33,9 +33,12 @@ const items = () => GROUPS.flatMap(([g]) => (g === 'decide' ? (d.decide.length ?
 const several = () => new Set([...d.reply, ...d.first, ...d.follow].map((x) => x.login)).size > 1;
 const loginName = (id) => d.logins.find((l) => l.id === id)?.label ?? null;
 
+/** hours a reply has been waiting for ours. In 7,990 conversations, answers within a day led to six times the meetings of answers after two (Prospectio, 2026) */
+const waited = (x) => (x.reply?.at ? (Date.now() - new Date(x.reply.at).getTime()) / 3600000 : 0);
+const waitedFor = (x) => { const h = waited(x); return h < 1 ? 'just now' : h < 24 ? `waiting ${Math.floor(h)} h` : `waiting ${plural(Math.floor(h / 24), 'day')}`; };
 function mark(g, x) {
   if (busy.has(x.key)) return 'writing';
-  if (g === 'reply') return x.answered_at ? 'label it' : x.unlabelled ? when(x.reply?.at) : 'to answer';
+  if (g === 'reply') return x.answered_at ? 'label it' : `<span class="${waited(x) >= 24 ? 'warn' : ''}">${waitedFor(x)}</span>`;
   if (x.quiet) return `quiet since ${when(x.answered_at)}`;
   if (g === 'deals') return x.next_on ? when(x.next_on) : 'no next step';
   if (x.q === 'later') return `from ${day(x.planned_for)}`;
@@ -86,7 +89,7 @@ function main() {
     return side(x);
   }
   if (g === 'reply') {
-    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}${x.unlabelled ? labels(x) : ''}<h2 style="margin-top:24px">Your answer</h2>${x.unlabelled ? '<p class="mu sm" style="margin:2px 0 0">Say first what kind of reply it is. Then the chat opens for the answer.</p>' : ''}${paper(x.key, x.answer, { reply: true, lint: d.lint, off: x.unlabelled })}`;
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}${x.unlabelled ? labels(x) : ''}<h2 style="margin-top:24px">Your answer</h2>${!x.answered_at && waited(x) >= 24 ? '<p class="mu sm" style="margin:2px 0 0">They have waited more than a day. Answers within a day lead to far more meetings.</p>' : ''}${x.unlabelled ? '<p class="mu sm" style="margin:2px 0 0">Say first what kind of reply it is. Then the chat opens for the answer.</p>' : ''}${paper(x.key, x.answer, { reply: true, lint: d.lint, off: x.unlabelled })}${ifTheyAsk()}`;
     return side(x);
   }
   const m = message(at);
@@ -117,7 +120,7 @@ const draw = () => { rail(); main(); };
 async function load({ keep = true } = {}) {
   const before = d ? items().findIndex((i) => i.id === sel) : -1;
   const y = $('#mid').scrollTop;
-  const n = await get('/api/desk/today').catch(() => null);
+  const [n] = await Promise.all([get('/api/desk/today').catch(() => null), readyAnswers()]);
   if (!n) return toast('The desk does not answer. Is the system running?');
   d = n;
   const list = items();

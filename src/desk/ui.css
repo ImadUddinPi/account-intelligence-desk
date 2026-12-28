@@ -75,3 +75,4 @@ table { border-collapse:collapse; width:100%; } th { text-align:left; font-weigh
 @media (max-width: 760px) { .app { display:block; height:auto; } .rail, .mid { overflow:visible; border:0; } }
 
 .alts { margin-top:12px; } .alts > div { border-top:1px solid var(--line); padding:10px 0; } .alts > div:first-of-type { margin-top:8px; } .alts .msg { font-size:14.5px; line-height:1.55; margin:0 0 6px; }
+.asks { margin-top:16px; } .asks > .list > li { padding:6px 0; } .asks p { margin:6px 0 8px; max-width:62ch; line-height:1.55; }

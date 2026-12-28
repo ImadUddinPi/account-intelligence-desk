@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS decisions (key TEXT PRIMARY KEY, since TEXT, set_asid
 for (const sql of [
   `ALTER TABLE messages ADD COLUMN reason TEXT`, // why this, why now: one sentence for the owner
   `ALTER TABLE messages ADD COLUMN alts TEXT`,   // the other drafts that would do: [{ text, score, reason, pattern, points, facts, uses }]
+  `ALTER TABLE messages ADD COLUMN way TEXT`,    // a first message either asks or offers the list: ask | offer. Null when only one was possible
   `ALTER TABLE outreach_events ADD COLUMN suggested TEXT`, // the label the system suggests for a reply: { label, why, by }
 ]) {
   try { db.exec(sql); } catch { /* there already, or the message desk was never opened */ }
@@ -63,9 +64,9 @@ export const OUTCOMES = { won: 'Won', lost: 'Lost', later: 'Later' };
 
 // ---------------------------------------------------------------- campaigns
 const STEPS = [
-  { step: 1, when: 'The same working day they accept', what: 'Two companies seen at a comparable show, one question. No link, no pitch.' },
-  { step: 2, when: 'After any reply', what: 'Offer the list. No call needed.' },
-  { step: 3, when: '3 working days without an answer', what: 'One more company, and the list again.' },
+  { step: 1, when: 'The same working day they accept', what: 'One thing that is new at their show and one question. Every second one offers the list instead.' },
+  { step: 2, when: 'After any reply', what: 'Answer what they said, then offer the list. No call needed.' },
+  { step: 3, when: '3 working days without an answer', what: 'One new thing in under 200 characters. The list, if it was not offered yet.' },
   { step: 4, when: '7 days after that', what: 'A last note that lets them go.' },
 ];
 /** the two campaigns that cover what the system worked on before there were campaigns */
@@ -254,9 +255,33 @@ export const messagesOf = (key) => db.prepare('SELECT * FROM messages WHERE pers
 export function saveMessage(m) {
   return tx(db, () => {
     db.prepare(`UPDATE messages SET state = 'dropped' WHERE person_key = ? AND state IN ('ready', 'blocked') AND ${m.for_event ? 'for_event = ?' : 'step = ? AND kind <> \'reply\''}`).run(m.person_key, m.for_event ?? m.step);
-    return Number(db.prepare(`INSERT INTO messages (person_key, company_key, cycle, step, kind, pattern, text, uses, facts, ours, score, points, must, state, why, tries, model, written_at, for_event, reason, alts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      m.person_key, m.company_key ?? null, m.cycle ?? 1, m.step ?? null, m.kind, m.pattern ?? null, m.text ?? null, JSON.stringify(m.uses ?? []), JSON.stringify(m.facts ?? []), JSON.stringify(m.ours ?? []), m.score ?? null, JSON.stringify(m.points ?? []), JSON.stringify(m.must ?? []), m.state, m.why ?? null, m.tries ?? 1, m.model ?? null, now(), m.for_event ?? null, m.reason ?? null, JSON.stringify(m.alts ?? [])).lastInsertRowid);
+    return Number(db.prepare(`INSERT INTO messages (person_key, company_key, cycle, step, kind, pattern, text, uses, facts, ours, score, points, must, state, why, tries, model, written_at, for_event, reason, alts, way) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      m.person_key, m.company_key ?? null, m.cycle ?? 1, m.step ?? null, m.kind, m.pattern ?? null, m.text ?? null, JSON.stringify(m.uses ?? []), JSON.stringify(m.facts ?? []), JSON.stringify(m.ours ?? []), m.score ?? null, JSON.stringify(m.points ?? []), JSON.stringify(m.must ?? []), m.state, m.why ?? null, m.tries ?? 1, m.model ?? null, now(), m.for_event ?? null, m.reason ?? null, JSON.stringify(m.alts ?? []), m.way ?? null).lastInsertRowid);
   });
+}
+/** does this text offer the list? */
+export const offers = (t) => /\b(?:want|send|would you like|shall i|should i|can i)\b[^.?!]{0,40}\b(?:list|it|them|names|those)\b[^.?!]{0,40}\?|\b(?:the|my|this) list\b[^.?!]{0,60}\?|\bshould it go to you\b/i.test(String(t ?? ''));
+/** the kind of first message this person gets: the one fewer people had. Asked again, it is the same one */
+export function wayFor(person_key) {
+  const had = db.prepare("SELECT way FROM messages WHERE person_key = ? AND kind = 'first' AND way IS NOT NULL ORDER BY id DESC LIMIT 1").get(person_key);
+  if (had) return had.way;
+  const n = Object.fromEntries(db.prepare("SELECT way, count(DISTINCT person_key) n FROM messages WHERE kind = 'first' AND way IS NOT NULL AND state <> 'dropped' GROUP BY way").all().map((r) => [r.way, r.n]));
+  return (n.offer ?? 0) <= (n.ask ?? 0) ? 'offer' : 'ask';
+}
+/** what each kind of first message brought: sent, answered, wanted the list or a talk */
+export function ways() {
+  const first = db.prepare("SELECT person_key, min(id) id, text, coalesce(occurred_at, at) at FROM outreach_events e WHERE kind = 'sent' AND text IS NOT NULL AND NOT EXISTS (SELECT 1 FROM outreach_events x WHERE x.person_key = e.person_key AND x.kind IN ('sent', 'replied') AND x.id < e.id) GROUP BY person_key").all();
+  const out = { ask: { sent: 0, answered: 0, wanted: 0 }, offer: { sent: 0, answered: 0, wanted: 0 } };
+  const later = db.prepare("SELECT reply_class FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND id > ?");
+  const deal = db.prepare('SELECT 1 FROM deals WHERE person_key = ?');
+  for (const f of first) {
+    const w = out[offers(f.text) ? 'offer' : 'ask'];
+    const r = later.all(f.person_key, f.id);
+    w.sent++;
+    if (r.length) w.answered++;
+    if (r.some((x) => x.reply_class === 'interested') || (r.length && deal.get(f.person_key))) w.wanted++;
+  }
+  return out;
 }
 /** the owner prefers one of the other drafts: it takes the place, and the one it replaces stays among them */
 export function useOther(id, i) {

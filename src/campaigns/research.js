@@ -94,7 +94,7 @@ Find up to 6 things from the last five months, or announced for the coming editi
 - an interview with somebody who runs it, with what they said about exhibitors or sponsors
 Not: speakers, agenda, awards winners, general industry news, or a sponsor that left.
 
-For each: says (one plain sentence with the date or month in it), on (YYYY-MM-DD it happened or was published, empty when unknown), url, words (6 to 25 words copied exactly from that page that prove it).`,
+For each: says (one plain sentence with the date or month in it, as you would tell a colleague; no remark about your search, about what is missing or about when you looked), on (YYYY-MM-DD it happened or was published, empty when unknown), url, words (6 to 25 words copied exactly from that page that prove it).`,
     schema: S({ news: L(S({ says: T, on: T, url: T, words: T })) }),
   });
   const copy = readCopy(slug);
