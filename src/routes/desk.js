@@ -19,6 +19,15 @@ function start(args) {
   p.unref();
 }
 
+/** a deal has just opened: the list it will need is built now, if there is none */
+export async function sampleFor(dealId) {
+  const d = (await fresh('campaigns/store.js')).deal(Number(dealId));
+  const m = await fresh('campaigns/sample.js');
+  if (!d || d.outcome || m.stateOf(d.company_key)?.state === 'building') return;
+  const s = m.sampleOf(d.company_key);
+  if (!s || s.old) start(['--sample', d.company_key]);
+}
+
 export async function handle({ req, res, url, sendJson }) {
   const p = url.pathname;
   if (!p.startsWith('/desk') && !p.startsWith('/api/desk/') && p !== '/campaign-labels.js') return false;
@@ -78,7 +87,12 @@ export async function handle({ req, res, url, sendJson }) {
     if (await unchanged(req, res, url)) return true;
     return sendJson(200, await (await fresh('campaigns/companies.js')).list({ login: view }));
   }
-  if (p === '/api/desk/company' && req.method === 'POST') return say(await (await fresh('campaigns/companies.js')).act({ ...(await readBody(req)), login: view }));
+  if (p === '/api/desk/company' && req.method === 'POST') {
+    const b = { ...(await readBody(req)), login: view };
+    const r = await (await fresh('campaigns/companies.js')).act(b);
+    if (r.ok && b.action === 'deal' && r.id) await sampleFor(r.id);
+    return say(r);
+  }
   if (p === '/api/desk/company') {
     const c = await (await fresh('campaigns/companies.js')).one(url.searchParams.get('key') ?? '');
     return c ? sendJson(200, c) : sendJson(404, { error: 'no such company' });
@@ -111,7 +125,11 @@ export async function handle({ req, res, url, sendJson }) {
     const id = Number(b.id);
     if (b.action === 'close') return say(camp.closeDeal(id, String(b.outcome), { until: b.until ?? null, why: b.why ? String(b.why).slice(0, 300) : null }));
     if (b.action === 'reopen') return say(camp.reopenDeal(id));
-    if (b.action === 'open') return say(camp.openDeal(String(b.company_key ?? ''), b.person_key ? String(b.person_key) : null, { from: 'Opened by you' }));
+    if (b.action === 'open') {
+      const r = camp.openDeal(String(b.company_key ?? ''), b.person_key ? String(b.person_key) : null, { from: 'Opened by you' });
+      if (r.ok) await sampleFor(r.id);
+      return say(r);
+    }
     return say(camp.saveDeal(id, b));
   }
   if (p === '/api/desk/deal') {

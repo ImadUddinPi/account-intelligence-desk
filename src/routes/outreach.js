@@ -86,6 +86,7 @@ export async function handle({ req, res, url, sendJson }) {
   if (url.pathname === '/api/outreach/act' && req.method === 'POST') {
     const b = await readBody(req);
     const r = await (await fresh('outreach/store.js')).act(String(b.key ?? ''), String(b.action ?? ''), b);
+    if (r.ok && r.deal) await (await fresh('routes/desk.js')).sampleFor(r.deal).catch(() => {});
     return sendJson(r.ok ? 200 : 400, r);
   }
   return false;
