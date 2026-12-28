@@ -3,6 +3,7 @@
 // each working day at 08:00 and, through the day, when somebody new accepted (src/control/lanes.js); by hand:
 //   node scripts/morning.js                       everything that is due
 //   node scripts/morning.js --only in/<person>    one person, again [--kind answer|accept|send_list|after_list|offer_call|nudge|revive] [--note "..."]
+//   node scripts/morning.js --sample <company key> [--show "..."]   the free sample for one company (src/campaigns/sample.js)
 // Result: data/morning.json, shown on Today and System. Log: data/control.log
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -12,7 +13,8 @@ import { pidOf } from '../src/proc.js';
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? null : process.argv[i + 1] ?? ''; };
 const only = arg('only');
 const file = path.join(root, 'data', 'morning.json');
-const lock = path.join(root, 'data', only ? `morning-${only.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.lock` : 'morning.lock');
+const forSample = arg('sample');
+const lock = path.join(root, 'data', forSample ? `morning-sample-${forSample.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.lock` : only ? `morning-${only.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.lock` : 'morning.lock');
 if (pidOf(lock)) { console.log('already running'); process.exit(0); }
 writeFileSync(lock, String(process.pid));
 process.on('exit', () => rmSync(lock, { force: true }));
@@ -22,6 +24,11 @@ const say = (t) => {
   try { appendFileSync(path.join(root, 'data', 'control.log'), line + '\n'); } catch {}
 };
 
+if (forSample) { // one company's sample, asked for on its deal page
+  const r = await (await import('../src/campaigns/sample.js')).prepare(forSample, { show: arg('show') || null, say });
+  say(r.ok ? `sample ready: ${r.n} companies` : `no sample: ${r.why}`);
+  process.exit(0);
+}
 const [w, R, mail, store] = await Promise.all([import('../src/campaigns/writer.js'), import('../src/campaigns/research.js'), import('../src/campaigns/email.js'), import('../src/outreach/store.js')]);
 const cfg = w.config();
 const run = { started_at: new Date().toISOString(), finished_at: null, only, written: 0, ready: 0, needs_you: 0, replies: 0, researched: 0, email: null, errors: [] };
@@ -30,6 +37,23 @@ const fail = (who, e) => { run.errors.push(`${who}: ${String(e.message ?? e).spl
 async function each(list, n, fn) {
   const q = [...list];
   await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => { while (q.length) await fn(q.shift()); }));
+}
+/** the free sample is ready before it is asked for: open deals first, then running talks, then people we are about to write to
+ *  again and whose show has a list to look things up in. One per run, about three minutes of searching */
+async function samples(desk) {
+  const { openDeals } = await import('../src/campaigns/store.js');
+  const { listOf } = await import('../src/campaigns/facts.js');
+  const m = await import('../src/campaigns/sample.js');
+  const of = (test) => desk.contacts.filter((c) => c.audience !== 'network' && !c.lock && test(c)).map((c) => c.account?.key ?? c.person.company_key);
+  const keys = [...[...openDeals().values()].filter((d) => d.step === 'talking').map((d) => d.company_key), ...of((c) => ['replied', 'meeting'].includes(c.stage)), ...of((c) => ['to_message', 'waiting'].includes(c.stage) && c.step < 3).filter((k) => listOf(k)?.n >= 8)];
+  for (const key of new Set(keys.filter(Boolean))) {
+    const s = m.sampleOf(key);
+    const last = m.stateOf(key);
+    if ((s && !s.old) || last?.state === 'building' || (last?.state === 'failed' && Date.now() - new Date(last.at).getTime() < 7 * 86400000)) continue;
+    const r = await m.prepare(key, { say });
+    if (!r.ok) say(`${key}: no sample, ${r.why}`);
+    return;
+  }
 }
 const write = async (row, opts = {}) => {
   try {
@@ -59,6 +83,7 @@ if (cfg.enabled || only) {
     await Promise.all([
       each(t.label, 2, async ({ row, reply }) => { try { await w.label(row, reply, { say }); run.replies++; } catch (e) { fail(row.person.name, e); } }),
       each(work, 2, ([row, kind]) => write(row, { kind })),
+      samples(desk).catch((e) => fail('the sample', e)),
       mail.project() ? mail.refresh({ say }).then((r) => (run.email = r)).catch((e) => fail('cold email', e)) : null,
     ]);
   }

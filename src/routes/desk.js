@@ -118,6 +118,26 @@ export async function handle({ req, res, url, sendJson }) {
     const d = await (await fresh('campaigns/companies.js')).dealPage(Number(url.searchParams.get('id')));
     return d ? sendJson(200, d) : sendJson(404, { error: 'no such deal' });
   }
+  // ---- the free sample: how far it is, build it, and the spreadsheet that is sent
+  if (p === '/api/desk/sample' && req.method === 'POST') {
+    const b = await readBody(req);
+    if (!/^company\/[\w&.%-]+$/.test(b.key ?? '')) return sendJson(400, { ok: false, error: 'which company is it for?' });
+    start(['--sample', b.key, ...(b.show ? ['--show', String(b.show).slice(0, 160)] : [])]);
+    return sendJson(202, { ok: true });
+  }
+  if (p === '/api/desk/sample') {
+    const m = await fresh('campaigns/sample.js');
+    const key = String(url.searchParams.get('key') ?? '');
+    return sendJson(200, { sample: m.sampleOf(key), state: m.stateOf(key) });
+  }
+  if (p === '/desk/sample.xlsx') {
+    const slug = String(url.searchParams.get('slug') ?? '').replace(/[^a-z0-9-]+/gi, '');
+    if (!existsSync(path.join(root, 'data', 'assets', `${slug}.sample.json`))) return sendJson(404, { error: 'no sample is built for this company' });
+    const file = (await fresh('campaigns/sample.js')).sheet(slug);
+    res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="companies-for-${slug}.xlsx"`, 'cache-control': 'no-store' });
+    res.end(file);
+    return true;
+  }
   if (p === '/api/desk/answers') return sendJson(200, (await fresh('campaigns/writer.js')).answers());
   // ---- signals
   if (p === '/api/desk/signals') return sendJson(200, await (await fresh('campaigns/signals.js')).list({ days: Number(url.searchParams.get('days')) || 14, kind: url.searchParams.get('kind') || null, tier: url.searchParams.get('tier') || null }));

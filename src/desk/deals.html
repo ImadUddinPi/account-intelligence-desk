@@ -10,6 +10,7 @@
   .steps { display:flex; gap:7px; flex-wrap:wrap; margin-top:14px; } .steps .sp { width:14px; }
   .next { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:10px; align-items:end; margin-top:18px; padding:14px 16px; }
   .block { margin-top:28px; } #notes { min-height:110px; margin-top:8px; }
+  .five { margin:12px 0; padding:0; list-style:none; display:grid; gap:10px; } .five li { background:var(--sheet); border:1px solid var(--line); border-radius:8px; padding:12px 14px; } .five p { margin:6px 0 0; } .five .line { padding-left:12px; border-left:3px solid var(--petrol); }
 </style>
 </head>
 <body>
@@ -49,10 +50,36 @@ function main() {
     <div class="sheet next"><label class="f">Next step${late ? ' <span class="warn">every open deal needs one</span>' : ''}<input type="text" id="next" value="${esc(p.next_text ?? '')}" placeholder="Send the list, ask what they thought, propose a call"></label><label class="f">On<input type="date" id="on" value="${esc(p.next_on ?? inDays(1))}"></label><button class="b main" data-next>Save</button></div>`}
     <div class="block"><h2>The conversation</h2>${talk(p.conversation) || '<p class="mu">Nothing read yet. The desk reads your LinkedIn conversations every few hours.</p>'}</div>
     ${p.person && !p.outcome ? `<div class="block"><h2>Your next message</h2>${paper(p.person.person_key, message(), { reply: true, kinds: KINDS.map(([k, n]) => [k, n, k === next()]) })}${ifTheyAsk()}</div>` : ''}
-    ${p.delivery || c?.list ? `<div class="block"><h2>To send</h2>${c?.list ? `<p>${plural(c.list.n, 'company', 'companies')} seen at ${esc(c.list.rivals.join(' and '))}: <a href="/outreach/list?slug=${esc(c.list.slug)}" target="_blank" rel="noopener">read the list</a>, <a href="/outreach/list?slug=${esc(c.list.slug)}&as=csv">save as a spreadsheet</a></p>` : ''}${p.delivery ? `<p class="mu">The words that go with it: ${esc(p.delivery)}</p>` : ''}<div class="act" style="margin-top:6px"><button class="b" data-listsent>I sent the list</button></div></div>` : ''}
+    ${p.outcome ? '' : toSend(c)}
     <div class="block"><h2>Notes</h2><textarea id="notes" placeholder="What they said on the call, who decides, what they want to pay for">${esc(p.notes ?? '')}</textarea><p class="mu sm" id="saved" style="margin:4px 0 0">Saved as you type.</p></div>
     <div class="block"><h2>What happened</h2><ul class="list">${p.log.map((l) => `<li>${esc({ opened: 'Opened', step: 'Step', next: 'Next step', closed: 'Closed', reopened: 'Opened again', note: 'Note' }[l.kind] ?? l.kind)}${l.text ? `: ${esc(l.text)}` : ''} <span class="mu sm">${when(l.at)}</span></li>`).join('')}</ul></div>`;
   $('#side').innerHTML = aside(c, message()?.facts ?? []);
+}
+/** the list we promised: what is in it, ready to save, or a button that builds it */
+let sm = null; // { sample, state } of the open deal
+function toSend(c) {
+  const { sample: s, state } = sm ?? {};
+  const busy = state?.state === 'building';
+  const again = `<div class="next" style="padding:0;margin-top:12px;grid-template-columns:minmax(0, 1fr) auto"><label class="f">Build it around<input type="text" id="show" value="${esc(s?.show ?? state?.show ?? c?.event?.name ?? '')}" placeholder="The show they want it for"></label><button class="b ${s ? '' : 'main'}" data-build ${busy ? 'disabled' : ''}>${busy ? 'Building, about five minutes' : s ? 'Build it again' : 'Build the list'}</button></div>`;
+  const why = state?.state === 'failed' ? `<p class="note bad">It could not be built: ${esc(state.why ?? '')}</p>` : '';
+  if (!s) return `<div class="block"><h2>The list to send</h2><p class="mu" style="margin:4px 0 0;max-width:70ch">Companies that fit their show, each with a reason it has now, who usually decides and the first line we'd send.${c?.list ? ` So far there is a plain list: <a href="/outreach/list?slug=${esc(c.list.slug)}" target="_blank" rel="noopener">${plural(c.list.n, 'company', 'companies')} seen at ${esc(c.list.rivals.join(' and '))}</a>.` : ''}</p>${why}${again}</div>`;
+  return `<div class="block"><h2>The list to send</h2><p style="margin:4px 0 0">${plural(s.n, 'company', 'companies')} for ${esc(s.show)}, built ${when(s.built_at)}${s.old ? '. <span class="warn">The reasons are more than 45 days old: build it again before you send it</span>' : ''}</p>${why}
+    <ol class="five">${s.top.map((r) => `<li><b>${esc(r.name)}</b> <span class="mu">${esc(r.sells)}</span><p>${esc(r.why)} ${outside(r.reason.url)}</p><p class="line">${esc(r.first_line)}</p><p class="mu sm">Usually decides: ${esc(r.ask_for)}</p></li>`).join('')}</ol>
+    ${s.rest.length ? `<details><summary>The other ${s.rest.length}</summary><ul class="list">${s.rest.map((r) => `<li>${esc(r.name)}${r.sells ? ` <span class="mu">${esc(r.sells)}</span>` : ''}${r.reason ? `<div class="sm">${esc(r.reason.says)} ${outside(r.reason.url)}</div>` : ''}</li>`).join('')}</ul></details>` : ''}
+    <div class="act" style="margin-top:12px"><a class="b main" href="/desk/sample.xlsx?slug=${esc(s.slug)}" download>Save as a spreadsheet</a><button class="b" data-listsent>I sent the list</button></div>${again}</div>`;
+}
+let poll = 0;
+/** while a list is being built the page asks how far it is */
+function watch() {
+  clearTimeout(poll);
+  if (sm?.state?.state !== 'building') return;
+  const key = p.company_key;
+  poll = setTimeout(async () => {
+    const n = await get(`/api/desk/sample?key=${encodeURIComponent(key)}`).catch(() => null);
+    if (p?.company_key !== key) return;
+    if (n && n.state?.state !== 'building') { sm = n; toast(n.state?.state === 'ready' ? 'The list is ready' : 'The list could not be built'); main(); }
+    watch();
+  }, 8000);
 }
 const draw = () => { rail(); main(); };
 async function load() {
@@ -60,6 +87,8 @@ async function load() {
   if (!id && all.deals.some((d) => !d.outcome)) id = all.deals.find((d) => !d.outcome).id;
   p = id ? await get(`/api/desk/deal?id=${id}`) : null;
   if (p && !p.id) p = null;
+  sm = p ? await get(`/api/desk/sample?key=${encodeURIComponent(p.company_key)}`).catch(() => null) : null;
+  watch();
   draw();
 }
 async function save(body, said) {
@@ -82,6 +111,15 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.open) { id = Number(b.dataset.open); history.replaceState(null, '', forLogin(`/desk/deals?id=${id}`)); await load(); return void ($('#mid').scrollTop = 0); }
   if (b.dataset.step) return save({ step: b.dataset.step }, 'Step saved');
   if (b.dataset.next !== undefined) return save({ next_text: $('#next').value, next_on: $('#on').value }, 'Next step saved');
+  if (b.dataset.build !== undefined) {
+    const show = $('#show').value.trim();
+    const r = await post('/api/desk/sample', { key: p.company_key, show: show && show !== (p.company?.event?.name ?? '') ? show : null });
+    if (!r.ok) return toast(r.error);
+    sm = { ...sm, state: { state: 'building', show, at: new Date().toISOString() } };
+    toast('Building the list. You can leave this page');
+    main();
+    return watch();
+  }
   if (b.dataset.listsent !== undefined) return save({ step: 'list_sent', next_text: 'Ask what they thought of the list', next_on: inDays(4) }, 'Written down. The next step is to ask what they thought');
   if (b.dataset.reopen !== undefined) return save({ action: 'reopen' }, 'Open again');
   if (b.dataset.close) {

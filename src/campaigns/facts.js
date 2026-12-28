@@ -24,6 +24,12 @@ const NOISE = ['change.page', 'change.sponsor_removed', 'change.team', 'urgency.
 const { saying } = await fresh('accounts/quote.js');
 const NORTH_AMERICA = /\b(united states|usa|u\.s\.|canada|ontario|toronto|vancouver|new york|california|texas|florida|illinois|chicago|las vegas|nevada|massachusetts|georgia|colorado|washington|alberta|quebec|british columbia|, (?:[A-Z]{2}))\b/;
 
+const FRESH_DAYS = 45; // the reasons in a sample go stale: after this it is built again before it is sent
+/** the sample for a company (src/campaigns/sample.js), or null */
+export function sampleOf(key) {
+  const s = key ? readJson(path.join(root, 'data', 'assets', `${slugOf(key)}.sample.json`)) : null;
+  return s && { ...s, old: Date.now() - new Date(s.built_at).getTime() > FRESH_DAYS * DAY };
+}
 /** the finished list for a company, or null */
 export function listOf(key) {
   const g = key ? readJson(path.join(root, 'data', 'assets', `${slugOf(key)}.gap.json`)) : null;
@@ -52,6 +58,13 @@ export async function factsFor(row, { db, rs = null } = {}) {
       .filter((f) => f.expires_on >= today && !had.has(f.says)).slice(0, 14).forEach((f, i) => add({ id: `g${i + 1}`, ...f }));
     if (list.own_read) add({ id: 'own', kind: 'checked', says: `Their own exhibitor and sponsor pages were read on ${day(list.built_at)}, and none of the companies on the list were found there`, evidence: null, source: list.own_pages[0], verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) });
     if (list.n) add({ id: 'list', kind: 'list', says: `We have built a list of ${list.n} companies seen at ${list.rivals.join(' and ')}, each with the page it was seen on`, evidence: null, source: list.companies[0].seen_at[0].url, verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) });
+  }
+  const sample = sampleOf(key);
+  if (sample && !sample.old) {
+    const told = new Set(db.prepare(`SELECT facts FROM messages WHERE company_key = ? AND state = 'sent'`).all(key).flatMap((m) => JSON.parse(m.facts ?? '[]').map((f) => f.says)));
+    [...sample.top, ...sample.rest.filter((c) => c.reason)].map((c) => ({ kind: 'reason_now', says: `${c.name}${c.sells ? ` (${c.sells})` : ''}: ${c.reason.says}${c.seen_at[0] ? ` It is listed at ${c.seen_at[0].at}.` : ''}`, evidence: c.reason.evidence, source: c.reason.url, verified_at: day(sample.built_at), expires_on: plus(sample.built_at, FRESH_DAYS) }))
+      .filter((f) => !told.has(f.says)).slice(0, 8).forEach((f, i) => add({ id: `t${i + 1}`, ...f }));
+    add({ id: 'sample', kind: 'list', says: `The list for ${sample.show} is ready: ${sample.n} companies, the first ${sample.top.length} with the reason to ring them now, who usually decides and the first line to send. Those are ${sample.top.map((c) => c.name).join(', ')}`, evidence: null, source: sample.top[0]?.reason.url ?? null, verified_at: day(sample.built_at), expires_on: plus(sample.built_at, FRESH_DAYS) });
   }
   const page = row.person.company_url ?? null;
   let n = 0;
@@ -83,6 +96,7 @@ export async function factsFor(row, { db, rs = null } = {}) {
     company: { key, name: shortCompany(row.account?.name ?? row.person.company), event: String(event?.name ?? '').replace(/\s*\b20\d\d\b/g, '').trim() || null, event_on: event?.starts_on ?? null, city: event?.city ?? null, home: row.account?.hq ?? null, size: row.account?.size ?? null, they_say: NORTH_AMERICA.test(`${event?.city ?? ''} ${row.account?.hq ?? ''}`) ? 'booths, organizer' : 'stands, organiser', notes: v3?.notes ?? [] },
     event: event?.starts_on ? event : null, moment_ok: !!v3?.moment_ok,
     facts: facts.filter((f) => !f.expires_on || f.expires_on >= today),
+    sample: sample && !sample.old ? { n: sample.n, show: sample.show, top: sample.top.map((c) => c.name), built_at: sample.built_at } : null,
     list: list && { n: list.n, rivals: list.rivals, built_at: list.built_at, own_read: list.own_read, slug: list.slug, exists: list.exists },
     sent: texts(`SELECT text FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered') ORDER BY id`, row.key),
     thread: db.prepare(`SELECT kind, text, coalesce(occurred_at, at) at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied') AND text IS NOT NULL ORDER BY id`).all(row.key).map((e) => ({ by: e.kind === 'replied' ? 'them' : 'us', at: day(e.at), text: e.text })),
