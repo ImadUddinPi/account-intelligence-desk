@@ -2,8 +2,8 @@
 // asks it: the daily invitations (allocator.js), the message desk (outreach/store.js) and the status of a company.
 //   turnOf(account, opts) -> { state, person, tried, until, why, others }
 //     talking   somebody there answered
-//     waiting   somebody was written to and has not answered
-//     write     somebody accepted and gets the first message, or the next follow-up
+//     waiting   somebody was written to and has not answered; the next follow-up is theirs too
+//     write     somebody accepted and gets the first message
 //     invited   an invitation is open (acceptDays at most)
 //     planned   an invitation is planned
 //     invite    `person` is the next one to invite
@@ -34,7 +34,8 @@ function standing(p, r, now, planned) {
   const o = p.outreach;
   const began = p.invited_at ?? p.accepted_at ?? null;
   if (['replied', 'meeting', 'client'].includes(o) || p.reply_open) return { kind: 'open', state: 'talking', since: p.stage_at };
-  if (o === 'waiting' || (o === 'to_message' && p.pasted_at)) return { kind: 'open', state: 'waiting', since: p.pasted_at ?? p.last_sent_at };
+  // written to once already: still theirs when the follow-up falls due, or a colleague would get a first message instead
+  if (o === 'waiting' || (o === 'to_message' && (p.pasted_at || p.step > 0))) return { kind: 'open', state: 'waiting', since: p.pasted_at ?? p.last_sent_at, step: p.step ?? 0 };
   if (o === 'closed' && p.closed_reason === 'already in conversation') return { kind: 'past' };
   if (o === 'closed' && !/^(invitation not accepted|not confirmed as a connection)$/.test(p.closed_reason ?? '')) return { kind: 'failed', why: p.closed_reason ?? 'closed', at: p.stage_at, began: p.last_sent_at ?? began };
   if (p.state === 'accepted') return { kind: 'open', state: 'write', since: p.accepted_at, step: p.step ?? 0 };
