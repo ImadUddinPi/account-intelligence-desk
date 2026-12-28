@@ -62,7 +62,7 @@ function isOrdinary(w) {
 /** our own names (data/ai.json: ours), which need no source */
 const OURS = (() => { try { return new Set((JSON.parse(readFileSync(path.join(root, 'data', 'ai.json'), 'utf8')).ours ?? []).map((x) => x.toLowerCase())); } catch { return new Set(); } })();
 /** the same check for other texts of ours: the names and numbers that `known` does not hold */
-export const unsaid = (text, known) => loose(text, norm(known), {});
+export const unsaid = (text, known) => { const k = norm(known); return loose(text, k, {}).filter((w) => !(w.length > 4 && new RegExp(`(?:^| )${norm(w).slice(0, 5)}`).test(k))); }; // Canada where the facts say Canadian
 /** names and numbers nothing covers. A sum of two known numbers, the weeks to the show, small counts and the years around now are fine */
 function loose(text, known, pack) {
   const nums = [...known.matchAll(/\b\d+\b/g)].map((m) => Number(m[0]));
