@@ -123,7 +123,7 @@ export async function campaigns() {
   const L = await fresh('logins.js');
   // the owner's tripwires (docs/design/campaign-system.md "Goal")
   const people = { written: wrote.size, answered: said.size, lists: db.prepare(`SELECT count(DISTINCT deal_id) n FROM deal_log WHERE kind = 'step' AND text = 'List sent'`).get().n };
-  return { campaigns: [...by.values()], uncovered: none.length, people, ways: camp.ways(), status: STATUS, logins: L.all().map((l) => ({ id: l.id, label: l.label })) };
+  return { campaigns: [...by.values()], uncovered: none.length, people, ways: { ...camp.ways(), enough: camp.ENOUGH, winner: camp.winner() }, status: STATUS, logins: L.all().map((l) => ({ id: l.id, label: l.label })) };
 }
 
 const who = (key) => key && db.prepare('SELECT person_key, name, headline, profile_url, location FROM people WHERE person_key = ?').get(key);

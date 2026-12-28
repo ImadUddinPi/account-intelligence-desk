@@ -261,12 +261,36 @@ export function saveMessage(m) {
 }
 /** does this text offer the list? */
 export const offers = (t) => /\b(?:want|send|would you like|shall i|should i|can i)\b[^.?!]{0,40}\b(?:list|it|them|names|those)\b[^.?!]{0,40}\?|\b(?:the|my|this) list\b[^.?!]{0,60}\?|\bshould it go to you\b/i.test(String(t ?? ''));
-/** the kind of first message this person gets: the one fewer people had. Asked again, it is the same one */
+/** enough people per kind to read the count, and the difference in "wanted the list" that counts as clear */
+export const ENOUGH = 30;
+const CLEAR = 0.1;
+/** the kind that has won, or null while it is open: { best, share } */
+export function winner(w = ways()) {
+  if (Math.min(w.ask.sent, w.offer.sent) < ENOUGH) return null;
+  const d = w.ask.wanted / w.ask.sent - w.offer.wanted / w.offer.sent;
+  return Math.abs(d) < CLEAR ? null : { best: d > 0 ? 'ask' : 'offer', share: 0.8 };
+}
+/** the kind of first message this person gets: the one fewer people had, and once one has won, that one four times out of
+ *  five. Asked again, it is the same one */
 export function wayFor(person_key) {
   const had = db.prepare("SELECT way FROM messages WHERE person_key = ? AND kind = 'first' AND way IS NOT NULL ORDER BY id DESC LIMIT 1").get(person_key);
   if (had) return had.way;
   const n = Object.fromEntries(db.prepare("SELECT way, count(DISTINCT person_key) n FROM messages WHERE kind = 'first' AND way IS NOT NULL AND state <> 'dropped' GROUP BY way").all().map((r) => [r.way, r.n]));
-  return (n.offer ?? 0) <= (n.ask ?? 0) ? 'offer' : 'ask';
+  const won = winner();
+  const ask = n.ask ?? 0;
+  const offer = n.offer ?? 0;
+  if (won) return (won.best === 'ask' ? ask : offer) <= won.share * (ask + offer + 1) ? won.best : won.best === 'ask' ? 'offer' : 'ask';
+  return offer <= ask ? 'offer' : 'ask';
+}
+/** our first messages that have had a week, or an answer, and what became of them: newest first */
+export function outcomes(max = 24) {
+  const first = db.prepare("SELECT person_key, min(id) id, text, coalesce(occurred_at, at) at FROM outreach_events e WHERE kind = 'sent' AND text IS NOT NULL AND NOT EXISTS (SELECT 1 FROM outreach_events x WHERE x.person_key = e.person_key AND x.kind IN ('sent', 'replied') AND x.id < e.id) GROUP BY person_key ORDER BY id DESC").all();
+  const later = db.prepare("SELECT reply_class, coalesce(occurred_at, at) at FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND id > ? ORDER BY id");
+  return first.map((f) => {
+    const r = later.all(f.person_key, f.id);
+    const days = Math.floor((new Date(r[0]?.at ?? Date.now()) - new Date(f.at)) / 86400000);
+    return { text: f.text, answered: r.length > 0, wanted: r.some((x) => x.reply_class === 'interested'), days };
+  }).filter((x) => x.answered || x.days >= 7).slice(0, max);
 }
 /** what each kind of first message brought: sent, answered, wanted the list or a talk */
 export function ways() {

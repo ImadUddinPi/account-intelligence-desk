@@ -34,15 +34,12 @@ function card(c) {
     <div class="act">${c.state === 'draft' ? `<button class="b main" data-state="running" ${r.companies ? '' : 'disabled'}>Start it</button>` : ''}${c.state === 'running' ? '<button class="b" data-state="paused">Pause</button>' : ''}${c.state === 'paused' ? '<button class="b main" data-state="running">Go on</button>' : ''}${c.state !== 'ended' ? '<button class="b" data-edit>Edit</button>' : ''}${['running', 'paused'].includes(c.state) && !c.tiers ? '<button class="b quiet" data-state="ended">End it</button>' : ''}</div></article>`;
 }
 /** two kinds of first message run side by side, so that the count decides and not a guess */
-const ENOUGH = 30;
 function ways(w) {
   if (!w || !(w.ask.sent + w.offer.sent)) return '';
   const row = (name, says, x) => `<tr><td><b>${name}</b><div class="mu sm">${says}</div></td><td class="num">${x.sent}</td><td class="num">${x.answered}</td><td class="num">${x.wanted}</td></tr>`;
-  const short = Math.max(0, ENOUGH - Math.min(w.ask.sent, w.offer.sent));
-  const rate = (x) => x.wanted / x.sent;
-  const verdict = short ? `Too early to tell. Read it when each kind has gone to ${ENOUGH} people: ${plural(short, 'more message')} to go for the smaller one.`
-    : Math.abs(rate(w.ask) - rate(w.offer)) < 0.1 ? 'No clear difference so far.' : `${rate(w.ask) > rate(w.offer) ? 'Asking' : 'Offering'} brings more people who want the list.`;
-  return `<section class="sheet camp"><h2>What to open with</h2><p class="mu" style="margin:4px 0 10px;max-width:70ch">Half the first messages only ask about their show, half offer the list straight away. The writer keeps the two even.</p><table><thead><tr><th>First message</th><th class="num">Sent</th><th class="num">Answered</th><th class="num">Wanted the list</th></tr></thead><tbody>${row('Asks', 'One question about their show', w.ask)}${row('Offers', 'Why now, two companies, "Want the list?"', w.offer)}</tbody></table><p class="mu sm" style="margin:10px 0 0">${verdict}</p></section>`;
+  const short = Math.max(0, w.enough - Math.min(w.ask.sent, w.offer.sent));
+  const verdict = short ? `Too early to tell. Read it when each kind has gone to ${w.enough} people: ${plural(short, 'more message')} to go for the smaller one.` : w.winner ? `${w.winner.best === 'ask' ? 'Asking' : 'Offering'} brings clearly more people who want the list, so four out of five first messages now do that.` : 'No clear difference so far, so the two stay even.';
+  return `<section class="sheet camp"><h2>What to open with</h2><p class="mu" style="margin:4px 0 10px;max-width:70ch">Half the first messages only ask about their show, half offer the list straight away. The writer keeps the two even until one is clearly better.</p><table><thead><tr><th>First message</th><th class="num">Sent</th><th class="num">Answered</th><th class="num">Wanted the list</th></tr></thead><tbody>${row('Asks', 'One question about their show', w.ask)}${row('Offers', 'Why now, two companies, "Want the list?"', w.offer)}</tbody></table><p class="mu sm" style="margin:10px 0 0">${verdict}</p></section>`;
 }
 function form() {
   if (!editing) return void ($('#form').innerHTML = '');
