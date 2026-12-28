@@ -27,10 +27,17 @@ what needs the owner. A positive reply opens a **deal page**, where the deep wor
 
 ## Messages
 - Written the same working day a person accepts, for that person only. The 103 finished messages stay as reference.
-- Style and timing follow the cold-email project's LinkedIn rules:
-  - First message: two companies seen at a comparable show, dated wording about where we looked, one question. No link, no pitch.
-  - The list is offered in the second message, after any reply.
-  - Follow-ups: after 3 working days, then a last note 7 days later.
+- The house style is one private file, `data/message-style.md`: who we are, the owner's own messages as the voice, what the reader's day is
+  like, one job per message, examples and the marks. `data/message-anchors.md` holds real messages and what became of them, and
+  `data/ready-answers.md` what we say to common questions. Change a file and the next message changes.
+- **First message, two kinds** (changed 2026-12-28): half only ask about something new at the show, half say why now, name two companies and
+  offer the list. The writer keeps them even and Campaigns counts who answered and who wanted the list. Read it at 30 people each. Before
+  that neither our own numbers (2 answers from 5 questions, 0 from 4 offers) nor a simulated reader (which preferred the offers) decide it.
+- **What is new at the show** is looked up before a message is written, once in two weeks per company, and found again on its page.
+- Follow-up after 3 working days: one new thing in under 200 characters. The offer, if they have not had it; a question or a company with a
+  reason if they have. A last note 7 days later asks for nothing.
+- A running talk has its own kinds: answer, send the list, ask about it, offer the next step, nudge after 3 quiet working days, start again.
+- **Three drafts on three reasons** are written and marked side by side. The best is shown, the others that would do are one click away.
 - A part that comes from our own system because it is clearly better is marked, so the owner can see it.
 - The pattern changes only when our own replies show something better.
 
@@ -40,6 +47,17 @@ what needs the owner. A positive reply opens a **deal page**, where the deep wor
 
 A second AI that did not write the message scores it and quotes the words behind every lost point. Under 80 it is rewritten first.
 The score is a judgement until enough real replies show whether it predicts anything.
+
+## The free sample
+What we promise is companies *with a reason to say yes now*, so a bare list of names is not enough. `src/campaigns/sample.js` builds it:
+1. With a list from comparable shows: the first 24 companies are looked up one by one. Without one: companies are searched for in four corners
+   that fit the show.
+2. Every reason has a date and a page. A program opens the page and looks for the exact words. Not found, not used.
+3. The five to start with get why now, the job title that usually decides, and the first line we would send.
+4. The deal page shows it, builds it for any show, and saves a spreadsheet to send.
+
+It is built before it is asked for: one per run, open deals first, then running talks, then people about to get a follow-up. After 45 days
+the reasons are stale and it is built again. "I couldn't see them on your page" is only said when names could be read on their page.
 
 ## One status per company
 Not started, Invited, Accepted, Messaged, Replied, Deal. It ends as Won, Lost, Later or Do not contact.
