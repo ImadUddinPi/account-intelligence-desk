@@ -47,6 +47,8 @@ CREATE INDEX IF NOT EXISTS messages_person ON messages (person_key, step, state)
 CREATE TABLE IF NOT EXISTS decisions (key TEXT PRIMARY KEY, since TEXT, set_aside_at TEXT, answered_at TEXT, answer TEXT);
 `);
 for (const sql of [
+  `ALTER TABLE messages ADD COLUMN reason TEXT`, // why this, why now: one sentence for the owner
+  `ALTER TABLE messages ADD COLUMN alts TEXT`,   // the other drafts that would do: [{ text, score, reason, pattern, points, facts, uses }]
   `ALTER TABLE outreach_events ADD COLUMN suggested TEXT`, // the label the system suggests for a reply: { label, why, by }
 ]) {
   try { db.exec(sql); } catch { /* there already, or the message desk was never opened */ }
@@ -144,7 +146,13 @@ export function openDeal(company_key, person_key, { from = null, login = null, c
   return tx(db, () => {
     const cur = db.prepare('SELECT * FROM deals WHERE company_key = ? AND outcome IS NULL').get(company_key);
     if (cur) return { ok: true, id: cur.id, already: true };
-    const id = Number(db.prepare('INSERT INTO deals (company_key, person_key, login, campaign_id, opened_at, opened_from, next_text, next_on) VALUES (?,?,?,?,?,?,?,?)').run(company_key, person_key, login, campaign_id, now(), from, 'Answer them', new Date().toLocaleDateString('sv-SE')).lastInsertRowid);
+    // who spoke last decides the first step: answer them, or wait and nudge
+    const last = db.prepare("SELECT kind, coalesce(occurred_at, at) at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied') ORDER BY id DESC LIMIT 1").get(person_key ?? '');
+    const ours = last && last.kind !== 'replied';
+    const on = new Date(ours ? last.at : Date.now());
+    for (let left = ours ? 3 : 0; left > 0;) { on.setDate(on.getDate() + 1); if (on.getDay() % 6) left--; }
+    if (on < new Date()) on.setTime(Date.now());
+    const id = Number(db.prepare('INSERT INTO deals (company_key, person_key, login, campaign_id, opened_at, opened_from, next_text, next_on) VALUES (?,?,?,?,?,?,?,?)').run(company_key, person_key, login, campaign_id, now(), from, ours ? 'Nudge them if it is still quiet' : 'Answer them', on.toLocaleDateString('sv-SE')).lastInsertRowid);
     db.prepare('UPDATE company_ends SET ended_at = ? WHERE company_key = ? AND ended_at IS NULL').run(now(), company_key);
     logDeal(id, 'opened', from);
     return { ok: true, id };
@@ -238,7 +246,7 @@ export const bringBack = (key) => db.prepare('UPDATE decisions SET set_aside_at 
 export const answered = (key, answer) => db.prepare(`INSERT INTO decisions (key, since, answered_at, answer) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET answered_at = excluded.answered_at, answer = excluded.answer`).run(key, now(), now(), answer);
 
 // ---------------------------------------------------------------- written messages
-const msg = (m) => m && { ...m, uses: parse(m.uses, []), facts: parse(m.facts, []), ours: parse(m.ours, []), points: parse(m.points, []), must: parse(m.must, []) };
+const msg = (m) => m && { ...m, uses: parse(m.uses, []), facts: parse(m.facts, []), ours: parse(m.ours, []), points: parse(m.points, []), must: parse(m.must, []), alts: parse(m.alts, []) };
 /** the newest message written for this person and step in this round, whatever became of it */
 export const messageFor = (key, step, cycle = 1) => msg(db.prepare(`SELECT * FROM messages WHERE person_key = ? AND step = ? AND cycle = ? AND kind <> 'reply' AND state IN ('ready', 'blocked') ORDER BY id DESC LIMIT 1`).get(key, step, cycle));
 export const replyFor = (eventId) => msg(db.prepare(`SELECT * FROM messages WHERE for_event = ? AND kind = 'reply' AND state IN ('ready', 'blocked') ORDER BY id DESC LIMIT 1`).get(eventId));
@@ -246,9 +254,18 @@ export const messagesOf = (key) => db.prepare('SELECT * FROM messages WHERE pers
 export function saveMessage(m) {
   return tx(db, () => {
     db.prepare(`UPDATE messages SET state = 'dropped' WHERE person_key = ? AND state IN ('ready', 'blocked') AND ${m.for_event ? 'for_event = ?' : 'step = ? AND kind <> \'reply\''}`).run(m.person_key, m.for_event ?? m.step);
-    return Number(db.prepare(`INSERT INTO messages (person_key, company_key, cycle, step, kind, pattern, text, uses, facts, ours, score, points, must, state, why, tries, model, written_at, for_event) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      m.person_key, m.company_key ?? null, m.cycle ?? 1, m.step ?? null, m.kind, m.pattern ?? null, m.text ?? null, JSON.stringify(m.uses ?? []), JSON.stringify(m.facts ?? []), JSON.stringify(m.ours ?? []), m.score ?? null, JSON.stringify(m.points ?? []), JSON.stringify(m.must ?? []), m.state, m.why ?? null, m.tries ?? 1, m.model ?? null, now(), m.for_event ?? null).lastInsertRowid);
+    return Number(db.prepare(`INSERT INTO messages (person_key, company_key, cycle, step, kind, pattern, text, uses, facts, ours, score, points, must, state, why, tries, model, written_at, for_event, reason, alts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      m.person_key, m.company_key ?? null, m.cycle ?? 1, m.step ?? null, m.kind, m.pattern ?? null, m.text ?? null, JSON.stringify(m.uses ?? []), JSON.stringify(m.facts ?? []), JSON.stringify(m.ours ?? []), m.score ?? null, JSON.stringify(m.points ?? []), JSON.stringify(m.must ?? []), m.state, m.why ?? null, m.tries ?? 1, m.model ?? null, now(), m.for_event ?? null, m.reason ?? null, JSON.stringify(m.alts ?? [])).lastInsertRowid);
   });
+}
+/** the owner prefers one of the other drafts: it takes the place, and the one it replaces stays among them */
+export function useOther(id, i) {
+  const m = msg(db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(id)));
+  const a = m?.alts[i];
+  if (!a) return { ok: false, error: 'that draft is not there any more' };
+  const back = { text: m.text, score: m.score, reason: m.reason, pattern: m.pattern, points: m.points, facts: m.facts, uses: m.uses };
+  db.prepare('UPDATE messages SET text = ?, score = ?, reason = ?, pattern = ?, points = ?, facts = ?, uses = ?, ours = ?, alts = ?, state = ?, why = NULL WHERE id = ?').run(a.text, a.score, a.reason, m.kind === 'reply' ? m.pattern : a.pattern, JSON.stringify(a.points), JSON.stringify(a.facts), JSON.stringify(a.uses), '[]', JSON.stringify(m.alts.map((x, n) => (n === i ? back : x))), 'ready', m.id);
+  return { ok: true };
 }
 export const usedMessage = (id) => db.prepare(`UPDATE messages SET state = 'sent', used_at = ? WHERE id = ?`).run(now(), Number(id));
 

@@ -73,3 +73,5 @@ table { border-collapse:collapse; width:100%; } th { text-align:left; font-weigh
 .talk { margin-top:18px; display:grid; gap:10px; } .talk > div { max-width:88%; padding:9px 13px; border-radius:8px; white-space:pre-wrap; } .talk .us { justify-self:end; background:var(--petrol-soft); } .talk .them { background:var(--sheet); border:1px solid var(--line); } .talk small { display:block; margin-top:3px; color:var(--mute); }
 @media (max-width: 1150px) { .app { grid-template-columns:270px minmax(0, 1fr); } .side { display:none; } }
 @media (max-width: 760px) { .app { display:block; height:auto; } .rail, .mid { overflow:visible; border:0; } }
+
+.alts { margin-top:12px; } .alts > div { border-top:1px solid var(--line); padding:10px 0; } .alts > div:first-of-type { margin-top:8px; } .alts .msg { font-size:14.5px; line-height:1.55; margin:0 0 6px; }

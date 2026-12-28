@@ -19,7 +19,10 @@ const plus = (d, n) => new Date(new Date(`${day(d)}T12:00:00Z`).getTime() + n * 
 const flat = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 // page furniture and buttons: no reason to write to anyone
-const NOISE = ['change.page', 'urgency.selling', 'urgency.delegates'];
+// ... and never that a sponsor has left them
+const NOISE = ['change.page', 'change.sponsor_removed', 'change.team', 'urgency.selling', 'urgency.delegates'];
+const { saying } = await fresh('accounts/quote.js');
+const NORTH_AMERICA = /\b(united states|usa|u\.s\.|canada|ontario|toronto|vancouver|new york|california|texas|florida|illinois|chicago|las vegas|nevada|massachusetts|georgia|colorado|washington|alberta|quebec|british columbia|, (?:[A-Z]{2}))\b/;
 
 /** the finished list for a company, or null */
 export function listOf(key) {
@@ -37,7 +40,8 @@ export async function factsFor(row, { db, rs = null } = {}) {
   const v3 = copy?.version === 3 ? copy : null;
   const facts = [];
   const add = (f) => facts.push({ verified_by: 'fetch', ...f, evidence: f.evidence ? flat(f.evidence, 400) : null });
-  for (const c of v3?.claims ?? []) if (claimState(c, today) === 'ok') add({ id: c.id, kind: c.kind, says: c.says, evidence: c.evidence, source: c.source, verified_at: c.verified_at, verified_by: c.verified_by, expires_on: c.expires_on });
+  // news first: what happened lately is the reason to write now
+  for (const c of [...(v3?.claims ?? [])].sort((a, b) => (b.kind === 'news') - (a.kind === 'news'))) if (claimState(c, today) === 'ok') add({ id: c.id, kind: c.kind, says: `${c.says}${c.on && !c.says.includes(String(c.on).slice(0, 4)) ? ` (${c.on})` : ''}`, evidence: c.evidence, source: c.source, verified_at: c.verified_at, verified_by: c.verified_by, expires_on: c.expires_on });
   const list = listOf(key);
   if (list) {
     const had = new Set(db.prepare(`SELECT facts FROM messages WHERE company_key = ? AND state = 'sent'`).all(key).flatMap((m) => JSON.parse(m.facts ?? '[]').map((f) => f.says)));
@@ -54,26 +58,31 @@ export async function factsFor(row, { db, rs = null } = {}) {
       add({ id: `s${++n}`, kind: 'person', says: `On ${day(p.posted_at)} they posted: "${flat(p.text, 500)}"`, evidence: null, source: p.url ?? `https://www.linkedin.com/${row.key}/recent-activity/all/`, verified_at: day(p.posted_at), expires_on: plus(p.posted_at, 45) });
   } catch { /* no posts read yet */ }
   if (key) {
+    // a role in sales they are filling right now: the best reason there is, so it comes before the rest
+    for (const j of rs.db.prepare('SELECT * FROM jobs WHERE company_key = ? AND seen_at >= ? ORDER BY seen_at DESC').all(key, new Date(Date.now() - 45 * DAY).toISOString())) if (/sponsor|exhibit|\bsales\b|commercial|partnership|business development/i.test(j.title ?? '') && !/customer|graduate intern/i.test(j.title) && n < 5)
+      add({ id: `s${++n}`, kind: 'hiring', says: `They are hiring: ${flat(j.title, 120)}${j.posted ? ` (posted ${j.posted}, seen ${day(j.seen_at)})` : ''}`, evidence: null, source: page ? `${page.replace(/\/$/, '')}/jobs/` : null, verified_at: day(j.seen_at), expires_on: plus(j.seen_at, 45) });
     const seen = new Set();
-    const sig = rs.db.prepare(`SELECT type, at, evidence, url, source, weight FROM signals WHERE company_key = ? AND at >= ? AND type NOT IN (${NOISE.map(() => '?').join(',')}) ORDER BY weight DESC, at DESC LIMIT 20`).all(key, new Date(Date.now() - 60 * DAY).toISOString(), ...NOISE);
+    const sig = rs.db.prepare(`SELECT type, at, evidence, url, source, weight FROM signals WHERE company_key = ? AND at >= ? AND type NOT IN (${NOISE.map(() => '?').join(',')}) AND type NOT LIKE 'hiring.%' ORDER BY weight DESC, at DESC LIMIT 20`).all(key, new Date(Date.now() - 60 * DAY).toISOString(), ...NOISE);
     for (const s of sig) {
-      const words = flat(s.evidence, 260);
-      if (n >= 7 || words.length < 18 || seen.has(words.slice(0, 40))) continue;
+      const words = /^change\./.test(s.type) ? saying(s.type, s.evidence, 240) : flat(s.evidence, 260);
+      if (/^change\.sponsor/.test(s.type) && /speaker|agenda|programme|team|about|news|blog/i.test(String(s.evidence).slice(0, 60))) continue;
+      if (n >= 9 || words.length < 18 || seen.has(words.slice(0, 40))) continue;
       seen.add(words.slice(0, 40));
-      add({ id: `s${++n}`, kind: 'company', says: `${s.source === 'li-posts' ? 'The company posted' : 'Read'} on ${day(s.at)}: "${words}"`, evidence: null, source: s.url ?? page, verified_at: day(s.at), expires_on: plus(s.at, 60) });
+      add({ id: `s${++n}`, kind: 'company', says: s.type === 'change.sponsor_added' ? `${words} (first seen ${day(s.at)})` : `${s.source === 'li-posts' ? 'The company posted' : /^news|search|brave/.test(`${s.type} ${s.source}`) ? 'News' : 'Their page said'} on ${day(s.at)}: "${words}"`, evidence: null, source: s.url ?? page, verified_at: day(s.at), expires_on: plus(s.at, 60) });
     }
-    for (const j of rs.db.prepare('SELECT * FROM jobs WHERE company_key = ?').all(key)) if (/sponsor|exhibit|sales|commercial|partnership|business development/i.test(j.title ?? '') && n < 9)
-      add({ id: `s${++n}`, kind: 'hiring', says: `They have an open role: ${flat(j.title, 120)}`, evidence: null, source: j.url ?? page, verified_at: day(j.seen_at ?? j.at), expires_on: plus(j.seen_at ?? j.at ?? today, 45) });
   }
+  const t0 = db.prepare('SELECT accepted_at FROM connect_queue WHERE person_key = ?').get(row.key)?.accepted_at;
+  const accepted = t0 ? Math.max(0, Math.floor((Date.now() - new Date(t0).getTime()) / DAY)) : null;
   const event = v3?.event ?? row.account?.next_event ?? null;
   const texts = (sql, ...a) => db.prepare(sql).all(...a).map((r) => r.text).filter(Boolean);
   return {
-    person: { key: row.key, name: row.person.name, first: firstName(row.person.name), title: flat(row.person.title || row.person.headline, 160), role: row.role, location: row.person.location ?? null },
-    company: { key, name: shortCompany(row.account?.name ?? row.person.company), event: String(event?.name ?? '').replace(/\s*\b20\d\d\b/g, '').trim() || null, event_on: event?.starts_on ?? null, city: event?.city ?? null, home: row.person.location ?? null, notes: v3?.notes ?? [] },
+    person: { key: row.key, name: row.person.name, first: firstName(row.person.name), title: flat(row.person.title || row.person.headline, 160), headline: flat(row.person.headline, 220), role: row.role, location: row.person.location ?? null, accepted_days_ago: accepted },
+    company: { key, name: shortCompany(row.account?.name ?? row.person.company), event: String(event?.name ?? '').replace(/\s*\b20\d\d\b/g, '').trim() || null, event_on: event?.starts_on ?? null, city: event?.city ?? null, home: row.account?.hq ?? null, size: row.account?.size ?? null, they_say: NORTH_AMERICA.test(`${event?.city ?? ''} ${row.account?.hq ?? ''}`) ? 'booths, organizer' : 'stands, organiser', notes: v3?.notes ?? [] },
     event: event?.starts_on ? event : null, moment_ok: !!v3?.moment_ok,
     facts: facts.filter((f) => !f.expires_on || f.expires_on >= today),
     list: list && { n: list.n, rivals: list.rivals, built_at: list.built_at, own_read: list.own_read, slug: list.slug, exists: list.exists },
-    sent: texts(`SELECT text FROM outreach_events WHERE person_key = ? AND kind = 'sent' ORDER BY id`, row.key),
+    sent: texts(`SELECT text FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered') ORDER BY id`, row.key),
+    thread: db.prepare(`SELECT kind, text, coalesce(occurred_at, at) at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied') AND text IS NOT NULL ORDER BY id`).all(row.key).map((e) => ({ by: e.kind === 'replied' ? 'them' : 'us', at: day(e.at), text: e.text })),
     colleagues: key ? texts(`SELECT text FROM outreach_events WHERE kind = 'sent' AND account_key = ? AND person_key <> ? ORDER BY id DESC LIMIT 5`, key, row.key) : [],
     recent: [...texts(`SELECT text FROM messages WHERE person_key <> ? AND kind = 'first' AND state IN ('ready', 'sent') ORDER BY id DESC LIMIT 8`, row.key), ...texts(`SELECT text FROM outreach_events WHERE person_key <> ? AND kind = 'sent' ORDER BY id DESC LIMIT 6`, row.key)].slice(0, 10),
   };

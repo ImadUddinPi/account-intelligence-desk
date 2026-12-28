@@ -40,7 +40,7 @@ export async function one(key) {
     .sort((x, y) => y.now - x.now || !!y.invited_at - !!x.invited_at || (x.place ?? 9) - (y.place ?? 9));
   const log = [
     ...a.people.flatMap((p) => [p.invited_at && { at: p.invited_at, text: `${p.name} was invited` }, p.accepted_at && { at: p.accepted_at, text: `${p.name} accepted` }]).filter(Boolean),
-    ...ev.map((e) => ({ at: e.occurred_at ?? e.at, text: { sent: `Message to ${e.name}`, replied: `${e.name} answered`, closed: `${e.name}: ${e.text ?? 'closed'}`, answered: `You answered ${e.name}` }[e.kind], body: ['sent', 'replied'].includes(e.kind) ? e.text : null, them: e.kind === 'replied' })),
+    ...ev.map((e) => ({ at: e.occurred_at ?? e.at, text: { sent: `Message to ${e.name}`, replied: `${e.name} answered`, closed: `${e.name}: ${e.text ?? 'closed'}`, answered: `You answered ${e.name}` }[e.kind], body: ['sent', 'replied', 'answered'].includes(e.kind) ? e.text : null, them: e.kind === 'replied' })),
     ...db.prepare('SELECT * FROM company_ends WHERE company_key = ?').all(key).flatMap((e) => [{ at: e.at, text: `${STATUS[e.kind]}${e.why ? `: ${e.why}` : ''}` }, e.ended_at && { at: e.ended_at, text: 'Taken up again' }]).filter(Boolean),
     ...as.events(key, 40).filter((e) => ['tier', 'decision', 'status', 'login'].includes(e.kind)).map((e) => ({ at: e.at, text: `${{ tier: 'List', decision: 'Your decision', status: 'Status', login: 'Login' }[e.kind]}: ${e.detail}` })),
   ].sort((x, y) => String(y.at).localeCompare(String(x.at)));
@@ -48,13 +48,22 @@ export async function one(key) {
   const copy = readCopy(slugOf(key));
   const list = listOf(key);
   return {
-    ...line(a), website: a.website, linkedin: a.linkedin_url, need_why: a.need?.top ?? [], turn: { state: a.turn?.state, why: a.turn?.why ?? null, tried: a.turn?.tried ?? [] }, hold: a.hold, closed: a.closed, decision: a.decision, warnings: a.warnings,
+    ...line(a), website: a.website, linkedin: a.linkedin_url, need_why: reasons(a, d, copy), turn: { state: a.turn?.state, why: a.turn?.why ?? null, tried: a.turn?.tried ?? [] }, hold: a.hold, closed: a.closed, decision: a.decision, warnings: a.warnings,
     people: people.slice(0, 40), log: log.slice(0, 60),
     claims: copy?.version === 3 ? (copy.claims ?? []).map(({ id, says, source, evidence, verified_at, verified_by, expires_on, why_not }) => ({ id, says, source, evidence, verified_at, verified_by, expires_on, why_not })) : [], slug: slugOf(key), notes: copy?.notes ?? [], hold_answer: copy?.hold_answer ?? null,
     list: list && { n: list.n, rivals: list.rivals, built_at: list.built_at, slug: list.slug, exists: list.exists, companies: list.companies.slice(0, 60).map((c) => ({ name: c.name, at: c.seen_at.map((s) => s.rival), url: c.seen_at[0].url })) },
     signals: d.signals.filter((s) => s.type !== 'change.page').slice(0, 25).map((s) => ({ type: s.type, at: s.at, text: saying(s.type, s.evidence, 220), url: s.url, source: s.source })), jobs: d.jobs.slice(0, 12), events: d.editions.filter((e) => e.starts_on >= new Date().toISOString().slice(0, 10)).slice(0, 5),
     messages: keys.length ? db.prepare(`SELECT m.id, m.person_key, m.kind, m.text, m.score, m.state, m.written_at, p.name FROM messages m LEFT JOIN people p USING (person_key) WHERE m.company_key = ? ORDER BY m.id DESC LIMIT 12`).all(key) : [], deals: camp.deals().filter((x) => x.company_key === key),
   };
+}
+const SALES = /sponsor|exhibit|partnership|commercial|business development|\bsales\b|account (?:executive|manager)|revenue/i;
+/** why this company may need us now: news found on its page, then sales roles it is hiring for, then what the account file says */
+function reasons(a, d, copy) {
+  const today = new Date().toISOString().slice(0, 10);
+  const news = (copy?.version === 3 ? copy.claims ?? [] : []).filter((c) => c.kind === 'news' && c.verified_at && (!c.expires_on || c.expires_on >= today)).map((c) => ({ text: c.says, url: c.source }));
+  const roles = [...new Map(d.jobs.filter((j) => SALES.test(j.title ?? '')).map((j) => [String(j.title).toLowerCase(), { text: `Hiring: ${j.title}` }])).values()].slice(0, 2);
+  const rest = (a.need?.top ?? []).filter((r) => { const t = typeof r === 'string' ? r : r?.text ?? r?.reason ?? r?.why ?? r?.label ?? ''; return !/^delegates:/i.test(t) && !(/^hiring/i.test(t) && (roles.length || !SALES.test(t))); });
+  return [...news, ...roles, ...rest];
 }
 /** action: end { kind, until, why } · reopen · campaign { id } · deal { person_key } · login { to } · focus actions (approve, reject, pause, resume, note) */
 export async function act(b = {}) {
@@ -125,7 +134,7 @@ export async function dealPage(id) {
   const d = camp.deal(id);
   if (!d) return null;
   const c = await one(d.company_key);
-  const conv = d.person_key ? db.prepare(`SELECT id, kind, text, coalesce(occurred_at, at) at, suggested FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'replied') ORDER BY id`).all(d.person_key).map((e) => ({ id: e.id, by: e.kind === 'replied' ? 'them' : 'us', text: e.text, at: e.at })) : [];
+  const conv = d.person_key ? db.prepare(`SELECT id, kind, text, coalesce(occurred_at, at) at, suggested FROM outreach_events WHERE person_key = ? AND (kind IN ('sent', 'replied') OR (kind = 'answered' AND text IS NOT NULL)) ORDER BY id`).all(d.person_key).map((e) => ({ id: e.id, by: e.kind === 'replied' ? 'them' : 'us', text: e.text, at: e.at })) : [];
   const last = conv.filter((e) => e.by === 'them').at(-1);
   const copy = readCopy(slugOf(d.company_key));
   const first = String(who(d.person_key)?.name ?? '').split(' ')[0];

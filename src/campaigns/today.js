@@ -16,16 +16,12 @@ const db = camp.db;
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
 /** the conversation with one person, as far as it was read */
-const thread = (row) => row.history.filter((e) => ['sent', 'replied', 'answered'].includes(e.kind)).map((e) => ({ by: e.kind === 'replied' ? 'them' : 'us', text: e.kind === 'answered' ? null : e.text, at: e.occurred_at ?? e.at }));
-/** did somebody answer them after their last words? By a click, or read in the conversation list */
+const thread = (row) => row.history.filter((e) => ['sent', 'replied', 'answered'].includes(e.kind)).map((e) => ({ by: e.kind === 'replied' ? 'them' : 'us', text: e.text, at: e.occurred_at ?? e.at })).filter((m) => m.text);
+/** when somebody answered their last words: by a click, or read in the conversation list. null: the last word is theirs */
 function answered(row) {
-  const last = row.history.filter((e) => e.kind === 'replied').at(-1);
-  if (!last) return null;
-  const said = last.occurred_at ?? last.at;
-  const click = row.history.filter((e) => ['answered', 'sent'].includes(e.kind) && e.at > last.at).at(-1);
-  if (click) return click.occurred_at ?? click.at;
-  const c = db.prepare(`SELECT last_by, last_at FROM login_conversations WHERE person_key = ? ORDER BY seen_at DESC LIMIT 1`).get(row.key);
-  return c?.last_by === 'me' && c.last_at && c.last_at >= String(said).slice(0, 10) ? c.last_at : null;
+  const i = row.history.findLastIndex((e) => e.kind === 'replied');
+  const mine = i < 0 ? null : row.history.slice(i + 1).filter((e) => ['answered', 'sent'].includes(e.kind)).at(-1);
+  return mine ? mine.occurred_at ?? mine.at : null;
 }
 const LIMIT = /\d+ characters \(aim/;
 /** one person's row for the page */
@@ -106,8 +102,8 @@ export async function data({ login = null } = {}) {
   const rows = desk.contacts.filter((c) => !c.elsewhere && c.audience !== 'network');
   const names = new Map(ladder.accounts.map((a) => [a.company_key, a]));
   // ---- replies: not labelled yet, or a question nobody answered
-  const reply = [];
-  const quiet = [];
+  const reply = []; // they spoke last, or nobody said yet what kind of reply it is
+  const quiet = []; // we spoke last, and it has been still for some days
   for (const c of rows) {
     if (c.stage !== 'replied' && !c.reply_open) continue;
     const last = c.reply ?? c.history.filter((e) => e.kind === 'replied').at(-1) ?? null;
@@ -115,12 +111,12 @@ export async function data({ login = null } = {}) {
     const open = !!c.reply_open;
     if (!open && c.account?.deal) continue; // the deal page has it now
     const x = { ...shape(c), reply: last && { id: last.id, text: last.text, at: last.occurred_at ?? last.at, label: last.reply_class ?? null, suggested: parse(last.suggested) }, answered_at: done, unlabelled: open, answer: last ? camp.replyFor(last.id) : null, list: c.list ?? null };
-    if (open || !done) reply.push(x);
-    else if (camp.workingDays(done) >= 4) quiet.push(x);
+    if (!done || open) reply.push(x);
+    if (done && camp.workingDays(done) >= w.config().quietDays) quiet.push(x);
   }
   // ---- messages to send
   const first = rows.filter((c) => c.step === 0 && ['overdue', 'first', 'nocopy', 'later'].includes(c.q)).map(shape);
-  const follow = rows.filter((c) => c.step > 0 && ['follow', 'nocopy', 'later'].includes(c.q)).map(shape);
+  const follow = [...quiet.map((x) => ({ ...x, quiet: true })), ...rows.filter((c) => c.step > 0 && ['follow', 'nocopy', 'later'].includes(c.q)).map(shape)];
   const pasted = rows.filter((c) => c.q === 'pasted').map(shape);
   // ---- deals with a step that is due, or with none planned
   const person = db.prepare('SELECT name, profile_url, headline FROM people WHERE person_key = ?');

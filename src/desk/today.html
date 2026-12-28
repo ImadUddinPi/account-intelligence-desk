@@ -35,7 +35,8 @@ const loginName = (id) => d.logins.find((l) => l.id === id)?.label ?? null;
 
 function mark(g, x) {
   if (busy.has(x.key)) return 'writing';
-  if (g === 'reply') return x.unlabelled ? when(x.reply?.at) : 'to answer';
+  if (g === 'reply') return x.answered_at ? 'label it' : x.unlabelled ? when(x.reply?.at) : 'to answer';
+  if (x.quiet) return `quiet since ${when(x.answered_at)}`;
   if (g === 'deals') return x.next_on ? when(x.next_on) : 'no next step';
   if (x.q === 'later') return `from ${day(x.planned_for)}`;
   if (!x.draft || x.draft.older) return 'not written yet';
@@ -55,7 +56,6 @@ function rail() {
   $('#rail').innerHTML = `<div class="top"><span>${m?.finished_at ? `Prepared ${when(m.finished_at)}` : 'Not prepared yet'}</span><span>${d.queue.sentToday} of ${d.queue.perDay} sent today</span></div>${list || '<p class="empty" style="padding:20px 14px">Nothing needs you now. New replies and acceptances appear here by themselves.</p>'}`
     + fold(`${plural(d.pasted.length, 'message')} in a chat box, not seen as sent`, d.pasted, (x) => `<li><b>${esc(x.name)}</b>, ${esc(x.company)}<div class="act" style="margin-top:4px"><button class="b small" data-do="sent" data-key="${esc(x.key)}">I sent it</button><button class="b small" data-do="unpaste" data-key="${esc(x.key)}">Not sent</button></div></li>`)
     + fold(`${plural(d.waiting.length, 'person', 'people')} written to, no answer yet`, d.waiting, (x) => `<li>${esc(x.name)}, ${company(x.company_key, x.company)}<div class="mu sm">Written to ${when(x.last_sent_at)}. ${x.step < 3 ? `Next message ${when(x.next_due_at)}` : `Closes ${when(x.next_due_at)}`}</div></li>`)
-    + fold(`${plural(d.quiet.length, 'conversation')} quiet since your answer`, d.quiet, (x) => `<li><b>${esc(x.name)}</b>, ${company(x.company_key, x.company)}<div class="mu sm">You answered ${when(x.answered_at)}</div><div class="act" style="margin-top:4px"><button class="b small" data-do="interested" data-key="${esc(x.key)}">Open a deal</button><button class="b small" data-do="notnow" data-key="${esc(x.key)}">Later, in 60 days</button></div></li>`)
     + fold(`${plural(d.aside.length, 'question')} set aside`, d.aside, (q) => `<li>${esc(q.title)}<div class="act" style="margin-top:4px"><button class="b small" data-again="${esc(q.id)}">Ask again</button></div></li>`);
 }
 
@@ -77,6 +77,14 @@ function main() {
     box.innerHTML = `<h1>${company(x.company_key, x.company)}</h1><p class="mu" style="margin:3px 0 0">${esc(x.person ?? '')}, ${esc(x.step_name.toLowerCase())}</p><div class="sheet paper"><h2>${esc(x.next_text ?? 'No next step planned')}</h2><p class="mu" style="margin:4px 0 0">${x.next_on ? `Planned for ${when(x.next_on)}` : 'Every open deal needs one, so it is not forgotten.'}</p><div class="act"><a class="b main" href="${forLogin(`/desk/deals?id=${x.id}`)}">Open the deal page</a></div></div>`;
     return side(x);
   }
+  if (x.quiet) { // we spoke last in a running talk
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<h2 style="margin-top:24px">Nothing back since you wrote ${when(x.answered_at)}</h2><p class="mu sm" style="margin:2px 0 0">One new thing, short. Or leave it for later.</p>${paper(x.key, message(at), { reply: true, lint: d.lint, kinds: [['nudge', 'Nudge with something new', true]] })}<div class="act"><button class="b" data-do="interested">Open a deal page</button><button class="b" data-do="notnow">Later, in 60 days</button><button class="b quiet" data-do="notinterested">Not interested</button></div>`;
+    return side(x);
+  }
+  if (g === 'reply' && x.answered_at) { // answered already: only the label is missing
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}${labels(x)}<p class="mu" style="margin-top:18px">You answered ${when(x.answered_at)}, so there is nothing to write until they do. If it stays quiet, a short nudge is ready here after three working days.</p>`;
+    return side(x);
+  }
   if (g === 'reply') {
     box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}${x.unlabelled ? labels(x) : ''}<h2 style="margin-top:24px">Your answer</h2>${x.unlabelled ? '<p class="mu sm" style="margin:2px 0 0">Say first what kind of reply it is. Then the chat opens for the answer.</p>' : ''}${paper(x.key, x.answer, { reply: true, lint: d.lint, off: x.unlabelled })}`;
     return side(x);
@@ -88,7 +96,7 @@ function main() {
   side(x);
 }
 /** what is written for the one that is open: the message, or the answer to their reply */
-const message = ({ g, x }) => (g === 'reply' ? answerOf(x.answer) : x.draft && !x.draft.older ? { ...x.draft, state: x.draft.ready ? 'ready' : 'blocked', why: x.draft.checks.find((c) => c.level === 'bad')?.msg } : null);
+const message = ({ g, x }) => (g === 'reply' || x.quiet ? answerOf(x.answer) : x.draft && !x.draft.older ? { ...x.draft, state: x.draft.ready ? 'ready' : 'blocked', why: x.draft.checks.find((c) => c.level === 'bad')?.msg } : null);
 function decide(box) {
   box.innerHTML = `<h1>Decide</h1><p class="mu" style="margin:4px 0 0">After five working days without an answer a question is set aside. It stays at the bottom of the list on the left.</p>${d.decide.map((q) => `<div class="sheet q" data-q="${esc(q.id)}"><div><h2>${q.company_key && q.kind === 'company' ? company(q.company_key, q.title) : esc(q.title)}</h2><p>${esc(q.text ?? '')}</p>${q.because ? `<p class="mu">${esc(q.because)}.</p>` : ''}<p class="sm">${[q.profile ? outside(q.profile, `${q.person}'s profile`) : '', q.link ? outside(q.link, q.kind === 'referral' ? 'Search for them' : 'Their website') : '', q.kind === 'company' && q.person ? `${esc(q.person)} has accepted and waits` : ''].filter(Boolean).join(', ')}</p></div>
     <div class="act">${q.options ? q.options.map((o) => `<button class="b" data-answer="${esc(o.key)}">${esc(o.label)}</button>`).join('') : q.kind === 'overlap' ? `<a class="b" href="${forLogin('/outreach')}">Choose</a>` : ['referral', 'left'].includes(q.kind) ? '<button class="b" data-answer="done">Done</button>' : `<button class="b ${q.recommend === 'yes' ? 'pick' : ''}" data-answer="yes">${esc(q.yes)}</button><button class="b ${q.recommend === 'no' ? 'pick' : ''}" data-answer="no">${esc(q.no)}</button>`}</div></div>`).join('')}`;
@@ -161,7 +169,7 @@ document.addEventListener('click', async (e) => {
     return l.asks === 'name' ? act(x.key, v ? 'referral' : l.act, v ? { name: v } : {}) : act(x.key, l.act, { until: v });
   }
   const key = b.dataset.key ?? x?.key;
-  if (x && !b.dataset.key && at.g !== 'deals' && (await onPaper(b, { key, name: x.name, m: message(at), reply: at.g === 'reply', offline: d.reader?.offline, draw, load, act, chat: { next_step: at.g === 'reply' ? (x.step ?? 0) + 1 : x.next_step, why: x.why, account: x.account, role: x.role } }))) return;
+  if (x && !b.dataset.key && at.g !== 'deals' && (await onPaper(b, { key, name: x.name, m: message(at), reply: at.g === 'reply' || !!at.x.quiet, offline: d.reader?.offline, draw, load, act, chat: { next_step: at.g === 'reply' || x.quiet ? (x.step ?? 0) + 1 : x.next_step, why: x.why, account: x.account, role: x.role } }))) return;
   if (b.dataset.do) return act(key, b.dataset.do);
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'text') edits.set(current().x.key, e.target.value); });

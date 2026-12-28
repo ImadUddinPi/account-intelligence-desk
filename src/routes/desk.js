@@ -50,8 +50,12 @@ export async function handle({ req, res, url, sendJson }) {
   if (p === '/api/desk/write' && req.method === 'POST') {
     const b = await readBody(req);
     if (!/^in\//.test(b.key ?? '')) return sendJson(400, { ok: false, error: 'who is it for?' });
-    start(['--only', b.key, ...(b.reply ? ['--reply'] : []), ...(b.note ? ['--note', String(b.note).slice(0, 400)] : [])]);
+    start(['--only', b.key, ...(b.kind ? ['--kind', String(b.kind).replace(/[^a-z_]/g, '')] : []), ...(b.note ? ['--note', String(b.note).slice(0, 400)] : [])]);
     return sendJson(202, { ok: true, since: new Date().toISOString() });
+  }
+  if (p === '/api/desk/other' && req.method === 'POST') { // one of the other drafts instead
+    const b = await readBody(req);
+    return say((await fresh('campaigns/store.js')).useOther(b.id, Number(b.i)));
   }
   if (p === '/api/desk/write') {
     const camp = await fresh('campaigns/store.js');

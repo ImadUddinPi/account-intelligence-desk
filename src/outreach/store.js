@@ -310,6 +310,15 @@ function syncBody(cfg) {
   // the rest is over: a new round, from the first message
   for (const r of db.prepare(`SELECT person_key, closed_reason FROM outreach WHERE stage = 'closed' AND closed_reason IN ('no reply', 'not now') AND revisit_at IS NOT NULL AND revisit_at <= ?`).all(now()))
     if (!suppressed(r.person_key)) newCycle(r.person_key, `rest over (${r.closed_reason})`);
+  // what the owner wrote themselves in a running conversation, as the conversation list shows it: part of the thread, and
+  // the reason nothing is drafted while the last word is theirs
+  for (const r of db.prepare(`SELECT o.person_key, o.step, c.login, c.snippet, c.last_at, c.precision, c.seen_at FROM outreach o JOIN login_conversations c USING (person_key)
+    WHERE o.stage IN ('replied', 'meeting', 'client') AND c.last_by = 'me' AND coalesce(c.snippet, '') <> ''`).all()) {
+    const had = db.prepare(`SELECT text, kind, at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied')`).all(r.person_key);
+    const plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase().slice(0, 60);
+    if (had.some((e) => e.kind !== 'replied' && plain(e.text) === plain(r.snippet)) || !had.some((e) => e.kind === 'replied' && e.at <= r.seen_at)) continue;
+    event(r.person_key, 'answered', { login: r.login, step: r.step, text: r.snippet, source: 'detected', occurred_at: r.last_at ?? r.seen_at, occurred_precision: r.precision, observed_at: r.seen_at });
+  }
   mirrorChannels();
   return { added, due, closed };
 }
@@ -443,7 +452,7 @@ export async function list({ login = null } = {}) {
     for (const row of rows) {
       const x = acc.get(row.key);
       if (!x) continue;
-      row.account = { key: x.a.company_key, name: x.a.name, tier: x.a.tier, where: x.a.where, campaign: x.a.campaign, deal: x.a.deal, email: x.a.email, turn: x.a.turn?.person?.person_key ?? null, next_event: x.a.next_event, stage: x.a.stage_label, owner: x.a.owner, slot: x.slot };
+      row.account = { key: x.a.company_key, name: x.a.name, tier: x.a.tier, where: x.a.where, campaign: x.a.campaign, deal: x.a.deal, email: x.a.email, turn: x.a.turn?.person?.person_key ?? null, next_event: x.a.next_event, hq: x.a.hq, size: x.a.size, stage: x.a.stage_label, owner: x.a.owner, slot: x.slot };
       // the Experience entry read from their profile settles it when there is one; the headline otherwise
       const at = noteOf(row.key, 'employer');
       // data/copy/<slug>.json `employers`: the organiser behind the show, so "at <organiser>" counts as working there
@@ -646,7 +655,7 @@ function written(m, cfg, copy) {
   const kind = { follow_up: 'follow_up', last_note: 'close_out' }[m.kind] ?? 'message';
   const checks = checkText(m.text, { step: m.step, lint: cfg.lint, kind });
   if (m.state === 'blocked') checks.unshift({ level: 'bad', msg: m.why ?? 'it did not pass the checks' });
-  return { text: m.text, source: 'written for them', template: `written:${m.pattern}:${m.step}`, message_id: `m${m.id}`, fp: fingerprint(m.text), uses: m.uses, claims: m.facts, ours: m.ours, score: m.score, points: m.points, must: m.must, opens_with: m.pattern, variant: 0, variants: 1, checks, approvable: false,
+  return { text: m.text, source: 'written for them', template: `written:${m.pattern}:${m.step}`, message_id: `m${m.id}`, fp: fingerprint(m.text), uses: m.uses, claims: m.facts, ours: m.ours, score: m.score, points: m.points, must: m.must, id: m.id, why_this: m.reason, alts: m.alts, opens_with: m.pattern, variant: 0, variants: 1, checks, approvable: false,
     ready: !checks.some((x) => x.level === 'bad'), reason: `written ${String(m.written_at).slice(0, 10)}, scored ${m.score ?? '-'} of 100`, copy_slug: null, list: copy?.asset?.file ? { n: copy.asset.n, top: copy.asset.top ?? [], rivals: copy.asset.rivals ?? [], built_at: copy.asset.built_at, slug: slugOf(copy.company_key), exists: listFacts(copy).assetExists } : null, notes: [] };
 }
 

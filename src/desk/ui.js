@@ -65,8 +65,8 @@ export const ours = (m) => (m.ours?.length ? E.note('Has something from our syst
 /** claims confirmed by hand from any hover card */
 E.start({ onConfirm: async (slug, id) => { const r = await post('/api/outreach/claim', { slug, id }); toast(r.ok ? 'Marked as checked by you' : r.error); dispatchEvent(new Event('desk:reload')); } });
 /** Claude writes one message; calls back when it is there */
-export async function writeFor(key, { reply = false, note = '' } = {}) {
-  const r = await post('/api/desk/write', { key, reply, note });
+export async function writeFor(key, { kind = null, note = '' } = {}) {
+  const r = await post('/api/desk/write', { key, kind, note });
   if (!r.ok) return { error: r.error };
   for (let i = 0; i < 100; i++) {
     await new Promise((ok) => setTimeout(ok, 3000));

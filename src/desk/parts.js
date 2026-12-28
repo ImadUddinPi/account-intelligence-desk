@@ -17,20 +17,24 @@ const sourced = (text, m, changed = false) => {
 export const talk = (t) => (t.length ? `<div class="talk">${t.map((m) => (m.text ? `<div class="${m.by}">${esc(m.text)}<small>${m.by === 'us' ? 'You' : 'They'}, ${when(m.at)}</small></div>` : '')).join('')}</div>` : '');
 
 /** the message: read with its sources, or changed by hand, and what can be done with it. m: null when nothing is written */
-export function paper(key, m, { reply = false, step = 1, lint = {}, off = false } = {}) {
+export function paper(key, m, { reply = false, step = 1, lint = {}, off = false, kinds = null } = {}) {
   const text = edits.get(key) ?? m?.text ?? '';
   const changed = edits.has(key) && edits.get(key) !== m?.text;
   const open = editing.has(key);
-  if (busy.has(key)) return `<div class="sheet paper"><p class="mu" style="margin:0">Claude is writing it, and a second reader marks it. This takes half a minute to two minutes. You can go on with something else.</p></div>`;
-  if (!m && !open) return `<div class="sheet paper"><p style="margin:0">Not written yet.</p><div class="act"><button class="b main" data-write>Write it now</button><button class="b" data-edit>Write it myself</button></div></div>`;
+  if (busy.has(key)) return `<div class="sheet paper"><p class="mu" style="margin:0">Claude is writing three drafts, and a second reader marks them. This takes one to three minutes. You can go on with something else.</p></div>`;
+  const pick = kinds ? `<div class="act" style="margin-top:0">${kinds.map(([k, name, now]) => `<button class="b small ${now ? 'pick' : ''}" data-kind="${k}">${esc(name)}</button>`).join('')}</div>` : '';
+  if (!m && !open) return `<div class="sheet paper">${pick ? `<p style="margin:0 0 8px">What should it do?</p>${pick}` : '<p style="margin:0">Not written yet.</p>'}<div class="act">${pick ? '' : '<button class="b main" data-write>Write it now</button>'}<button class="b" data-edit>Write it myself</button></div></div>`;
   const faults = checkText(text, { step: reply ? 2 : step, lint: { ...lint, ...(reply ? { deliveryMax: 700 } : {}) }, kind: reply ? 'delivery' : step === 1 ? 'message' : step === 2 ? 'follow_up' : 'close_out' }).filter((f) => !/\(aim|end with the question|^empty$/.test(f.msg));
   return `<div class="sheet paper">
     ${m?.state === 'blocked' && !changed ? `<p class="note" style="margin:0 0 12px">This did not pass, so it needs your words. ${esc(m.why ?? '')}</p>` : ''}
+    ${m?.reason || m?.why_this ? `<p class="mu sm" style="margin:0 0 10px">${esc(m.why_this ?? m.reason)}</p>` : ''}
     ${open ? `<textarea id="text" aria-label="The message">${esc(text)}</textarea>` : `<div class="msg">${sourced(text, m, changed)}</div>`}
     <div class="meta">${changed ? '<span>Changed by you</span>' : m ? `<span>${score(m)}</span><span>${must(m)}</span>${ours(m) ? `<span>${ours(m)}</span>` : ''}` : ''}<span class="num" id="count">${text.length} characters</span></div>
     ${faults.length ? `<p class="${faults.some((f) => f.level === 'bad') ? 'bad' : 'warn'} sm" style="margin:8px 0 0">${faults.map((f) => esc(f.msg)).join('. ')}</p>` : ''}
     <div class="act"><button class="b main" data-send ${text && !off ? '' : 'disabled'}>Copy and open chat</button><button class="b" data-do="${reply ? 'answered' : 'sent'}" ${off ? 'disabled' : ''}>${reply ? 'I answered' : 'I sent it'}</button><button class="b" data-edit>${open ? 'Show sources' : 'Edit'}</button><button class="b" data-write>Write it again</button><span class="grow"></span>
       ${reply ? '' : `<button class="b quiet" data-do="snooze">Not today</button><details class="menu"><summary class="b quiet">More</summary><div><button data-do="wrongperson">Wrong person<span>The next person there gets the turn</span></button><button data-do="skip">Skip them<span>Not a fit. The next person gets the turn</span></button><button data-do="dnc">Do not contact<span>Never again, and the company is closed</span></button></div></details>`}</div>
+    ${m?.alts?.length && !changed && !open ? `<details class="alts"><summary>${plural(m.alts.length, 'other draft')} that would do</summary>${m.alts.map((a, i) => `<div><p class="msg">${sourced(a.text, a)}</p><div class="row"><span class="mu sm grow">${esc(a.reason ?? '')}</span><span class="sm">${score(a)}</span><button class="b small" data-other="${i}">Use this one</button></div></div>`).join('')}</details>` : ''}
+    ${pick && m ? `<details style="margin-top:12px"><summary>Write something else</summary><div style="margin-top:8px">${pick}</div></details>` : ''}
     <div id="ask" hidden class="act"><input type="text" id="wish" class="grow" placeholder="What should be different? Optional" aria-label="What should be different"><button class="b main" data-go-write>Write</button></div>
   </div>`;
 }
@@ -41,13 +45,15 @@ export async function onPaper(b, ctx) {
   if (b.dataset.edit !== undefined) { editing.has(key) ? editing.delete(key) : editing.add(key); ctx.draw(); $('#text')?.focus(); return true; }
   if (b.dataset.write !== undefined) { if (!m) return write(ctx, ''), true; $('#ask').hidden = false; $('#wish').focus(); return true; }
   if (b.dataset.goWrite !== undefined) return write(ctx, $('#wish').value.trim()), true;
+  if (b.dataset.kind) return write({ ...ctx, kind: b.dataset.kind }, ''), true;
+  if (b.dataset.other !== undefined) { const r = await post('/api/desk/other', { id: m.id, i: Number(b.dataset.other) }); toast(r.ok ? 'Taken instead' : r.error); ctx.load(); return true; }
   if (b.dataset.send !== undefined) { await openChat({ ...ctx.chat, key, draft: m }, edits.get(key) ?? m?.text, { toast, reload: ctx.load, readerOffline: ctx.offline }); return true; }
   if (b.dataset.do === 'sent' && !reply) { const text = edits.get(key) ?? m?.text ?? null; await ctx.act(key, 'sent', { step: ctx.chat.next_step, text, template: m?.template, message_id: m?.message_id, fp: m?.fp, claims: m?.uses, opens_with: m?.opens_with, reason: m?.reason, edited: !!m && text !== m.text, drafted: m?.text }); return true; }
   return false;
 }
-async function write({ key, name, reply, draw, load }, note) {
+async function write({ key, name, kind = null, m, reply, draw, load }, note) {
   busy.set(key, true); edits.delete(key); editing.delete(key); draw();
-  const r = await writeFor(key, { reply, note });
+  const r = await writeFor(key, { kind: kind ?? (reply ? m?.pattern ?? 'answer' : null), note });
   busy.delete(key);
   toast(r.error ? `Not written: ${r.error}` : r.message.state === 'ready' ? `Written for ${name}, ${r.message.score} of 100` : `Written for ${name}, but it did not pass`);
   load();
@@ -69,7 +75,7 @@ export function aside(c, rests = []) {
   if (!c?.key) return '<p class="mu">Nothing is on file for this company.</p>';
   return `${rests.length ? `<section><h3>What the message rests on</h3><ul class="list">${rests.map((f) => `<li>${E.tag(f.says, [f.id], { claims: rests, slug: c.slug })}</li>`).join('')}</ul></section>` : ''}
     <section><h3>The company</h3><p style="margin:0">${[eventLine(c), esc(c.hq ?? ''), c.size ? esc(/[a-z]/i.test(c.size) ? c.size : `${c.size} people`) : ''].filter(Boolean).join('<br>')}</p><p class="sm" style="margin:6px 0 0">${[c.website && outside(c.website, 'Website'), c.linkedin && outside(c.linkedin, 'LinkedIn'), `<a href="/accounts/brief?key=${encodeURIComponent(c.key)}" target="_blank" rel="noopener">Full brief</a>`, `<a href="${forLogin(`/desk/companies?key=${encodeURIComponent(c.key)}`)}">Everything</a>`].filter(Boolean).join(', ')}</p>${c.campaign ? `<p class="mu sm" style="margin:6px 0 0">In the campaign ${esc(c.campaign)}</p>` : ''}</section>
-    ${c.need_why?.length ? `<section><h3>Why they may need us</h3><ul class="list">${c.need_why.slice(0, 4).map((r) => `<li>${esc(reasonText(r))}</li>`).join('')}</ul></section>` : ''}
+    ${c.need_why?.length ? `<section><h3>Why they may need us</h3><ul class="list">${c.need_why.slice(0, 5).map((r) => `<li>${esc(reasonText(r))}${r?.url ? ` <span class="mu sm">${outside(r.url)}</span>` : ''}</li>`).join('')}</ul></section>` : ''}
     ${c.list ? `<section><h3>The list we built</h3><p style="margin:0">${plural(c.list.n, 'company', 'companies')} seen at ${esc(c.list.rivals.join(' and '))}. <a href="/outreach/list?slug=${esc(c.list.slug)}" target="_blank" rel="noopener">Read it</a>, <a href="/outreach/list?slug=${esc(c.list.slug)}&as=csv">save as a spreadsheet</a></p></section>` : ''}
     ${c.signals.length ? `<section><h3>Lately</h3><ul class="list">${c.signals.slice(0, 7).map((s) => `<li>${esc(s.text)}<div class="mu sm">${when(s.at)}${s.url ? `, ${outside(s.url)}` : ''}</div></li>`).join('')}</ul></section>` : ''}`;
 }

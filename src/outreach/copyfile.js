@@ -69,7 +69,7 @@ export function approve(b = {}) {
   return { ok: true, approved: a.ids };
 }
 
-const LIFE = { status: 14, price: 60, count: 60, quote: 180, name_at_event: 180, description: 180 };
+const LIFE = { news: 45, status: 14, price: 60, count: 60, quote: 180, name_at_event: 180, description: 180 };
 /** when a claim stops being usable: dates and venues when the event starts, the rest a set time after it was last seen.
  *  A derived claim lives as long as the shortest-lived claim it was worked out from (c.from: ids). */
 export function expiryOf(c, copy, seen = new Date()) {

@@ -70,7 +70,7 @@ export async function systemLanes({ Q, say, notify, mods, SHADOW }) {
       if (c.enabled && new Date().getDay() % 6 && hm >= c.from && hm <= c.to && (firstRun || Date.now() - Number(Q.kvGet('morningAt') ?? 0) > c.everyMinutes * 60000) && (await (await mods()).policy.can('web')).ok) {
         Q.kvSet('morningAt', String(Date.now()));
         const t = firstRun ? null : await w.todo();
-        if (firstRun || t.first.length + t.follow.length + t.replies.length) {
+        if (firstRun || t.first.length + t.follow.length + t.answer.length + t.nudge.length + t.label.length) {
           Q.kvSet('morningDay', today);
           const child = spawn(process.execPath, [...FLAGS.lane, path.join(root, 'scripts', 'morning.js')], { cwd: root, stdio: 'ignore', windowsHide: true });
           state.morningChild = child;
@@ -81,7 +81,7 @@ export async function systemLanes({ Q, say, notify, mods, SHADOW }) {
             if (!firstRun) return;
             fresh('campaigns/today.js').then((m) => m.data()).then((d) => notify(`${d.counts.reply} replies, ${d.counts.first + d.counts.follow} messages, ${d.counts.deals} deal steps and ${d.counts.decide} questions. Open http://127.0.0.1:9340/desk/today`, true, 'Today is prepared')).catch(() => {});
           });
-          say(firstRun ? 'morning preparation started' : `writing for ${t.first.length + t.follow.length} people and ${t.replies.length} replies`);
+          say(firstRun ? 'morning preparation started' : `writing for ${t.first.length + t.follow.length + t.answer.length + t.nudge.length} people`);
         }
       }
     } catch (e) {

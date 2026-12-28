@@ -2,7 +2,7 @@
 // due, looks up facts where there are none, and reads the cold-email lists. Nothing is sent. Started by the system process
 // each working day at 08:00 and, through the day, when somebody new accepted (src/control/lanes.js); by hand:
 //   node scripts/morning.js                       everything that is due
-//   node scripts/morning.js --only in/<person>    one person, again [--reply: the answer to their reply] [--note "..."]
+//   node scripts/morning.js --only in/<person>    one person, again [--kind answer|accept|send_list|after_list|offer_call|nudge|revive] [--note "..."]
 // Result: data/morning.json, shown on Today and System. Log: data/control.log
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -33,11 +33,13 @@ async function each(list, n, fn) {
 }
 const write = async (row, opts = {}) => {
   try {
-    if (!opts.reply && row.step === 0 && R.needed(row.account?.key ?? row.person.company_key)) {
+    if (!opts.kind && row.step === 0 && R.needed(row.account?.key ?? row.person.company_key)) {
       const r = await R.research(row, { say });
       run.researched++;
       if (!r.ok) say(`${row.person.name}: ${r.why}`);
     }
+    // what is new at their show: looked up once in two weeks, before any message that has to bring something new
+    if (opts.kind !== 'answer' && !(row.step >= 2 && !opts.kind) && R.stale(row.account?.key ?? row.person.company_key)) await R.news(row, { say }).catch((e) => say(`${row.person.name}: no news looked up (${String(e.message).split('\n')[0]})`));
     const r = await w.write(row, { say, note: arg('note'), ...opts });
     run.written++;
     run[r.ok ? 'ready' : 'needs_you']++;
@@ -49,21 +51,14 @@ if (cfg.enabled || only) {
   if (only) {
     const row = desk.contacts.find((c) => c.key === only);
     if (!row) fail(only, 'not on the message desk');
-    else if (process.argv.includes('--reply')) {
-      const reply = row.history.filter((e) => e.kind === 'replied').at(-1);
-      if (reply) await write(row, { kind: 'reply', reply });
-      else fail(row.person.name, 'they have not answered');
-    } else await write(row);
+    else await write(row, { kind: arg('kind') });
   } else {
     const t = await w.todo({ desk });
-    const work = [...t.first, ...t.follow].slice(0, cfg.perRun);
-    say(`${t.replies.length} replies to sort, ${t.first.length} first messages and ${t.follow.length} follow-ups to write${work.length < t.first.length + t.follow.length ? ` (${work.length} now)` : ''}`);
+    const work = [...t.answer.map((row) => [row, 'answer']), ...t.first.map((row) => [row]), ...t.follow.map((row) => [row]), ...t.nudge.map((row) => [row, 'nudge'])].slice(0, cfg.perRun);
+    say(`${t.label.length} replies to sort, ${t.answer.length} to answer, ${t.first.length} first messages, ${t.follow.length} follow-ups and ${t.nudge.length} quiet talks to write for`);
     await Promise.all([
-      each(t.replies, 2, async ({ row, reply }) => {
-        try { await w.label(row, reply, { say }); run.replies++; } catch (e) { fail(row.person.name, e); }
-        await write(row, { kind: 'reply', reply });
-      }),
-      each(work, 3, (row) => write(row)),
+      each(t.label, 2, async ({ row, reply }) => { try { await w.label(row, reply, { say }); run.replies++; } catch (e) { fail(row.person.name, e); } }),
+      each(work, 2, ([row, kind]) => write(row, { kind })),
       mail.project() ? mail.refresh({ say }).then((r) => (run.email = r)).catch((e) => fail('cold email', e)) : null,
     ]);
   }
