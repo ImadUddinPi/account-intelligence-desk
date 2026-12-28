@@ -96,7 +96,7 @@ export async function factsFor(row, { db, rs = null } = {}) {
     company: { key, name: shortCompany(row.account?.name ?? row.person.company), event: String(event?.name ?? '').replace(/\s*\b20\d\d\b/g, '').trim() || null, event_on: event?.starts_on ?? null, city: event?.city ?? null, home: row.account?.hq ?? null, size: row.account?.size ?? null, they_say: NORTH_AMERICA.test(`${event?.city ?? ''} ${row.account?.hq ?? ''}`) ? 'booths, organizer' : 'stands, organiser', notes: v3?.notes ?? [] },
     event: event?.starts_on ? event : null, moment_ok: !!v3?.moment_ok,
     facts: facts.filter((f) => !f.expires_on || f.expires_on >= today),
-    sample: sample && !sample.old ? { n: sample.n, show: sample.show, top: sample.top.map((c) => c.name), built_at: sample.built_at } : null,
+    sample: sample && !sample.old ? { n: sample.n, show: sample.show, top: sample.top.map((c) => c.name), lines: sample.top.map((c) => ({ company: c.name, decides: c.ask_for, first_line: c.first_line })), built_at: sample.built_at } : null,
     list: list && { n: list.n, rivals: list.rivals, built_at: list.built_at, own_read: list.own_read, slug: list.slug, exists: list.exists },
     sent: texts(`SELECT text FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered') ORDER BY id`, row.key),
     thread: db.prepare(`SELECT kind, text, coalesce(occurred_at, at) at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied') AND text IS NOT NULL ORDER BY id`).all(row.key).map((e) => ({ by: e.kind === 'replied' ? 'them' : 'us', at: day(e.at), text: e.text })),

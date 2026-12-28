@@ -143,7 +143,7 @@ export async function build(key, { show: wanted = null, say = () => {} } = {}) {
 /** the five, the rest, and the file */
 async function finish(key, { show, facts, rows, gap, say }) {
   const good = rows.filter((r) => r.reason);
-  const top = await choose(show, facts, good);
+  const top = await choose(show, facts, good, say);
   if (top.length < 3) return { ok: false, why: 'the first lines did not hold up against the pages', n: top.length };
   const picked = new Set(top.map((t) => t.name.toLowerCase()));
   const rest = [...good.filter((r) => !picked.has(r.name.toLowerCase())), ...rows.filter((r) => !r.reason && r.seen_at.length)];
@@ -180,7 +180,7 @@ async function wrongIn(five) {
   return r.items.flatMap((x) => x.wrong.map((w) => ({ name: five[x.n - 1]?.name, ...w })));
 }
 /** the five to ring first, with the first line we would send. A line that says something the facts do not hold is written again once */
-export async function choose(show, facts, good) {
+export async function choose(show, facts, good, say = () => {}) {
   const one = async (extra) => (await ask({
     what: 'the first five of a sample', model: 'opus',
     system: `You write for a small agency that finds sponsors and exhibitors for event organisers. An organiser gets a free list; the first five rows show how we would work for them. Plain words, short sentences, no selling voice, no dashes, no exclamation marks. Say only what the facts say.`,
@@ -190,15 +190,19 @@ export async function choose(show, facts, good) {
     schema: S({ five: L(S({ name: T, why: T, ask_for: T, first_line: T })) }),
   })).five.slice(0, 5).map((f) => ({ ...f, row: good.find((g) => g.name.toLowerCase() === f.name.toLowerCase()) })).filter((f) => f.row);
   const known = (f) => [show, ...facts, f.row.name, f.row.sells, f.row.reason.says, f.row.reason.evidence, ...f.row.seen_at.map((s) => s.at)].join(' ');
-  let five = await one('');
-  const faults = async () => [...five.flatMap((f) => unsaid(`${f.first_line} ${f.why}`, known(f)).map((w) => ({ name: f.name, words: w, why: 'no fact covers it' }))), ...(await wrongIn(five.map((f) => ({ ...f.row, why: f.why, first_line: f.first_line }))))];
-  let bad = await faults();
-  if (bad.length) {
-    five = await one(`\nAn earlier version was checked against the pages. Do not repeat these mistakes, about these companies or others:\n${bad.slice(0, 10).map((b) => `- ${b.name}: "${b.words}": ${b.why}`).join('\n')}`);
-    bad = await faults();
+  const faults = async (l) => (l.length ? [...l.flatMap((f) => unsaid(`${f.first_line} ${f.why}`, known(f)).map((w) => ({ name: f.name, words: w, why: 'no fact covers it' }))), ...(await wrongIn(l.map((f) => ({ ...f.row, why: f.why, first_line: f.first_line }))))] : []);
+  const kept = [];
+  let extra = '';
+  // what does not hold is written again once; then its place goes to another company
+  for (let round = 0; round < 3 && kept.length < Math.min(5, good.length); round++) {
+    const five = (await one(extra)).filter((f) => !kept.some((k) => k.name === f.name)).slice(0, 5 - kept.length);
+    const bad = await faults(five);
+    for (const b of bad) say(`${show}: ${b.name}, "${b.words}" does not hold: ${b.why}`);
+    kept.push(...five.filter((f) => !bad.some((b) => b.name === f.name)));
+    if (!bad.length && five.length) { if (kept.length >= 5) break; }
+    extra = `\n${kept.length ? `These are chosen already, so pick only ${5 - kept.length} more and ask something else than they do:\n${kept.map((k) => `- ${k.name}: ${k.first_line}`).join('\n')}\n` : ''}${bad.length ? `An earlier version was checked against the pages. Do not repeat these mistakes, about these companies or others${round ? ', and leave these companies out' : ''}:\n${bad.slice(0, 10).map((b) => `- ${b.name}: "${b.words}": ${b.why}`).join('\n')}` : ''}`;
   }
-  const out = new Set(bad.map((b) => b.name)); // still not right: that company stays among the rest
-  return five.filter((f) => !out.has(f.name)).map(({ row, why, ask_for, first_line }) => ({ ...row, why, ask_for, first_line }));
+  return kept.map(({ row, why, ask_for, first_line }) => ({ ...row, why, ask_for, first_line }));
 }
 
 const nice = (d) => (d ? new Date(d.length === 7 ? `${d}-15` : d).toLocaleDateString('en-GB', { ...(d.length === 7 ? {} : { day: 'numeric' }), month: 'short', year: 'numeric' }) : '');
