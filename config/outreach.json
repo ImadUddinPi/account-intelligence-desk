@@ -46,6 +46,19 @@
     "colleagueReviewDays": 14,
     "_note": "followUpBusinessDays: working days before follow-up 1, then before follow-up 2; after the last one and closeAfterBusinessDays with no answer the contact closes as 'no reply' and rests restDays. replyCheckStaleHours: no follow-up is offered when your conversations were last read longer ago than this. pastedBackAfterBusinessDays: a message put in the chat box and never seen as sent is due again after this. colleagueReviewDays: a paused account you chose to keep paused is shown again after this. includeUnconfirmed: false takes everyone who is not a confirmed connection off the desk (they come back when they accept); set it after the first complete read of your connections. Numbers are starting values, not findings."
   },
+  "writer": {
+    "_note": "Who writes and who marks (src/campaigns/writer.js, data/message-style.md). pass: points out of 100 a message needs before it is shown as ready. perRun: messages written in one run at most; everyMinutes: after the morning, how often new acceptances are looked for.",
+    "enabled": true,
+    "writer": "opus",
+    "marker": "sonnet",
+    "labels": "sonnet",
+    "pass": 80,
+    "tries": 4,
+    "perRun": 20,
+    "from": "08:00",
+    "to": "19:00",
+    "everyMinutes": 60
+  },
   "lint": {
     "target": 320,
     "max": 400,

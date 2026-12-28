@@ -91,7 +91,11 @@ export const turn = (a, cfg = config(), opts = {}) => turnOf(a, { rule: cfg.oneP
 
 /** the next invitation for one account, or why there is none now: { person, wave (1 to 3), slot, place } | { why } */
 export function nextForAccount(a, pAcc, cfg = config(), now = Date.now()) {
+  if (a.closed) return { why: a.where.label };
+  if (a.deal) return { why: 'a deal is open' };
+  if (a.email?.side === 'email') return { why: `cold email has this company: ${a.email.why}` };
   if (a.status !== 'active') return { why: a.status };
+  if (!a.campaign || a.campaign.state !== 'running') return { why: a.campaign ? 'its campaign is paused' : 'in no campaign' };
   if (a.hold) return { why: `your decision first: ${a.hold}` }; // data/copy/<slug>.json `hold`
   const t = turn(a, cfg, { now });
   if (t.state !== 'invite') return { why: t.why ?? whyWait(t), turn: t };
@@ -111,7 +115,7 @@ export async function stalePlans(login = null) {
     const a = by.get(r.company_key);
     if (!a) return true;
     const t = turn(a, cfg, { planned: false });
-    return a.status !== 'active' || !fits(a, cfg) || t.state !== 'invite' || t.person.person_key !== r.person_key;
+    return a.closed || a.deal || a.email?.side === 'email' || a.status !== 'active' || a.campaign?.state !== 'running' || !fits(a, cfg) || t.state !== 'invite' || t.person.person_key !== r.person_key;
   }).map((r) => r.person_key);
 }
 /** the offer is for companies that run events: suppliers to them are not invited (config allocator.types) */
@@ -179,6 +183,7 @@ export async function allocate(n, { excludeCompanies = new Set(), log = () => {}
       continue;
     }
     if (login && a.login && a.login !== login) continue; // another login works it
+    if (login && a.campaign?.login && a.campaign.login !== login) continue; // its campaign sends from another login
     // a fit warning (student, region, consumer) keeps an account out of the plan; Focus means the team kept it
     if (a.tier !== 'focus' && (a.warnings ?? []).some((w) => !/^dormant/.test(w))) {
       skipped['fit warning'] = (skipped['fit warning'] ?? 0) + 1;
@@ -187,7 +192,7 @@ export async function allocate(n, { excludeCompanies = new Set(), log = () => {}
     const ch = nextForAccount(a, pAcc, cfg, now);
     if (!ch.person) {
       if (ch.window) tooClose.push(`${a.name} (until ${ch.window})`);
-      const why = ch.window ? 'their show is too close' : ch.turn ? ch.turn.state : a.hold ? 'your decision first' : ch.why;
+      const why = ch.window ? 'their show is too close' : ch.turn ? ch.turn.state : a.email?.side === 'email' ? 'cold email has it' : a.hold ? 'your decision first' : ch.why;
       skipped[why] = (skipped[why] ?? 0) + 1;
       continue;
     }

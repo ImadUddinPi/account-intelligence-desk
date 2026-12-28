@@ -7,9 +7,9 @@
 //   question     another login has a conversation that may be with this person, not settled yet: { login, label, name }
 //   stale        labels of other logins linked to them whose conversations were not read lately
 //   blocked      why the person or company must not be contacted, or null
+//   closed       why nobody at this company is written to now: how it ended, or a campaign that is paused
 //   accountHold  the owner's own question or hold written in the account's copy file
 //   replied      true while a reply from them waits to be classified
-//   colleague    { name, at } someone at the account replied and the owner has not released the others
 //   connected    a confirmed connection
 //   step         messages sent in this cycle; touches: every touch in this cycle
 //   readAt       when the conversations were last read in full (null = never)
@@ -38,7 +38,7 @@ export function gate(f, settings = {}, now = Date.now()) {
   if (l) return l;
   if (f.blocked) return hold('do_not_contact', `do not contact: ${f.blocked}`);
   if (f.replied) return hold('replied', 'they replied: say what kind of reply it is first');
-  if (f.colleague) return hold('colleague_replied', `${f.colleague.name} at this account replied ${String(f.colleague.at).slice(0, 10)}: release the others when you are ready`);
+  if (f.closed) return hold('company_closed', f.closed);
   if (!f.connected) return hold('not_connected', 'not confirmed as a connection yet');
   if (f.accountHold) return hold('account_hold', `your decision first: ${f.accountHold}`);
   if (f.step > 0 && (!f.readAt || now - new Date(f.readAt).getTime() > c.replyCheckStaleHours * 3600000))

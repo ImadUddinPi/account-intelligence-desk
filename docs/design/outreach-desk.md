@@ -1,6 +1,9 @@
 # Outreach desk: follow-up after an accepted invitation
 
-**Current design (2026-12-24, replaces what differs below).**
+**Since 2026-12-28 the pages, the labels, who is written to and who writes are described in `campaign-system.md`; it stands above this
+file. Unchanged and described here: the records, the gate, how conversations are read, and pasting into the chat.**
+
+**Design of 2026-12-24 (replaces what differs below).**
 
 - **Who may be written to** is decided in one place, `src/outreach/gate.js`. First hold that applies: do not contact · a reply not classified yet · a colleague replied · not a confirmed connection · the account waits for the owner · reply check older than 36 hours (follow-ups only) · show window · five messages this round · monthly cap (first message only) · works elsewhere · own network · a colleague comes first.
 - **Records** (`data/people.db`): `outreach` (person: stage, step, round, holds), `outreach_channel` (person and channel; also the message waiting in a chat box), `outreach_events` (the log; `source` says how we know: click, detected, inferred, manual, system), `outreach_suppress`, `outreach_referrals`, `conversations`, `conversation_reads`, `conversation_questions`.

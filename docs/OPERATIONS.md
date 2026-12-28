@@ -193,32 +193,19 @@ http://127.0.0.1:9340/accounts. Design: `docs/design/account-coverage.md`; Phase
   - **Each pass** is an account event ("Focus people pass 1: looked for CH; found CH (searched sponsorship)").
   - The **Focus view** shows how many accounts have both a DM and a CH.
   - After Focus, people batches read **Watch accounts by rank**, then the usual order.
-- **The invitation allocator (Phase E)** (`src/accounts/allocator.js`; settings under `allocator` in `config/accounts.json`; `enabled: false` brings back the random fill). The daily fill still decides how many invitations go out today and when. The allocator decides **who**:
-  - **Focus 60%**, in waves:
-    1. the champion. In micro companies, or where no champion is known, the decision-maker;
-    2. the decision-maker, after an acceptance or day 5;
-    3. another function, after the DM accepts or day 10;
-    4. fill to the size-band target.
-  - **Watch 25%**: one thread per account. Accounts with an urgency or launch signal in the last 30 days go first.
-  - **Explore 15%**: the old random pick.
-  - **Fallback:** a tier with nobody eligible passes its share on (Focus → Watch → Explore).
-  - **Rules:** one invitation per account per day; at most 2 open per account; paused, disqualified and cold accounts are skipped.
-  - **Cold:** 2 unanswered and nothing accepted makes an account Cold. It rests 45 days, then comes back.
-  - **Insiders first:** someone whose headline names another organisation isn't used for the first two waves.
-  - **Location:** people located outside NA, EU and AU are never chosen; an unknown location is kept.
-  - **Choosing between people:** each choice is ranked by expected value = role value (DM 1.0, CH 0.8, IN 0.5, CO 0.2) × the coverage gap it closes × P(accept). P(accept) per role is learned from our own results: a Beta-binomial with a prior of 0.3.
-  - **Recording:** every choice is written to `allocator_log` and shown as an account event ("invite-planned"). Invitations carry `wave` and `slot`.
-  - **Visible on the pages:**
-    - Accounts → *Next step* shows each account's next wave, or why it waits.
-    - Operations shows today's invitations by tier.
-  - **Old random picks** still unsent were released when the allocator started.
+- **Who is invited: one person at a time** (since 2026-12-28; `src/accounts/turn.js` and `src/accounts/allocator.js`; settings under `allocator` in `config/accounts.json`). The daily fill still decides how many invitations go out today and when. The allocator decides **who**:
+  - **At every company one person**: the decision-maker, then another director, a manager, a specialist, and last anybody who sells stands or sponsorship below director level. A title without the company in it counts for less than the next person down whose headline names it.
+  - **The next one's turn** comes after 14 days without an acceptance, or when the conversation ends without an answer. After three people the company rests 90 days (`onePerson`). Only tries since `onePerson.since` count.
+  - **Tiers:** Focus 60%, Watch 25% (a fresh signal first), Explore 15% (at random). A tier with nobody to invite passes its share on.
+  - **Never:** a company with an open deal, one that is Won, Lost, Later or Do not contact, one in a paused campaign, one that cold email has, one whose show is too close, a supplier to events outside Focus (`types`), people outside NA, EU and AU.
+  - **Plans are checked** each time the day is planned: an invitation planned for somebody whose turn it no longer is, is given back.
+  - **Recording:** every choice is written to `allocator_log` and shown on the company's page.
 - **Learning loop (Phase F).**
   - **Weekly review page** (http://127.0.0.1:9340/accounts/review, `src/accounts/review.js`). It shows:
     - acceptance by role, tier, wave and experiment arm, each with a Beta estimate and 90% range, and "too early" until 30 are decided;
     - the median days to acceptance;
     - Focus ladder movement over the week, from the daily snapshots;
     - the allocator's mix against plan.
-  - **Experiment:** each Focus account is fixed by a hash to *champion first* or *decision-maker first* for its opening invitation, until 2026-12-20 (`allocator.experiments.firstThread`).
 - **Account brief** (Accounts → a company → *Open the account brief*, or `/accounts/brief?key=…`, `src/accounts/brief.js`). One printable page for the owner:
   - pitch angles derived from the facts, each with its evidence:
     - unsold inventory;
@@ -246,7 +233,6 @@ http://127.0.0.1:9340/accounts. Design: `docs/design/account-coverage.md`; Phase
 - **Cleaner website text.** Links and logos are collected first. Then menus, headers, footers, cookie banners and countdowns are removed before the text is read for signals and quotes. Event dates still use the full page text, because they often sit in the header.
 - **Deep dossiers.** `scripts/deep-dossier.js` asks Exa 16 sourced questions per account (ownership, events, next dates, news, sales model, sponsors, audience, competitors, pain points, what the leaders have said, team and hiring, history, trends, marketing, calendar, numbers) and saves the evidence to `data/dossiers/<slug>.json`. The written dossier (`<slug>.md`: in one line, who they are, hooks, agency angle, risks, next steps, sources) shows on the account brief. `scripts/dossier-sources.js` appends the source list. Written for the 10 team-approved Focus accounts on 2026-11-24.
 - **Stretch days (2026-11-24).** A day on which LinkedIn work ran in at least 9 different clock hours may, on a random draw (50% a day, fixed by the date), exceed the daily quota a little: 2–4 more invitations, 10–25% more page budget, and the weekly invitation cap +5. Short days never stretch. LinkedIn limit and cooldown checks and `connectPerDay` are never relaxed. Settings: `config/pacing.json` allowances.stretch (`force` lists dates that always stretch); the day's state is `data/stretch.json` and `allowances.invites().stretch`.
-- **Champion-first rule (2026-11-24).** A decision-maker is invited only once a champion or another insider at the same company has already accepted, so the decision-maker sees a mutual connection. The old "DM after 5 days" timer is gone; while the gate is closed the allocator keeps adding champions and insiders (up to 2 open per account). The one exception is a micro company with no champion or insider known after 2 people searches. Random Explore picks are never decision-makers. The champion-vs-DM-first experiment is switched off. Setting: `config/accounts.json` allocator.championGate.
 - **Internet signals (Brave Search + Exa).** `src/accounts/searchlane.js`, run by the conductor every 15 minutes for Focus accounts by rank, then Watch (no LinkedIn pages, respects Hold). Brave news and web results give dated signals (funding or acquisition, expansion, trouble such as cancellation), next-edition dates and scale figures (attendees, exhibitors); Exa finds the sponsor and exhibit pages. A signal counts only when its own sentence names the company; plain "book a stand" text is left to the website lane. The brief shows the news list. Keys are in `data/secrets.json` (`brave`, `exa`); settings and monthly caps are in `config/accounts.json` under `brave`.
 - **Website guessing.** When it has nothing else to read, the website lane tries name-based domains for pool companies with no known website: `name.com`, `.co.uk`, `.com.au`, `.events` and similar.
   - A guess is accepted only when the page title or site name contains the company name; parked domains are skipped.
@@ -267,6 +253,27 @@ http://127.0.0.1:9340/accounts. Design: `docs/design/account-coverage.md`; Phase
     - accounts that moved stage, and Focus changes;
     - companies researched, new urgency or launch signals at Focus and Watch accounts, and problems.
   - **Today:** invitations planned by tier.
+
+## The campaign system: the pages you work in
+
+http://127.0.0.1:9340/desk/today. Design: `docs/design/campaign-system.md`. Code: `src/campaigns/`, `src/desk/` (pages), `src/routes/desk.js`.
+
+| Page | What it is for |
+| --- | --- |
+| Today | Replies, first messages, follow-ups, deal steps due, and Decide. Keys: `j` and `k` move, `o` copies and opens the chat, `s` marks sent, `e` edits |
+| Campaigns | Audience, offer, steps, results, and the companies cold email also has |
+| Deals | One page per company after a positive reply |
+| Companies | Every company with its one status, who is approached and in what order |
+| Signals | What happened lately, each with its source |
+| System | Logins, limits, logs, the morning preparation, and the switch between the new and the old pages |
+
+- **One status** (`src/campaigns/status.js`) is worked out from what happened: Not started, Invited, Accepted, Messaged, Replied, Deal; it ends as Won, Lost, Later or Do not contact.
+- **Undo** in the message at the bottom takes back the last click on a person: sent, a label, not today, skipped, decided.
+- **Messages** are written by Claude and marked by a second reader (`src/campaigns/writer.js`), both with `data/message-style.md` in hand: change that file and the next message changes. Under 80 of 100, or with a condition not met, a message says "needs your words". Settings: `writer` in `config/outreach.json`.
+- **Facts:** `src/campaigns/facts.js` collects what a message may rest on. When a company has none, `src/campaigns/research.js` lets Claude look on the public web; every fact and company it names is then looked for on its page by `scripts/verify-copy.js` and `scripts/build-gap-list.js`, and what is not found is not used.
+- **Morning preparation** (`scripts/morning.js`): working days from 08:00, or when the laptop is next on; then at most once an hour until 19:00 when somebody new accepted or answered. By hand: the button on System, or `node scripts/morning.js`. It stops while the system is on hold. Claude is started with no access to the laptop (`src/ai.js`); `data/ai.json` says which Claude login is used.
+- **Cold email** (`src/campaigns/email.js`): reads the other project's files as they are on its server, never changes them. `data/email-project.json` says where they are. `data/exports/skip-for-email.txt` is the list its upload script can leave out.
+- **The old pages** (Accounts, Campaign, Outreach, People, Companies) keep their addresses for a while; System links to them.
 
 ## Outreach desk: first messages, follow-ups and replies
 

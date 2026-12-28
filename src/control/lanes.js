@@ -59,6 +59,35 @@ export async function systemLanes({ Q, say, notify, mods, SHADOW }) {
       say(`digest failed: ${e.message.split('\n')[0]}`);
     }
   }
+  // the morning preparation (scripts/morning.js, docs/design/campaign-system.md): each working day from 08:00, or when the
+  // laptop is next on; then through the day whenever somebody new accepted or answered. It writes, it never sends
+  if (!SHADOW && !state.morningChild) {
+    try {
+      const w = await fresh('campaigns/writer.js');
+      const c = w.config();
+      const hm = new Date().toTimeString().slice(0, 5);
+      const firstRun = Q.kvGet('morningDay') !== today;
+      if (c.enabled && new Date().getDay() % 6 && hm >= c.from && hm <= c.to && (firstRun || Date.now() - Number(Q.kvGet('morningAt') ?? 0) > c.everyMinutes * 60000) && (await (await mods()).policy.can('web')).ok) {
+        Q.kvSet('morningAt', String(Date.now()));
+        const t = firstRun ? null : await w.todo();
+        if (firstRun || t.first.length + t.follow.length + t.replies.length) {
+          Q.kvSet('morningDay', today);
+          const child = spawn(process.execPath, [...FLAGS.lane, path.join(root, 'scripts', 'morning.js')], { cwd: root, stdio: 'ignore', windowsHide: true });
+          state.morningChild = child;
+          const kill = setTimeout(() => child.kill(), 40 * 60000);
+          child.on('exit', () => {
+            clearTimeout(kill);
+            state.morningChild = null;
+            if (!firstRun) return;
+            fresh('campaigns/today.js').then((m) => m.data()).then((d) => notify(`${d.counts.reply} replies, ${d.counts.first + d.counts.follow} messages, ${d.counts.deals} deal steps and ${d.counts.decide} questions. Open http://127.0.0.1:9340/desk/today`, true, 'Today is prepared')).catch(() => {});
+          });
+          say(firstRun ? 'morning preparation started' : `writing for ${t.first.length + t.follow.length} people and ${t.replies.length} replies`);
+        }
+      }
+    } catch (e) {
+      say(`morning preparation failed: ${e.message.split('\n')[0]}`);
+    }
+  }
   // Focus 50 (Phase C): re-rank the pool every hour as research arrives (no pages; team decisions re-rank at once)
   if (!SHADOW && Date.now() - Number(Q.kvGet('focusRefresh') ?? 0) > 60 * 60000) {
     Q.kvSet('focusRefresh', String(Date.now()));

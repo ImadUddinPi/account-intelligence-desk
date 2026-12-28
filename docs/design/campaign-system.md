@@ -14,6 +14,7 @@ what needs the owner. A positive reply opens a **deal page**, where the deep wor
 ## Campaign
 - Holds: who it is for, one audience, one offer, the message steps, the login that sends, and its own results.
 - A company is in one active campaign at a time. The Focus 50 is the first campaign.
+- Companies outside the Focus 50 belong to a second campaign, Wider market, so every invitation has a campaign.
 - The message steps are approved once, at the start. After that, pressing Send is the approval of each message.
 
 ## Who we approach
@@ -81,13 +82,14 @@ The system suggests one and the owner confirms with a click.
 ## Overlap with cold email
 - Every company shows whether email also targets it, and one list shows all overlaps.
 - Whoever contacted a company first keeps it. If nobody has, LinkedIn takes the Focus companies and email takes the rest.
-- Read each morning from the email project's own files, because Smartlead's Base plan has no access for other software. It knows
+- Read each morning from the email project's own files, because its sending tool gives no access to other software on the present plan. It knows
   only what those files record.
 - We write a skip list its upload script can use. We never change the email project ourselves.
 
 ## Morning preparation
 Each working day at 08:00 this laptop starts Claude to write and score messages, suggest reply labels and refresh the overlap list.
-If the laptop is off, it runs when it next starts. Nothing is sent.
+If the laptop is off, it runs when it next starts. Through the day it runs again, at most once an hour, when somebody new accepted or
+answered, so that their message is ready the same day. Nothing is sent.
 
 ## Limits
 - Invitations: unchanged, 90 in 7 days. They spread over more companies, since each gets one at a time.

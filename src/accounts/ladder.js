@@ -105,7 +105,12 @@ function viewOf(all, include) {
 
 async function computeFresh(attributed) {
   const include = 'all';
-  const [ps, cs, as, rsM, needM, poolM] = await Promise.all([fresh('people-store.js'), fresh('company-store.js'), fresh('accounts/store.js'), fresh('accounts/research.js'), fresh('accounts/need.js'), fresh('accounts/pool.js')]);
+  const [ps, cs, as, rsM, needM, poolM, camp, { statusOf, CLOSED }] = await Promise.all([fresh('people-store.js'), fresh('company-store.js'), fresh('accounts/store.js'), fresh('accounts/research.js'), fresh('accounts/need.js'), fresh('accounts/pool.js'), fresh('campaigns/store.js'), fresh('campaigns/status.js')]);
+  await camp.ready();
+  const ends = camp.ends();
+  const deals = camp.openDeals();
+  const campaignOf = camp.membership();
+  const mail = await (await fresh('campaigns/email.js')).overlap().catch(() => new Map()); // companies cold email writes to as well
   const research = rsM.everything();
   const acfg = poolM.config();
   const { confirmed, holds } = confirmedEvents();
@@ -228,7 +233,13 @@ async function computeFresh(attributed) {
     const pAcc = al.learnAccept(rows, acfg2);
     for (const a of rows) {
       a.turn = al.turn(a, acfg2);
-      a.next = nextStep(a, () => al.nextForAccount(a, pAcc, acfg2), al);
+      a.where = statusOf(a, { end: ends.get(a.company_key), deal: deals.get(a.company_key) }); // the one status everybody sees
+      a.deal = deals.get(a.company_key)?.id ?? null;
+      const c = campaignOf(a.company_key, a.tier);
+      a.campaign = c && { id: c.id, name: c.name, state: c.state, login: c.login };
+      a.closed = CLOSED.includes(a.where.status);
+      a.email = mail.get(a.company_key) ?? null;
+      a.next = a.deal ? { kind: 'conversation', text: a.where.text, person_key: a.where.person } : a.closed ? { kind: 'done', text: `${a.where.label}. ${a.where.text}` } : nextStep(a, () => al.nextForAccount(a, pAcc, acfg2), al);
     }
   } catch {}
   rows.sort((a, b) => (['focus', 'watch'].includes(include) ? (a.rank ?? 9999) - (b.rank ?? 9999) : 0) || (include === 'pool' ? b.need.score - a.need.score : 0) || b.stage - a.stage || String(b.last_touch ?? '').localeCompare(String(a.last_touch ?? '')));

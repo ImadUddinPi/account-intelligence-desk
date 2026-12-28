@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-desk="deals">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deals</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/desk/ui.css">
+<style>
+  .steps { display:flex; gap:7px; flex-wrap:wrap; margin-top:14px; } .steps .sp { width:14px; }
+  .next { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:10px; align-items:end; margin-top:18px; padding:14px 16px; }
+  .block { margin-top:28px; } #notes { min-height:110px; margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" id="rail" aria-label="Deals"></nav>
+  <main class="mid" id="mid"><p class="empty">Loading the deals.</p></main>
+  <aside class="side" id="side" aria-label="What is known"></aside>
+</div>
+<script type="module">
+import { $, esc, get, post, day, when, plural, inDays, toast, outside, company, forLogin } from '/desk/ui.js';
+import { paper, onPaper, talk, aside, forget, answerOf, edits, editing } from '/desk/parts.js';
+
+let all = null;
+let p = null; // the open deal page
+let id = Number(new URLSearchParams(location.search).get('id')) || null;
+const today = new Date().toLocaleDateString('sv-SE');
+
+function rail() {
+  const open = all.deals.filter((d) => !d.outcome);
+  const row = (d) => `<button class="it" data-open="${d.id}" aria-current="${d.id === id}"><div><b class="cut">${esc(d.company)}</b><span class="r ${!d.outcome && (!d.next_on || d.next_on < today) ? 'warn' : 'mu'}">${d.outcome ? `<span class="end ${d.outcome}">${esc(all.outcomes[d.outcome])}</span>` : d.next_on ? when(d.next_on) : 'no next step'}</span></div><div class="mu sm"><span class="cut">${esc(d.outcome ? d.outcome_why ?? d.person ?? '' : d.next_text ?? d.person ?? '')}</span></div></button>`;
+  const closed = all.deals.filter((d) => d.outcome);
+  $('#rail').innerHTML = (open.length ? Object.entries(all.steps).map(([k, name]) => { const l = open.filter((d) => d.step === k); return l.length ? `<h2>${name} <span>${l.length}</span></h2>${l.map(row).join('')}` : ''; }).join('') : '<p class="empty" style="padding:20px 14px">No deal is open. One opens when you mark a reply as Interested on Today, or from a company\'s page.</p>')
+    + (closed.length ? `<details ${closed.some((d) => d.id === id) ? 'open' : ''}><summary>${plural(closed.length, 'closed deal')}</summary></details>${closed.some((d) => d.id === id) || $('#rail details[open]') ? closed.map(row).join('') : ''}` : '');
+}
+const message = () => answerOf(p.answer);
+function main() {
+  const box = $('#mid');
+  if (!p) { box.innerHTML = `<h1>Deals</h1><p class="empty">${all.deals.some((d) => !d.outcome) ? 'Pick a deal on the left.' : 'A deal is the deep work after a positive reply: the conversation, what we know, what was sent and the next step, all on one page.'}</p>`; $('#side').innerHTML = ''; return; }
+  const c = p.company;
+  const late = !p.outcome && (!p.next_on || p.next_on < today);
+  box.innerHTML = `<h1>${company(p.company_key, c?.name ?? p.company_key)}</h1><p class="mu" style="margin:3px 0 0">${p.person ? `${outside(p.person.profile_url, p.person.name)}, ${esc(p.person.headline ?? '')}` : 'No person yet'}</p>
+    ${p.outcome ? `<p class="note ${p.outcome === 'lost' ? 'bad' : ''}" style="margin-top:14px">${esc({ won: 'Won', lost: 'Lost', later: 'Later' }[p.outcome])}${p.outcome_why ? `: ${esc(p.outcome_why)}` : ''}, ${day(p.outcome_at)}</p><div class="act"><button class="b" data-reopen>Open it again</button></div>`
+      : `<div class="steps" role="group" aria-label="Step">${Object.entries(p.steps).map(([k, n]) => `<button class="b ${k === p.step ? 'pick' : ''}" data-step="${k}">${n}</button>`).join('')}<span class="sp"></span><button class="b" data-close="won">Won</button><button class="b" data-close="lost">Lost</button><button class="b" data-close="later">Later</button></div><div id="closing" class="act" hidden></div>
+    <div class="sheet next"><label class="f">Next step${late ? ' <span class="warn">every open deal needs one</span>' : ''}<input type="text" id="next" value="${esc(p.next_text ?? '')}" placeholder="Send the list, ask what they thought, propose a call"></label><label class="f">On<input type="date" id="on" value="${esc(p.next_on ?? inDays(1))}"></label><button class="b main" data-next>Save</button></div>`}
+    <div class="block"><h2>The conversation</h2>${talk(p.conversation) || '<p class="mu">Nothing read yet. The desk reads your LinkedIn conversations every few hours.</p>'}</div>
+    ${p.person && !p.outcome ? `<div class="block"><h2>Your answer</h2>${paper(p.person.person_key, message(), { reply: true })}</div>` : ''}
+    ${p.delivery || c?.list ? `<div class="block"><h2>To send</h2>${c?.list ? `<p>${plural(c.list.n, 'company', 'companies')} seen at ${esc(c.list.rivals.join(' and '))}: <a href="/outreach/list?slug=${esc(c.list.slug)}" target="_blank" rel="noopener">read the list</a>, <a href="/outreach/list?slug=${esc(c.list.slug)}&as=csv">save as a spreadsheet</a></p>` : ''}${p.delivery ? `<p class="mu">The words that go with it: ${esc(p.delivery)}</p>` : ''}<div class="act" style="margin-top:6px"><button class="b" data-listsent>I sent the list</button></div></div>` : ''}
+    <div class="block"><h2>Notes</h2><textarea id="notes" placeholder="What they said on the call, who decides, what they want to pay for">${esc(p.notes ?? '')}</textarea><p class="mu sm" id="saved" style="margin:4px 0 0">Saved as you type.</p></div>
+    <div class="block"><h2>What happened</h2><ul class="list">${p.log.map((l) => `<li>${esc({ opened: 'Opened', step: 'Step', next: 'Next step', closed: 'Closed', reopened: 'Opened again', note: 'Note' }[l.kind] ?? l.kind)}${l.text ? `: ${esc(l.text)}` : ''} <span class="mu sm">${when(l.at)}</span></li>`).join('')}</ul></div>`;
+  $('#side').innerHTML = aside(c, message()?.facts ?? []);
+}
+const draw = () => { rail(); main(); };
+async function load() {
+  all = await get('/api/desk/deals');
+  if (!id && all.deals.some((d) => !d.outcome)) id = all.deals.find((d) => !d.outcome).id;
+  p = id ? await get(`/api/desk/deal?id=${id}`) : null;
+  if (p && !p.id) p = null;
+  draw();
+}
+async function save(body, said) {
+  const r = await post('/api/desk/deal', { id: p.id, ...body });
+  toast(r.ok ? said : r.error);
+  if (r.ok) forget();
+  await load();
+  return r.ok;
+}
+async function act(key, action, extra = {}) {
+  const r = await post('/api/outreach/act', { key, action, ...extra });
+  toast(r.ok ? 'Written down as answered' : r.error, r.ok ? { undo: async () => { await post('/api/outreach/act', { key, action: 'undo' }); load(); } } : {});
+  edits.delete(key); editing.delete(key);
+  load();
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (e.target.closest('.rail summary')) return setTimeout(rail, 0);
+  if (!b || b.disabled) return;
+  if (b.dataset.open) { id = Number(b.dataset.open); history.replaceState(null, '', forLogin(`/desk/deals?id=${id}`)); await load(); return void ($('#mid').scrollTop = 0); }
+  if (b.dataset.step) return save({ step: b.dataset.step }, 'Step saved');
+  if (b.dataset.next !== undefined) return save({ next_text: $('#next').value, next_on: $('#on').value }, 'Next step saved');
+  if (b.dataset.listsent !== undefined) return save({ step: 'list_sent', next_text: 'Ask what they thought of the list', next_on: inDays(4) }, 'Written down. The next step is to ask what they thought');
+  if (b.dataset.reopen !== undefined) return save({ action: 'reopen' }, 'Open again');
+  if (b.dataset.close) {
+    const box = $('#closing');
+    box.hidden = false;
+    box.innerHTML = `${b.dataset.close === 'later' ? `<label class="f">Write to them again on<input type="date" id="until" min="${inDays(1)}" value="${inDays(60)}"></label>` : ''}<label class="f grow">${b.dataset.close === 'won' ? 'What was agreed? Optional' : 'Why? Optional'}<input type="text" id="why"></label><button class="b main" data-really="${b.dataset.close}" style="align-self:end">Close as ${b.dataset.close}</button>`;
+    return $('#why').focus();
+  }
+  if (b.dataset.really) return save({ action: 'close', outcome: b.dataset.really, until: $('#until')?.value ?? null, why: $('#why').value.trim() || null }, `Closed as ${b.dataset.really}`);
+  if (p?.person && (await onPaper(b, { key: p.person.person_key, name: p.person.name, m: message(), reply: true, draw, load, act, chat: { next_step: p.conversation.filter((x) => x.by === 'us').length + 1, account: { key: p.company_key, tier: p.company?.tier } } }))) return;
+  if (b.dataset.do) act(p.person.person_key, b.dataset.do);
+});
+let timer = 0;
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'text') edits.set(p.person.person_key, e.target.value);
+  if (e.target.id !== 'notes') return;
+  $('#saved').textContent = 'Saving';
+  clearTimeout(timer);
+  timer = setTimeout(async () => { p.notes = e.target.value; const r = await post('/api/desk/deal', { id: p.id, notes: p.notes }); $('#saved').textContent = r.ok ? 'Saved' : `Not saved: ${r.error}`; }, 700);
+});
+await load();
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

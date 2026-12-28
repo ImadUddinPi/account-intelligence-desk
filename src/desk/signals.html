@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-desk="signals">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signals</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/desk/ui.css">
+<style>
+  .kinds { display:flex; gap:7px; flex-wrap:wrap; margin-top:14px; } .kinds b { font-family:var(--sign); font-weight:400; color:var(--mute); margin-left:4px; }
+  h2.day { font-size:14px; margin:24px 0 4px; } .sig { display:grid; grid-template-columns:230px minmax(0, 1fr) 150px; gap:4px 20px; padding:9px 0; border-top:1px solid var(--line); } .sig .st { font-size:12.5px; margin-top:2px; }
+  @media (max-width: 760px) { .sig { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main class="wrap"><div class="row"><h1 class="grow">Signals</h1><a class="b small" href="/posts">All posts</a><a class="b small" href="/jobs">All job adverts</a></div>
+<p class="mu" id="line" style="margin:6px 0 0"></p>
+<div class="kinds" id="kinds"></div><div class="row" style="margin-top:10px"><select id="tier" aria-label="Which companies"><option value="">All companies</option><option value="focus">Focus 50</option><option value="watch">Watch list</option></select><select id="days" aria-label="How far back"><option value="7">Last 7 days</option><option value="14" selected>Last 14 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></div>
+<div id="list"><p class="empty">Loading what happened lately.</p></div></main>
+<script type="module">
+import { $, esc, get, when, plural, status, outside, company } from '/desk/ui.js';
+let kind = '';
+const NAME = { 'li-posts': 'company posts', 'li-jobs': 'job adverts', web: 'websites', changes: 'page changes', search: 'internet news', registry: 'company registers' };
+async function load() {
+  const d = await get(`/api/desk/signals?days=${$('#days').value}&tier=${$('#tier').value}&kind=${kind}`);
+  $('#line').textContent = `Last read: ${d.runs.filter((r) => NAME[r.collector]).map((r) => `${NAME[r.collector]} ${when(r.at)}`).join(', ')}.`;
+  $('#kinds').innerHTML = [['', 'Everything', d.total], ...Object.entries(d.kinds).filter(([k]) => d.count[k]).map(([k, n]) => [k, n, d.count[k]])].map(([k, n, c]) => `<button class="b small ${k === kind ? 'pick' : ''}" data-kind="${k}">${n}<b>${c}</b></button>`).join('');
+  let day = '';
+  $('#list').innerHTML = d.rows.map((r) => {
+    const t = when(r.at);
+    const h = t !== day ? `<h2 class="day">${t[0].toUpperCase() + t.slice(1)}</h2>` : '';
+    day = t;
+    return `${h}<div class="sig"><div>${company(r.company_key, r.company)}<div class="st mu">${status(r.status, r.label)}</div></div><div>${r.person ? `<b>${esc(r.person)}</b>: ` : ''}${esc(r.text)}</div><div class="mu sm">${esc(d.kinds[r.kind])}<br>${r.url ? outside(r.url, `see it, ${r.source}`) : esc(r.source)}</div></div>`;
+  }).join('') || '<p class="empty">Nothing in this time. Look further back, or at all companies.</p>';
+  if (d.rows.length === 300) $('#list').insertAdjacentHTML('beforeend', '<p class="mu">The newest 300 are shown. Pick a kind or a shorter time to see the rest.</p>');
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; load(); } });
+for (const id of ['tier', 'days']) $(`#${id}`).addEventListener('change', load);
+await load();
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

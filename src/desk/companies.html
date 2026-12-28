@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-desk="companies">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Companies</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/desk/ui.css">
+<style>
+  .app { grid-template-columns:390px minmax(0, 1fr) 330px; }
+  .find { position:sticky; top:0; z-index:3; background:var(--sheet); padding:12px 14px 10px; border-bottom:1px solid var(--line); display:grid; gap:8px; } .find input { width:100%; } .find .row select { flex:1; min-width:0; font-size:13px; padding:4px 6px; }
+  .it input { margin:3px 0 0; } .many { position:sticky; bottom:0; background:var(--sheet); border-top:1px solid var(--line); padding:10px 14px; }
+  .block { margin-top:28px; } .mid table td:first-child { padding-left:0; } tr.now td { background:var(--petrol-soft); } tr.now td:first-child { padding-left:10px; }
+  .log p { margin:4px 0 0; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Companies"><div class="find"><input type="search" id="q" placeholder="Name, person or city" aria-label="Find a company"><div class="row"><select id="st" aria-label="Status"></select><select id="ca" aria-label="Campaign"></select></div><div class="row sm mu"><span id="n" class="grow"></span><button class="b small quiet" id="multi">Choose several</button></div></div><div id="rail"></div><div class="many" id="many" hidden></div></nav>
+  <main class="mid" id="mid"><p class="empty">Pick a company on the left.</p></main>
+  <aside class="side" id="side" aria-label="What is known"></aside>
+</div>
+<script type="module">
+import { $, esc, get, post, day, when, plural, inDays, toast, track, status, outside, STATUS, E, forLogin } from '/desk/ui.js';
+import { aside } from '/desk/parts.js';
+
+let d = null;
+let c = null;
+let key = new URLSearchParams(location.search).get('key');
+const chosen = new Set();
+let several = false;
+let shown = 120;
+const f = () => ({ q: $('#q').value.trim().toLowerCase(), st: $('#st').value, ca: $('#ca').value });
+
+function match(x, { q, st, ca }) {
+  return (!q || `${x.name} ${x.person ?? ''} ${x.hq ?? ''}`.toLowerCase().includes(q)) && (!st || (st === 'open' ? !['won', 'lost', 'later', 'do_not_contact'].includes(x.status) : st === 'email' ? !!x.email : x.status === st)) && (!ca || String(x.campaign_id) === ca);
+}
+const ORDER = ['deal', 'replied', 'messaged', 'accepted', 'invited', 'not_started', 'later', 'won', 'lost', 'do_not_contact'];
+function rail() {
+  const l = d.companies.filter((x) => match(x, f())).sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || (a.rank ?? 9999) - (b.rank ?? 9999));
+  $('#n').textContent = plural(l.length, 'company', 'companies');
+  $('#rail').innerHTML = l.slice(0, shown).map((x) => `<${several ? 'label' : 'button'} class="it" data-open="${esc(x.key)}" aria-current="${x.key === key}"><div>${several ? `<input type="checkbox" data-pick="${esc(x.key)}" ${chosen.has(x.key) ? 'checked' : ''}>` : ''}<b class="cut">${esc(x.name)}</b><span class="r sm">${status(x.status, x.text)}</span></div><div class="mu sm"><span class="cut">${esc(x.text)}</span>${x.email ? '<span class="r warn">also email</span>' : ''}</div></${several ? 'label' : 'button'}>`).join('') + (l.length > shown ? '<div style="padding:12px 14px"><button class="b small" id="more">Show more</button></div>' : l.length ? '' : '<p class="empty" style="padding:16px 14px">No company fits. Clear a filter to see more.</p>');
+  $('#many').hidden = !several;
+  if (several) $('#many').innerHTML = `<div class="row"><span class="grow">${plural(chosen.size, 'company', 'companies')} chosen</span><button class="b small quiet" id="shown">Choose the ${l.length} shown</button></div><div class="row" style="margin-top:8px"><select id="to" class="grow" aria-label="Campaign">${d.campaigns.map((x) => `<option value="${x.id}">${esc(x.name)}${x.state === 'draft' ? ' (not started)' : ''}</option>`).join('')}</select><button class="b main small" id="put" ${chosen.size ? '' : 'disabled'}>Put in campaign</button></div>`;
+}
+const HOW = { accepted: 'Accepted', pending: 'Invited', queued: 'Invitation planned', unanswered: 'Invited, no answer', unknown: 'Invited, not known whether they accepted', not_accepted: 'Did not accept', known: '' };
+const PLACE = ['Decision-maker', 'Director', 'Manager', 'Specialist', 'Sells stands or sponsorship'];
+function main() {
+  if (!c?.key) return;
+  const closed = c.closed;
+  const how = (p) => (p.outreach === 'waiting' ? `Written to ${when(p.last_sent_at)}` : p.outreach === 'replied' ? 'Answered' : p.tried ? p.tried[0].toUpperCase() + p.tried.slice(1) : p.outreach === 'closed' && p.last_sent_at ? p.closed_reason ?? 'Closed' : p.invited_at && p.state !== 'known' ? `${HOW[p.state] ?? p.state}${p.state === 'accepted' ? ` ${day(p.accepted_at)}` : ` ${day(p.invited_at)}`}` : HOW[p.state] ?? '');
+  $('#mid').innerHTML = `<h1>${esc(c.name)}</h1><p class="mu" style="margin:3px 0 0">${[esc(c.type ?? ''), esc(c.hq ?? ''), c.tier === 'focus' ? `Focus, rank ${c.rank}` : c.tier === 'watch' ? 'On the Watch list' : ''].filter(Boolean).join(', ')}</p>
+    ${closed ? `<p style="margin:14px 0 0;font-size:16px"><span class="end ${c.status}">${esc(c.label)}</span>. ${esc(c.text)}</p>` : track({ status: c.status })}<p style="margin:12px 0 0">${closed ? '' : `${esc(c.text)}. `}<span class="mu">${esc(c.next && !closed && !(c.person && c.next.includes(c.person)) && c.next !== c.text ? c.next : '')}</span></p>
+    ${c.hold ? `<p class="note" style="margin-top:12px">Waits for your decision on Today: ${esc(c.hold)}</p>` : ''}${c.email ? `<p class="note" style="margin-top:12px">Cold email also has this company, ${plural(c.email.people, 'person', 'people')}${c.email.first_on ? ` from ${day(c.email.first_on)}` : ''}. ${c.email.side === 'linkedin' ? 'LinkedIn keeps it' : 'Email keeps it'}: ${esc(c.email.why)}.</p>` : ''}
+    <div class="act">${c.deal ? `<a class="b main" href="${forLogin(`/desk/deals?id=${c.deal}`)}">Open the deal page</a>` : closed ? '<button class="b main" data-act="reopen">Take it up again</button>' : '<button class="b" data-act="deal">Open a deal</button>'}${closed ? '' : '<button class="b" data-ask="later">Later</button><button class="b" data-ask="lost">Lost</button>'}<select id="camp" aria-label="Campaign">${[...d.campaigns.map((x) => [x.id, x.name]), ...(c.campaign_id ? [] : [['', 'In no campaign']])].map(([v, n]) => `<option value="${v}" ${v === c.campaign_id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div><div id="ask" class="act" hidden></div>
+    <div class="block"><h2>Who we approach, in this order</h2><p class="mu sm" style="margin:2px 0 6px">One person at a time. The next one's turn comes after 14 days without an acceptance, or a week after the last message.</p><table><thead><tr><th>Person</th><th>Place</th><th>What happened</th></tr></thead><tbody>${c.people.filter((p) => p.now || p.invited_at || p.last_sent_at || (p.place !== null && p.affiliation !== 'other')).slice(0, 14).map((p) => `<tr class="${p.now ? 'now' : ''}"><td>${outside(p.profile, p.name)}<div class="mu sm">${esc((p.title ?? '').slice(0, 90))}</div></td><td>${p.place === null ? 'No say in it' : PLACE[p.place]}${p.affiliation === 'unknown' ? '<div class="mu sm">headline does not name the company</div>' : ''}</td><td>${p.now ? '<b>Their turn.</b> ' : ''}${esc(how(p))}</td></tr>`).join('') || '<tr><td colspan="3" class="mu">Nobody is known there yet. The system looks for people by itself.</td></tr>'}</tbody></table></div>
+    ${c.log.length ? `<div class="block log"><h2>What happened</h2><ul class="list">${c.log.slice(0, 25).map((l) => `<li>${esc(l.text)} <span class="mu sm">${day(l.at)}</span>${l.body ? `<p class="${l.them ? '' : 'mu'}">${esc(l.body)}</p>` : ''}</li>`).join('')}</ul></div>` : ''}
+    ${c.claims.length ? `<div class="block"><h2>Facts on file</h2><ul class="list">${c.claims.map((x) => `<li>${E.tag(x.says, [x.id], { claims: c.claims, slug: c.slug })}</li>`).join('')}</ul></div>` : ''}
+    ${c.list?.companies.length ? `<div class="block"><h2>Companies we could name to them</h2><p class="mu sm" style="margin:2px 0 6px">Seen at ${esc(c.list.rivals.join(' and '))} on ${day(c.list.built_at)}, and not found on this show's own pages.</p><p style="margin:0;line-height:1.9">${c.list.companies.map((x) => outside(x.url, x.name)).join(', ')}</p></div>` : ''}
+    ${c.jobs.length ? `<div class="block"><h2>Open roles</h2><ul class="list">${c.jobs.map((j) => `<li>${esc(j.title)} <span class="mu sm">${esc(j.posted ?? '')}</span></li>`).join('')}</ul></div>` : ''}`;
+  $('#side').innerHTML = aside(c);
+}
+async function open(k, { push = true } = {}) {
+  key = k;
+  if (push) history.replaceState(null, '', forLogin(`/desk/companies?key=${encodeURIComponent(k)}`));
+  rail();
+  const r = await get(`/api/desk/company?key=${encodeURIComponent(k)}`);
+  if (key !== k) return;
+  if (!r.key) return void ($('#mid').innerHTML = '<p class="empty">This company is not on file.</p>');
+  c = r; main(); $('#mid').scrollTop = 0;
+}
+async function load() {
+  const keep = f();
+  d = await get('/api/desk/companies');
+  const n = (s) => d.companies.filter((x) => match(x, { q: '', st: s, ca: '' })).length;
+  $('#st').innerHTML = `<option value="">Any status</option><option value="open">Still open (${n('open')})</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v} (${n(k)})</option>`).join('')}<option value="email">Also in cold email (${n('email')})</option>`;
+  $('#ca').innerHTML = `<option value="">Any campaign</option>${d.campaigns.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}`;
+  $('#st').value = keep.st || new URLSearchParams(location.search).get('status') || ''; $('#ca').value = keep.ca || new URLSearchParams(location.search).get('campaign') || '';
+  rail();
+}
+async function act(body, said) {
+  const r = await post('/api/desk/company', { key: c.key, ...body });
+  toast(r.ok ? said : r.error);
+  if (r.ok && body.action === 'deal' && r.id) return (location.href = forLogin(`/desk/deals?id=${r.id}`));
+  await load(); await open(c.key, { push: false });
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'multi') { several = !several; chosen.clear(); b.textContent = several ? 'Stop choosing' : 'Choose several'; return rail(); }
+  if (b.id === 'more') { shown += 200; return rail(); }
+  if (b.id === 'shown') { for (const x of d.companies.filter((y) => match(y, f()))) chosen.add(x.key); return rail(); }
+  if (b.id === 'put') { const id = Number($('#to').value); const rs = await Promise.all([...chosen].map((k) => post('/api/desk/company', { key: k, action: 'campaign', id }))); toast(`${rs.filter((r) => r.ok).length} put in ${d.campaigns.find((x) => x.id === id).name}`); several = false; chosen.clear(); $('#multi').textContent = 'Choose several'; return load(); }
+  if (b.dataset.open) return open(b.dataset.open);
+  if (b.dataset.act) return act({ action: b.dataset.act }, { reopen: 'Open again', deal: 'Deal page opened' }[b.dataset.act]);
+  if (b.dataset.ask) { const box = $('#ask'); box.hidden = false; box.innerHTML = `${b.dataset.ask === 'later' ? `<label class="f">Come back on<input type="date" id="until" min="${inDays(1)}" value="${inDays(60)}"></label>` : ''}<label class="f grow">Why? Optional<input type="text" id="why"></label><button class="b main" data-end="${b.dataset.ask}" style="align-self:end">${b.dataset.ask === 'later' ? 'Set for later' : 'Close as lost'}</button>`; return $('#why').focus(); }
+  if (b.dataset.end) return act({ action: 'end', kind: b.dataset.end, until: $('#until')?.value ?? null, why: $('#why').value.trim() || null }, b.dataset.end === 'later' ? 'It comes back on that day' : 'Closed as lost');
+});
+document.addEventListener('change', (e) => {
+  if (e.target.dataset?.pick) { e.target.checked ? chosen.add(e.target.dataset.pick) : chosen.delete(e.target.dataset.pick); return rail(); }
+  if (e.target.id === 'camp') return act({ action: 'campaign', id: Number(e.target.value) || null }, 'Moved to that campaign');
+  if (['st', 'ca'].includes(e.target.id)) { shown = 120; rail(); }
+});
+$('#q').addEventListener('input', () => { shown = 120; rail(); });
+addEventListener('desk:reload', () => key && open(key));
+await load();
+if (key) open(key, { push: false });
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

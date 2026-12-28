@@ -1,6 +1,10 @@
 // Shared top bar for every page (served at /nav.js): page links, a live busy/held pill, and a light/dark toggle.
 (() => {
-  const pages = [['/', 'Operations'], ['/accounts', 'Accounts'], ['/campaign', 'Campaign'], ['/outreach', 'Outreach'], ['/people', 'People'], ['/companies', 'Companies'], ['/posts', 'Posts'], ['/jobs', 'Jobs']];
+  // the six pages of the campaign system once they have taken over (data/desk.json), and always when one of them is open
+  const desk = document.documentElement.dataset.desk || window.__deskOn;
+  const fresh = [['/desk/today', 'Today'], ['/desk/campaigns', 'Campaigns'], ['/desk/deals', 'Deals'], ['/desk/companies', 'Companies'], ['/desk/signals', 'Signals'], ['/desk/system', 'System']];
+  const pages = desk ? fresh : [['/', 'Operations'], ['/accounts', 'Accounts'], ['/campaign', 'Campaign'], ['/outreach', 'Outreach'], ['/people', 'People'], ['/companies', 'Companies'], ['/posts', 'Posts'], ['/jobs', 'Jobs']];
+  if (window.__deskOn && location.pathname === '/') location.replace(`/desk/today${location.search}`);
   const here = location.pathname.replace(/\/$/, '') || '/';
   try {
     const t = localStorage.getItem('theme');
@@ -25,7 +29,7 @@
   const bar = document.createElement('nav');
   bar.className = 'ccnav';
   bar.innerHTML = pages.map(([u, l]) => `<a href="${u}" class="${u === here ? 'on' : ''}">${l}</a>`).join('') +
-    `<span class="sp"></span><a class="pill" id="ccState" href="/" title="Browser and background work"><span class="dot"></span><span>…</span></a><button id="ccTheme" title="Light / dark">◐</button>`;
+    `<span class="sp"></span>${window.__deskOn ? '' : desk ? '<a href="/" title="The pages from before">Old pages</a>' : '<a href="/desk/today" title="The new pages, with your real data"><b>New pages</b></a>'}<a class="pill" id="ccState" href="/" title="Browser and background work"><span class="dot"></span><span>…</span></a><button id="ccTheme" title="Light / dark">◐</button>`;
   document.body.prepend(bar);
   // with several logins: which one to look as. The choice lives in the address (?login=) and goes along to the next page
   const chosen = new URLSearchParams(location.search).get('login') ?? '';
@@ -82,8 +86,8 @@
   // messages waiting on the outreach desk, as a small badge on its link
   async function badge() {
     try {
-      const n = (await (await fetch(withLogin('/api/outreach/count'), { cache: 'no-store' })).json()).toMessage;
-      const a = bar.querySelector('a[href="/outreach"]');
+      const n = desk ? (await (await fetch(withLogin('/api/desk/count'), { cache: 'no-store' })).json()).total : (await (await fetch(withLogin('/api/outreach/count'), { cache: 'no-store' })).json()).toMessage;
+      const a = bar.querySelector(desk ? 'a[href="/desk/today"]' : 'a[href="/outreach"]');
       a.querySelector('.ccbadge')?.remove();
       if (n) a.insertAdjacentHTML('beforeend', ` <span class="ccbadge">${n}</span>`);
     } catch {}

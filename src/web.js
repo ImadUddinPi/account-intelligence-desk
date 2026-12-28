@@ -13,7 +13,7 @@ import { root } from './settings.js';
 import { fresh } from './routes/util.js';
 import { record } from './diag.js';
 
-const ROUTES = ['ops', 'findings', 'accounts', 'outreach', 'jobs', 'posts', 'companies', 'people', 'export'];
+const ROUTES = ['desk', 'ops', 'findings', 'accounts', 'outreach', 'jobs', 'posts', 'companies', 'people', 'export'];
 
 export async function handle(req, res, url) {
   const sendJson = (code, obj) => {
@@ -23,7 +23,8 @@ export async function handle(req, res, url) {
   };
   if (url.pathname === '/nav.js') {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(readFileSync(path.join(root, 'src', 'nav.js')));
+    const on = (await fresh('routes/desk.js')).switched();
+    res.end(`window.__deskOn = ${on};\n` + readFileSync(path.join(root, 'src', 'nav.js'), 'utf8'));
     return true;
   }
   const t0 = performance.now();

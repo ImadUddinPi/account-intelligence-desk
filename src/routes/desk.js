@@ -1,0 +1,120 @@
+// Routes: the six pages of the campaign system (docs/design/campaign-system.md): /desk/today, campaigns, deals, companies,
+// signals and system, with their data under /api/desk/. The pages are in src/desk/. Nothing here sends a message.
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { root } from '../settings.js';
+import { fresh, readBody } from './util.js';
+import { unchanged } from './etag.js';
+
+const PAGES = ['today', 'campaigns', 'deals', 'companies', 'signals'];
+const TYPES = { css: 'text/css', js: 'text/javascript', html: 'text/html' };
+/** have the new pages taken over? (data/desk.json { "on": true }; the old ones stay reachable at their addresses for a while) */
+export const switched = () => { try { return !!JSON.parse(readFileSync(path.join(root, 'data', 'desk.json'), 'utf8')).on; } catch { return false; } };
+
+/** work for Claude runs in a process of its own (scripts/morning.js), never in the dashboard's */
+function start(args) {
+  const p = spawn(process.execPath, [path.join(root, 'scripts', 'morning.js'), ...args], { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
+  p.on('error', () => {});
+  p.unref();
+}
+
+export async function handle({ req, res, url, sendJson }) {
+  const p = url.pathname;
+  if (!p.startsWith('/desk') && !p.startsWith('/api/desk/') && p !== '/campaign-labels.js') return false;
+  const view = url.searchParams.get('login') || null;
+  const send = (file, type) => {
+    res.writeHead(200, { 'content-type': `${TYPES[type]}; charset=utf-8`, 'cache-control': 'no-store' });
+    res.end(typeof file === 'string' ? file : readFileSync(file));
+    return true;
+  };
+  const say = (r) => sendJson(r.ok === false ? 400 : 200, r);
+  if (p === '/campaign-labels.js') return send(readFileSync(path.join(root, 'src', 'campaigns', 'labels.js'), 'utf8'), 'js');
+  if (p === '/desk' || p === '/desk/') { res.writeHead(302, { location: '/desk/today' }); res.end(); return true; }
+  // the operations page is the System page, with the new top bar and what the morning run did
+  if (p === '/desk/system') return send(readFileSync(path.join(root, 'src', 'dashboard.html'), 'utf8').replace('<html lang="en">', '<html lang="en" data-desk="system">').replaceAll('Operations</', 'System</'), 'html');
+  const page = p.match(/^\/desk\/([a-z]+)$/)?.[1];
+  if (page && PAGES.includes(page)) return send(readFileSync(path.join(root, 'src', 'desk', `${page}.html`), 'utf8'), 'html');
+  const file = p.match(/^\/desk\/([a-z]+\.(css|js))$/);
+  if (file && existsSync(path.join(root, 'src', 'desk', file[1]))) return send(readFileSync(path.join(root, 'src', 'desk', file[1]), 'utf8'), file[2]);
+
+  // ---- today
+  if (p === '/api/desk/today') return sendJson(200, await (await fresh('campaigns/today.js')).data({ login: view }));
+  if (p === '/api/desk/count') return sendJson(200, await (await fresh('campaigns/today.js')).count({ login: view }));
+  if (p === '/api/desk/decide' && req.method === 'POST') return say(await (await fresh('campaigns/today.js')).decide({ ...(await readBody(req)), login: view }));
+  if (p === '/api/desk/again' && req.method === 'POST') { // a question that was set aside is asked again
+    (await fresh('campaigns/store.js')).bringBack(String((await readBody(req)).id ?? ''));
+    return sendJson(200, { ok: true });
+  }
+  // write, or write again, for one person; the page asks for the result until it is there
+  if (p === '/api/desk/write' && req.method === 'POST') {
+    const b = await readBody(req);
+    if (!/^in\//.test(b.key ?? '')) return sendJson(400, { ok: false, error: 'who is it for?' });
+    start(['--only', b.key, ...(b.reply ? ['--reply'] : []), ...(b.note ? ['--note', String(b.note).slice(0, 400)] : [])]);
+    return sendJson(202, { ok: true, since: new Date().toISOString() });
+  }
+  if (p === '/api/desk/write') {
+    const camp = await fresh('campaigns/store.js');
+    const since = url.searchParams.get('since') ?? '';
+    const m = camp.messagesOf(url.searchParams.get('key') ?? '').find((x) => x.written_at >= since && ['ready', 'blocked'].includes(x.state));
+    const run = (await fresh('campaigns/today.js')).lastRun();
+    return sendJson(200, { ok: true, done: !!m, message: m ?? null, error: !m && run?.only === url.searchParams.get('key') && run.finished_at >= since ? run.errors?.[0] ?? null : null });
+  }
+  // the new pages become the main ones, or not any more. The old ones keep their addresses either way
+  if (p === '/api/desk/switch' && req.method === 'POST') {
+    const { on } = await readBody(req);
+    writeFileSync(path.join(root, 'data', 'desk.json'), JSON.stringify({ on: !!on, at: new Date().toISOString() }, null, 2));
+    return sendJson(200, { ok: true, on: !!on });
+  }
+  if (p === '/api/desk/morning' && req.method === 'POST') { start([]); return sendJson(202, { ok: true }); }
+  if (p === '/api/desk/morning') return sendJson(200, { last: (await fresh('campaigns/today.js')).lastRun(), runs: (await fresh('ai.js')).runs(7), config: (await fresh('campaigns/writer.js')).config(), on: switched() });
+
+  // ---- companies
+  if (p === '/api/desk/companies') {
+    if (await unchanged(req, res, url)) return true;
+    return sendJson(200, await (await fresh('campaigns/companies.js')).list({ login: view }));
+  }
+  if (p === '/api/desk/company' && req.method === 'POST') return say(await (await fresh('campaigns/companies.js')).act({ ...(await readBody(req)), login: view }));
+  if (p === '/api/desk/company') {
+    const c = await (await fresh('campaigns/companies.js')).one(url.searchParams.get('key') ?? '');
+    return c ? sendJson(200, c) : sendJson(404, { error: 'no such company' });
+  }
+  // ---- campaigns
+  if (p === '/api/desk/campaigns' && req.method === 'POST') {
+    const b = await readBody(req);
+    const camp = await fresh('campaigns/store.js');
+    return say(b.state ? camp.setCampaignState(Number(b.id), String(b.state)) : camp.saveCampaign(b));
+  }
+  if (p === '/api/desk/campaigns') return sendJson(200, await (await fresh('campaigns/companies.js')).campaigns());
+  // ---- cold email
+  if (p === '/api/desk/email' && req.method === 'POST') return say(await (await fresh('campaigns/email.js')).refresh());
+  if (p === '/api/desk/email') {
+    const m = await fresh('campaigns/email.js');
+    return sendJson(200, { read_at: m.readAt(), set_up: !!m.project(), list: [...(await m.overlap()).values()].sort((a, b) => String(a.first_on ?? '9').localeCompare(String(b.first_on ?? '9'))) });
+  }
+  if (p === '/desk/skip-for-email.txt') {
+    const f = path.join(root, 'data', 'exports', 'skip-for-email.txt');
+    if (!existsSync(f)) return sendJson(404, { error: 'not written yet' });
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-disposition': 'attachment; filename="skip-for-email.txt"' });
+    res.end(readFileSync(f));
+    return true;
+  }
+  // ---- deals
+  if (p === '/api/desk/deals') return sendJson(200, await (await fresh('campaigns/companies.js')).deals());
+  if (p === '/api/desk/deal' && req.method === 'POST') {
+    const b = await readBody(req);
+    const camp = await fresh('campaigns/store.js');
+    const id = Number(b.id);
+    if (b.action === 'close') return say(camp.closeDeal(id, String(b.outcome), { until: b.until ?? null, why: b.why ? String(b.why).slice(0, 300) : null }));
+    if (b.action === 'reopen') return say(camp.reopenDeal(id));
+    if (b.action === 'open') return say(camp.openDeal(String(b.company_key ?? ''), b.person_key ? String(b.person_key) : null, { from: 'Opened by you' }));
+    return say(camp.saveDeal(id, b));
+  }
+  if (p === '/api/desk/deal') {
+    const d = await (await fresh('campaigns/companies.js')).dealPage(Number(url.searchParams.get('id')));
+    return d ? sendJson(200, d) : sendJson(404, { error: 'no such deal' });
+  }
+  // ---- signals
+  if (p === '/api/desk/signals') return sendJson(200, await (await fresh('campaigns/signals.js')).list({ days: Number(url.searchParams.get('days')) || 14, kind: url.searchParams.get('kind') || null, tier: url.searchParams.get('tier') || null }));
+  return false;
+}

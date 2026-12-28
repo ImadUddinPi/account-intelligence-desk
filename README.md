@@ -15,7 +15,7 @@ flowchart LR
     D --> F[Lookalike prospecting<br/>Clay + model gateway]
     E --> G[Paced invitations<br/>no notes · human timing]
     G --> H[Acceptance tracking]
-    H --> I[Outreach desk<br/>a person writes the message]
+    H --> I[Today<br/>a person sends every message]
     D --> I
 ```
 
@@ -95,7 +95,7 @@ Requires Windows, Node 22.5 or newer (`node:sqlite`), Microsoft Edge stable, and
 npm install
 # in Edge: edge://inspect/#remote-debugging -> tick "Allow remote debugging for this browser instance"
 npm start                      # starts everything; click Allow in Edge   (stop: npm run stop, at logon: npm run autostart:install)
-# dashboard: http://127.0.0.1:9340/    accounts: http://127.0.0.1:9340/accounts
+# the pages you work in: http://127.0.0.1:9340/desk/today
 ```
 
 Search keys (optional) go in `data/secrets.json`, which is git-ignored:
@@ -112,6 +112,8 @@ Pause or resume everything from the dashboard, or `node scripts/pause.js on|off`
 |---|---|
 | `src/` | broker, browser driver, stores, control plane, account intelligence, dashboard pages |
 | `src/accounts/` | pool, tiers, allocator, signal lanes, ICP engine, brief and digest |
+| `src/campaigns/` | campaigns, deals, the one status, the message writer and its marks, the overlap with cold email |
+| `src/desk/` | the pages: Today, Campaigns, Deals, Companies, Signals |
 | `src/control/` | policy, queue, invitation and page allowances |
 | `src/logins/` | several LinkedIn logins: state, worker, who holds a person, first run |
 | `src/tasks/` | the units of browser work (search, read, accept-check, invite) |

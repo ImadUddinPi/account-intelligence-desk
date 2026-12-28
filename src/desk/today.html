@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en" data-desk="today">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/desk/ui.css">
+<style>
+  .labels { display:flex; gap:7px; flex-wrap:wrap; margin-top:9px; }
+  .q { margin-top:12px; padding:14px 16px; display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:6px 18px; align-items:start; } .q p { margin:3px 0 0; } .q .act { margin:0; justify-content:flex-end; }
+  .top { display:flex; gap:12px; justify-content:space-between; padding:14px 14px 0; font-size:12.5px; color:var(--mute); }
+  kbd { font:11.5px Consolas, monospace; border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" id="rail" aria-label="What needs you"></nav>
+  <main class="mid" id="mid"><p class="empty">Loading what needs you.</p></main>
+  <aside class="side" id="side" aria-label="What is known"></aside>
+</div>
+<script type="module">
+import { $, $$, esc, get, post, day, when, plural, inDays, toast, track, outside, company, forLogin } from '/desk/ui.js';
+import { LABELS, labelOf } from '/campaign-labels.js';
+import { paper, onPaper, talk, aside, known, forget, answerOf, edits, editing, busy } from '/desk/parts.js';
+
+let d = null;
+let sel = sessionStorage.getItem('today') || null;
+const idOf = (group, x) => (group === 'decide' ? 'decide' : `${group}:${x.key ?? x.id}`);
+
+const GROUPS = [['reply', 'Replies'], ['first', 'First messages'], ['follow', 'Follow-ups'], ['deals', 'Deals'], ['decide', 'Decide']];
+const items = () => GROUPS.flatMap(([g]) => (g === 'decide' ? (d.decide.length ? [{ g, id: 'decide' }] : []) : d[g].map((x) => ({ g, id: idOf(g, x), x }))));
+const several = () => new Set([...d.reply, ...d.first, ...d.follow].map((x) => x.login)).size > 1;
+const loginName = (id) => d.logins.find((l) => l.id === id)?.label ?? null;
+
+function mark(g, x) {
+  if (busy.has(x.key)) return 'writing';
+  if (g === 'reply') return x.unlabelled ? when(x.reply?.at) : 'to answer';
+  if (g === 'deals') return x.next_on ? when(x.next_on) : 'no next step';
+  if (x.q === 'later') return `from ${day(x.planned_for)}`;
+  if (!x.draft || x.draft.older) return 'not written yet';
+  return x.draft.ready ? `<span class="num">${x.draft.score}</span>` : '<span class="warn">needs your words</span>';
+}
+function rail() {
+  const list = GROUPS.map(([g, name]) => {
+    const l = d[g];
+    if (!l.length) return '';
+    const rows = g === 'decide'
+      ? `<button class="it" data-go="decide" aria-current="${sel === 'decide'}"><div><b>${plural(l.length, 'question')}</b></div><div class="mu sm">A yes or no each, with a recommendation</div></button>`
+      : l.map((x) => `<button class="it" data-go="${esc(idOf(g, x))}" aria-current="${sel === idOf(g, x)}"><div><b class="cut">${esc(x.name ?? x.company)}</b><span class="r mu">${mark(g, x)}</span></div><div class="mu sm"><span class="cut">${esc(g === 'deals' ? x.next_text ?? x.step_name : x.company ?? '')}</span>${several() && x.login ? `<span class="r">${esc(loginName(x.login))}</span>` : ''}</div></button>`).join('');
+    return `<h2>${name} <span>${l.length}</span></h2>${rows}`;
+  }).join('');
+  const m = d.writer.last?.morning ?? d.writer.last;
+  const fold = (title, l, row) => (l.length ? `<details><summary>${title}</summary><ul class="list">${l.map(row).join('')}</ul></details>` : '');
+  $('#rail').innerHTML = `<div class="top"><span>${m?.finished_at ? `Prepared ${when(m.finished_at)}` : 'Not prepared yet'}</span><span>${d.queue.sentToday} of ${d.queue.perDay} sent today</span></div>${list || '<p class="empty" style="padding:20px 14px">Nothing needs you now. New replies and acceptances appear here by themselves.</p>'}`
+    + fold(`${plural(d.pasted.length, 'message')} in a chat box, not seen as sent`, d.pasted, (x) => `<li><b>${esc(x.name)}</b>, ${esc(x.company)}<div class="act" style="margin-top:4px"><button class="b small" data-do="sent" data-key="${esc(x.key)}">I sent it</button><button class="b small" data-do="unpaste" data-key="${esc(x.key)}">Not sent</button></div></li>`)
+    + fold(`${plural(d.waiting.length, 'person', 'people')} written to, no answer yet`, d.waiting, (x) => `<li>${esc(x.name)}, ${company(x.company_key, x.company)}<div class="mu sm">Written to ${when(x.last_sent_at)}. ${x.step < 3 ? `Next message ${when(x.next_due_at)}` : `Closes ${when(x.next_due_at)}`}</div></li>`)
+    + fold(`${plural(d.quiet.length, 'conversation')} quiet since your answer`, d.quiet, (x) => `<li><b>${esc(x.name)}</b>, ${company(x.company_key, x.company)}<div class="mu sm">You answered ${when(x.answered_at)}</div><div class="act" style="margin-top:4px"><button class="b small" data-do="interested" data-key="${esc(x.key)}">Open a deal</button><button class="b small" data-do="notnow" data-key="${esc(x.key)}">Later, in 60 days</button></div></li>`)
+    + fold(`${plural(d.aside.length, 'question')} set aside`, d.aside, (q) => `<li>${esc(q.title)}<div class="act" style="margin-top:4px"><button class="b small" data-again="${esc(q.id)}">Ask again</button></div></li>`);
+}
+
+const head = (x) => `<h1>${x.profile ? outside(x.profile, x.name) : esc(x.name)}</h1><p class="mu" style="margin:3px 0 0">${esc(x.title)}</p><p style="margin:3px 0 0">${company(x.company_key, x.company)}</p>${track(x.where)}`;
+const slip = (x) => [x.lock ? `<p class="note bad" style="margin-top:14px">${esc(x.lock.text)}</p>` : '', x.flags?.length ? `<p class="note" style="margin-top:14px">${x.flags.map(esc).join('. ')}</p>` : '', x.email ? `<p class="note" style="margin-top:14px">Cold email also has this company${x.email.first_on ? `, from ${day(x.email.first_on)}` : ''}. ${x.email.side === 'linkedin' ? 'LinkedIn keeps it: take it out of the email upload.' : 'Email keeps it.'}</p>` : ''].join('');
+function labels(x) {
+  const s = x.reply?.suggested;
+  const pick = labelOf(s?.label)?.id;
+  return `<h2 style="margin-top:22px">What kind of reply is this?</h2>${s ? `<p class="mu" style="margin:4px 0 0">Looks like <b>${esc(labelOf(s.label)?.name)}</b>${s.sure === false ? ', but not surely' : ''}. ${esc(s.why ?? '')}</p>` : ''}
+    <div class="labels">${LABELS.map((l) => `<button class="b ${l.id === pick ? 'pick' : ''}" data-label="${l.id}" title="${esc(l.does)}">${l.name}</button>`).join('')}</div><div id="more" class="act" hidden></div>`;
+}
+function main() {
+  const at = items().find((i) => i.id === sel);
+  const box = $('#mid');
+  if (!at) { box.innerHTML = `<h1>${d.waiting.length ? 'Nothing needs you now' : 'Nothing here yet'}</h1><p class="empty">${d.waiting.length ? `${plural(d.waiting.length, 'person', 'people')} have a message from you and have not answered. New replies and acceptances appear here by themselves.` : 'When somebody accepts an invitation, their message is written and waits here.'}</p>`; $('#side').innerHTML = ''; return; }
+  const { g, x } = at;
+  if (g === 'decide') return decide(box);
+  if (g === 'deals') {
+    box.innerHTML = `<h1>${company(x.company_key, x.company)}</h1><p class="mu" style="margin:3px 0 0">${esc(x.person ?? '')}, ${esc(x.step_name.toLowerCase())}</p><div class="sheet paper"><h2>${esc(x.next_text ?? 'No next step planned')}</h2><p class="mu" style="margin:4px 0 0">${x.next_on ? `Planned for ${when(x.next_on)}` : 'Every open deal needs one, so it is not forgotten.'}</p><div class="act"><a class="b main" href="${forLogin(`/desk/deals?id=${x.id}`)}">Open the deal page</a></div></div>`;
+    return side(x);
+  }
+  if (g === 'reply') {
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}${x.unlabelled ? labels(x) : ''}<h2 style="margin-top:24px">Your answer</h2>${x.unlabelled ? '<p class="mu sm" style="margin:2px 0 0">Say first what kind of reply it is. Then the chat opens for the answer.</p>' : ''}${paper(x.key, x.answer, { reply: true, lint: d.lint, off: x.unlabelled })}`;
+    return side(x);
+  }
+  const m = message(at);
+  const what = { 1: 'First message', 2: 'Follow-up', 3: 'Last note' }[x.next_step] ?? 'Message';
+  const due = x.q === 'later' ? `Today's number is reached. Planned for ${day(x.planned_for)}` : x.overdue ? `Due since ${when(x.due_at)}` : x.due_at ? `Due ${when(x.due_at)}` : '';
+  box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<div class="row" style="margin-top:22px"><h2>${what}</h2><span class="mu sm">${[due, x.send_after ? `outside their working hours until ${new Date(x.send_after).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : '', d.logins.length > 1 && x.login ? `goes from ${loginName(x.login)}` : ''].filter(Boolean).map(esc).join(', ')}</span></div>${paper(x.key, m, { step: x.next_step, lint: d.lint })}${x.draft?.older ? `<details style="margin-top:14px"><summary>An older wording is on file, for reference</summary><p class="mu">${esc(x.draft.text)}</p></details>` : ''}`;
+  side(x);
+}
+/** what is written for the one that is open: the message, or the answer to their reply */
+const message = ({ g, x }) => (g === 'reply' ? answerOf(x.answer) : x.draft && !x.draft.older ? { ...x.draft, state: x.draft.ready ? 'ready' : 'blocked', why: x.draft.checks.find((c) => c.level === 'bad')?.msg } : null);
+function decide(box) {
+  box.innerHTML = `<h1>Decide</h1><p class="mu" style="margin:4px 0 0">After five working days without an answer a question is set aside. It stays at the bottom of the list on the left.</p>${d.decide.map((q) => `<div class="sheet q" data-q="${esc(q.id)}"><div><h2>${q.company_key && q.kind === 'company' ? company(q.company_key, q.title) : esc(q.title)}</h2><p>${esc(q.text ?? '')}</p>${q.because ? `<p class="mu">${esc(q.because)}.</p>` : ''}<p class="sm">${[q.profile ? outside(q.profile, `${q.person}'s profile`) : '', q.link ? outside(q.link, q.kind === 'referral' ? 'Search for them' : 'Their website') : '', q.kind === 'company' && q.person ? `${esc(q.person)} has accepted and waits` : ''].filter(Boolean).join(', ')}</p></div>
+    <div class="act">${q.options ? q.options.map((o) => `<button class="b" data-answer="${esc(o.key)}">${esc(o.label)}</button>`).join('') : q.kind === 'overlap' ? `<a class="b" href="${forLogin('/outreach')}">Choose</a>` : ['referral', 'left'].includes(q.kind) ? '<button class="b" data-answer="done">Done</button>' : `<button class="b ${q.recommend === 'yes' ? 'pick' : ''}" data-answer="yes">${esc(q.yes)}</button><button class="b ${q.recommend === 'no' ? 'pick' : ''}" data-answer="no">${esc(q.no)}</button>`}</div></div>`).join('')}`;
+  $('#side').innerHTML = `<section><h3>How this works</h3><p style="margin:0">The outlined button is the recommendation. A yes puts the person back in the list with a message. A no closes that person or company, and the next one gets the turn.</p></section>`;
+}
+
+async function side(x) {
+  const el = $('#side');
+  if (!x.company_key) return void (el.innerHTML = '');
+  const id = sel;
+  const c = await known(x.company_key);
+  if (id !== sel) return; // another one was opened meanwhile
+  const m = current()?.g === 'deals' ? null : message(current());
+  el.innerHTML = aside(c, m?.facts ?? m?.claims ?? []);
+}
+
+const draw = () => { rail(); main(); };
+async function load({ keep = true } = {}) {
+  const before = d ? items().findIndex((i) => i.id === sel) : -1;
+  const y = $('#mid').scrollTop;
+  const n = await get('/api/desk/today').catch(() => null);
+  if (!n) return toast('The desk does not answer. Is the system running?');
+  d = n;
+  const list = items();
+  if (!list.some((i) => i.id === sel)) sel = list[Math.min(Math.max(0, before), list.length - 1)]?.id ?? null; // what was here is done: the next one
+  draw();
+  if (keep) $('#mid').scrollTop = y;
+}
+const go = (id) => { sel = id; sessionStorage.setItem('today', id); draw(); $('#mid').scrollTop = 0; };
+const current = () => items().find((i) => i.id === sel);
+const DONE = { sent: 'Written down as sent', answered: 'Written down as answered', snooze: 'Back in three working days', wrongperson: 'The next person there gets the turn', skip: 'Skipped. The next person there gets the turn', dnc: 'Never contacted again', unpaste: 'Back in the list', interested: 'Deal page opened', question: 'Stays here until you have answered', notnow: 'Comes back later', ooo: 'Waits until they are back', notinterested: 'Closed as Lost', referral: 'Their colleague is in Decide' };
+
+async function act(key, action, extra = {}) {
+  let r = await post('/api/outreach/act', { key, action, ...extra });
+  if (r.held && !['other_login', 'contested'].includes(r.hold?.code) && action === 'sent' && confirm(`On hold: ${r.hold.text}.\n\nDid it already go out? OK writes it down anyway.`)) r = await post('/api/outreach/act', { key, action, ...extra, force: true });
+  if (!r.ok) { toast(r.error ?? 'It was not saved'); return load(); }
+  edits.delete(key); editing.delete(key);
+  const back = async () => { const u = await post('/api/outreach/act', { key, action: 'undo' }); toast(u.ok ? 'Taken back' : u.error); await load(); };
+  toast(DONE[action] ?? 'Saved', { undo: back });
+  if (action === 'interested' && r.deal) { sessionStorage.setItem('dealOpened', key); location.href = forLogin(`/desk/deals?id=${r.deal}`); return; }
+  load();
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  const at = current();
+  const x = at?.x;
+  if (b.dataset.go) return go(b.dataset.go);
+  if (b.dataset.again) { await post('/api/desk/again', { id: b.dataset.again }); return load(); }
+  if (b.dataset.answer !== undefined) {
+    const id = b.closest('[data-q]').dataset.q;
+    b.closest('.q').style.opacity = .45;
+    const r = await post('/api/desk/decide', { id, answer: b.dataset.answer });
+    toast(r.ok ? 'Decided' : r.error ?? 'It was not saved', r.ok && /^(works|company):/.test(id) ? { undo: async () => { const u = await post('/api/desk/decide', { id, answer: 'undo' }); toast(u.ok ? 'Taken back' : u.error); load(); } } : {});
+    return load();
+  }
+  if (b.dataset.label) {
+    const l = labelOf(b.dataset.label);
+    const s = x.reply?.suggested;
+    if (!l.asks) return act(x.key, l.act);
+    const box = $('#more');
+    box.hidden = false;
+    box.innerHTML = l.asks === 'name' ? `<input type="text" id="val" placeholder="Who did they name? Leave empty if nobody" value="${esc(s?.name ?? '')}" class="grow"><button class="b main" data-ok="${l.id}">Save</button>` : `<label class="f">${l.asks === 'back' ? 'When are they back?' : 'Write to them again on'}<input type="date" id="val" min="${inDays(1)}" value="${esc(s?.date ?? (l.asks === 'back' ? '' : inDays(60)))}"></label><button class="b main" data-ok="${l.id}" style="align-self:end">Save</button>`;
+    return $('#val').focus();
+  }
+  if (b.dataset.ok) {
+    const l = labelOf(b.dataset.ok);
+    const v = $('#val').value.trim();
+    if (l.asks === 'back' && !v) return toast('Pick the day they are back');
+    return l.asks === 'name' ? act(x.key, v ? 'referral' : l.act, v ? { name: v } : {}) : act(x.key, l.act, { until: v });
+  }
+  const key = b.dataset.key ?? x?.key;
+  if (x && !b.dataset.key && at.g !== 'deals' && (await onPaper(b, { key, name: x.name, m: message(at), reply: at.g === 'reply', offline: d.reader?.offline, draw, load, act, chat: { next_step: at.g === 'reply' ? (x.step ?? 0) + 1 : x.next_step, why: x.why, account: x.account, role: x.role } }))) return;
+  if (b.dataset.do) return act(key, b.dataset.do);
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'text') edits.set(current().x.key, e.target.value); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'wish' && e.key === 'Enter') return $('[data-go-write]').click();
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const list = items(); const i = list.findIndex((x) => x.id === sel);
+  if (e.key === 'j' && list[i + 1]) go(list[i + 1].id);
+  if (e.key === 'k' && list[i - 1]) go(list[i - 1].id);
+  if (e.key === 'o') $('.paper [data-send]')?.click();
+  if (e.key === 's') $('.paper [data-do="sent"], .paper [data-do="answered"]')?.click();
+  if (e.key === 'e') { $('.paper [data-edit]')?.click(); e.preventDefault(); }
+});
+addEventListener('desk:reload', () => { forget(); load(); });
+await load({ keep: false });
+setInterval(() => { if (!document.hidden && !editing.size && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && !document.querySelector('.evcard:not([hidden])')) load(); }, 60000);
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

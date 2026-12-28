@@ -69,6 +69,16 @@
     <div id="logins" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px"></div>
   </section>
 
+  <!-- on the System page only: what the morning preparation did (scripts/morning.js) and the way to the old pages -->
+  <section class="card wide" id="morning" hidden>
+    <h2>Morning preparation <span id="mWhen" class="r mute"></span></h2>
+    <div id="mText"></div>
+    <div class="act" style="margin-top:10px"><button id="mNow" class="primary">Prepare now</button><span class="mute">Sorts replies, writes and marks the messages that are due, and reads the cold-email lists. Nothing is sent.</span></div>
+    <details style="margin-top:10px"><summary>What Claude was asked in the last 7 days</summary><div id="mRuns" style="margin-top:6px"></div></details>
+    <p style="margin:12px 0 0"><button id="mSwitch">…</button> <span class="mute" id="mSwitchNote"></span></p>
+    <p class="mute" style="margin:10px 0 0">Pages from before: <a href="/accounts">Accounts</a>, <a href="/campaign">Campaign</a>, <a href="/outreach">Outreach</a>, <a href="/people">People</a>, <a href="/companies">Companies</a></p>
+  </section>
+
   <section class="card">
     <h2>Step in <span id="whose" class="r mute"></span></h2>
     <div class="act">
@@ -137,6 +147,26 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+if (document.documentElement.dataset.desk === 'system') {
+  $('morning').hidden = false;
+  const show = async () => {
+    const m = await (await fetch('/api/desk/morning')).json();
+    const r = m.last?.morning ?? m.last;
+    $('mWhen').textContent = r?.finished_at ? new Date(r.finished_at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not run yet';
+    $('mText').innerHTML = r ? `${r.ready} messages ready, ${r.needs_you} need your words, ${r.replies} replies sorted, ${r.researched} companies looked up${r.email?.ok ? `, ${r.email.ours} companies also in cold email` : ''}.${r.errors?.length ? `<div class="fail">${r.errors.map(esc).join('<br>')}</div>` : ''}` : 'It runs each working day at 08:00, and through the day when somebody new accepts.';
+    $('mRuns').innerHTML = m.runs.map((x) => `<div class="row"><span class="mute">${esc(x.day)}</span><div class="grow">${esc(x.what)}</div><span>${x.n} times${x.n - x.ok ? `, <span class="fail">${x.n - x.ok} failed</span>` : ''}</span><span class="mute">${esc(x.model)}, ${Math.round((x.tokens_in + x.tokens_out) / 1000)}k tokens</span></div>`).join('') || '<span class="mute">Nothing yet.</span>';
+  };
+  const sw = async (on) => {
+    const r = on === undefined ? await (await fetch('/api/desk/morning')).json() : await (await fetch('/api/desk/switch', { method: 'POST', body: JSON.stringify({ on }) })).json();
+    $('mSwitch').textContent = r.on ? 'Go back to the old pages' : 'Make the new pages the main ones';
+    $('mSwitchNote').textContent = r.on ? 'The new pages are the main ones.' : 'The dashboard still opens on the old pages.';
+    $('mSwitch').onclick = () => sw(!r.on).then(() => location.reload());
+  };
+  sw();
+  show();
+  setInterval(() => !document.hidden && show(), 20000);
+  $('mNow').onclick = async () => { $('mNow').disabled = true; await fetch('/api/desk/morning', { method: 'POST' }); setTimeout(() => { $('mNow').disabled = false; show(); }, 5000); };
+}
 const viewLogin = new URLSearchParams(location.search).get('login') || null; // chosen in the top bar; none = all
 const withLogin = (u) => (viewLogin ? `${u}${u.includes('?') ? '&' : '?'}login=${encodeURIComponent(viewLogin)}` : u);
 const post = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(body ?? {}) }).then((r) => r.json()).catch(() => ({}));
@@ -232,22 +262,23 @@ async function refreshOps() {
 
   // what needs the owner, before the machine's own state
   const T = O.today && !O.today.error ? O.today : null;
+  const D = document.documentElement.dataset.desk ? (() => '/desk/today') : (h) => h; // on the System page everything to do is on Today
   const need = T ? [[T.reply, T.reply === 1 ? 'reply to answer' : 'replies to answer', '/outreach'], [T.send, T.send === 1 ? 'message ready to send' : 'messages ready to send', '/campaign'], [T.approve, T.approve === 1 ? 'message to read and approve' : 'messages to read and approve', '/campaign'], [O.overlaps, O.overlaps === 1 ? 'overlap between logins' : 'overlaps between logins', '/outreach']].filter((x) => x[0]) : [];
-  $('todo').innerHTML = !T ? '' : (need.map(([n, t, h]) => `<a href="${h}"><b>${n}</b> ${t}</a>`).join('') || '<span>Nothing needs you right now.</span>') + `<span class="mute">${T.sentToday} of ${T.perDay} messages sent today, ${T.waiting} waiting for an answer</span>`;
+  $('todo').innerHTML = !T ? '' : (need.map(([n, t, h]) => `<a href="${D(h)}"><b>${n}</b> ${t}</a>`).join('') || '<span>Nothing needs you right now.</span>') + `<span class="mute">${T.sentToday} of ${T.perDay} messages sent today, ${T.waiting} waiting for an answer</span>`;
 
   // invitations
   const I = O.invitations;
   const target = Math.min(I.caps.fill ?? I.caps.day, I.caps.day);
   $('invStats').innerHTML = `<div><div class="big">${I.today}<span class="mute"> / ${target}</span></div><div class="mute">sent today</div></div>
     <div><div class="big">${I.week}<span class="mute"> / ${I.caps.week}</span></div><div class="mute">last 7 days</div></div>
-    <div><div class="big">${I.planned.length}</div><div class="mute">planned (random)</div></div>
+    <div><div class="big">${I.planned.length}</div><div class="mute">planned</div></div>
     <div><div class="big">${I.waiting.network ?? 0}</div><div class="mute">approved waiting${I.networkPlan != null ? ` · plan ${I.networkPlan}/day` : ''}</div></div>
     ${O.acceptance && !O.acceptance.error ? `<div><div class="big">${O.acceptance.accepted}</div><div class="mute">accepted · ${O.acceptance.pending} pending · ${O.acceptance.notAccepted} not · ${O.acceptance.unknown} unknown · ${O.acceptance.rate != null ? `${O.acceptance.rate}% of ${O.acceptance.decided} answered` : 'no rate until a complete read of your connections'} · ${O.acceptance.due} due a check</div></div>` : ''}
     ${O.coverage?.byStage ? `<div><div class="big"><a href="/accounts">${O.coverage.byStage.slice(4).reduce((a, b) => a + b, 0)}</a><span class="mute"> / ${O.coverage.accounts}</span></div><div class="mute" title="${esc(O.coverage.stages.map((s, i) => `${s}: ${O.coverage.byStage[i]}`).join(' · '))}">accounts at least partially covered · ${O.coverage.byStage[5] ?? 0} covered</div></div>` : ''}
     ${O.coverage?.focus?.total ? `<div><div class="big"><a href="/accounts">${O.coverage.focus.byStage.slice(4).reduce((a, b) => a + b, 0)}</a><span class="mute"> / ${O.coverage.focus.total}</span></div><div class="mute" title="${esc(O.coverage.stages.map((s, i) => `${s}: ${O.coverage.focus.byStage[i]}`).join(' · '))}">Focus at least partially covered · ${O.coverage.focus.approved} approved · ${O.coverage.focus.byStage.slice(2).reduce((a, b) => a + b, 0)} touched${O.coverage.focus.today ? `<br>today's invitations: Focus ${O.coverage.focus.today.focus} · Watch ${O.coverage.focus.today.watch} · Explore ${O.coverage.focus.today.explore} · other ${O.coverage.focus.today.other}` : ''}</div></div>` : ''}
     ${O.outreach?.funnel ? `<div><div class="big"><a href="/outreach">${O.outreach.toMessage}</a></div><div class="mute">to message · ${O.outreach.funnel.replied} replied</div></div>` : ''}`;
   $('invGuard').textContent = O.connectLimit ? `LinkedIn limit until ${hm(O.connectLimit.until)}` : I.guard ?? '';
-  const src = (s) => `<span class="tag ${s === 'fill' ? 'fill' : ''}">${esc(s === 'fill' ? 'random' : s === 'network' ? 'approved' : s)}</span>`;
+  const src = (s) => `<span class="tag ${s === 'fill' ? 'fill' : ''}">${esc(s === 'fill' ? 'planned' : s === 'network' ? 'approved' : s)}</span>`;
   const rows = [
     ...I.sent.map((r) => `<span class="t">${hm(r.at)}</span><span>${esc(r.name ?? r.person_key)} <span class="mute">${esc(r.state)}</span></span>${src(r.source)}`),
     ...I.planned.map((r) => `<span class="t">${hm(r.at)}</span><span class="plan">${esc(r.name ?? r.person_key)} <span class="mute">planned</span></span>${src(r.source)}`),
