@@ -470,46 +470,19 @@ export async function list({ login = null } = {}) {
       const quiet = kept.get(k) && t - new Date(kept.get(k)).getTime() < (c.colleagueReviewDays ?? 14) * DAYMS;
       if (others.length && !quiet) paused.push({ account_key: k, account: acc.get(x.key).a.name, by: x.name, at: x.at, n: others.length, names: others.slice(0, 4).map((y) => y.person.name) });
     }
-    // one conversation per account; the champion first; the decision-maker after 4 business days without an answer
-    const live = (x) => x.stage === 'waiting' || (x.stage === 'to_message' && (x.step > 0 || x.pasted_at));
-    const waitingChampion = (x) => x.stage === 'to_message' && x.step === 0 && x.account.slot === 'CH' && x.connected && x.audience === 'events' && x.affiliation !== 'other';
-    for (const list of byCo.values()) {
-      for (const row of list.filter((x) => x.stage === 'to_message' && x.step === 0 && !x.pasted_at)) {
-        const others = list.filter((x) => x !== row);
-        const open = others.find(live);
-        if (open) {
-          const quiet4 = open.last_sent_at && addBusinessDays(new Date(open.last_sent_at), 4) <= new Date();
-          if (!(row.account.slot === 'DM' && open.account.slot !== 'DM' && quiet4))
-            turns.set(row.key, `one conversation per account: ${open.person.name ?? open.key} was messaged ${String(open.last_sent_at ?? open.pasted_at ?? '').slice(0, 10)}${row.account.slot === 'DM' ? ' (the decision-maker follows after 4 business days without a reply)' : ''}`);
-        } else if (row.account.slot === 'DM' && others.some(waitingChampion)) {
-          turns.set(row.key, `champion first: ${others.find(waitingChampion).person.name} gets the first message at this account`);
-        }
-      }
+    // one person at a time (accounts/turn.js): everybody else at the account waits
+    const { whyWait } = await fresh('accounts/allocator.js');
+    for (const a of r.accounts) for (const row of byCo.get(a.company_key) ?? []) {
+      if (row.stage !== 'to_message' || row.pasted_at || !a.turn || a.turn.person?.person_key === row.key) continue;
+      turns.set(row.key, a.turn.person ? whyWait(a.turn) : a.turn.why);
     }
-    // one open contact per role: colleagues who would get the same kind of message are written to one at a time,
-    // in the ladder's order (confirmed first, then slot, then score)
-    const SLOT = { DM: 0, CH: 1, IN: 2, CO: 3 };
-    for (const list of byCo.values()) {
-      const open = list.filter((x) => x.stage === 'to_message' && x.step === 0 && x.audience === 'events' && x.affiliation !== 'other')
-        .sort((a, b) => b.connected - a.connected || (SLOT[a.account.slot] ?? 9) - (SLOT[b.account.slot] ?? 9) || (b.person.score ?? 0) - (a.person.score ?? 0));
-      const first = new Map();
-      for (const row of open) {
-        row.turn = 0;
-        const f = first.get(row.role);
-        if (!f) first.set(row.role, { row, n: 1 });
-        else {
-          row.turn = f.n++;
-          if (!turns.has(row.key)) turns.set(row.key, `after ${f.row.person.name ?? f.row.key} replies, or ${c.closeAfterBusinessDays ?? 7} business days: they get the same kind of message`);
-        }
-      }
-    }
-    // monthly cap (Ramp-style guardrail): only a share of the Focus accounts is opened each calendar month
+    // an optional monthly cap: only a share of the Focus accounts is opened each calendar month (cadence.monthlyAccountCapPct)
     const focus = r.accounts.filter((a) => a.tier === 'focus').length;
-    const pct = c.monthlyAccountCapPct ?? 40;
-    const cap = Math.max(1, Math.round((focus * pct) / 100));
+    const pct = c.monthlyAccountCapPct ?? null;
+    const cap = pct == null ? Infinity : Math.max(1, Math.round((focus * pct) / 100));
     const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
     for (const e of db.prepare(`SELECT person_key FROM outreach_events WHERE kind = 'sent' AND channel = 'linkedin' AND step = 1 AND at >= ?`).all(monthStart)) if (acc.get(e.person_key)) opened.add(acc.get(e.person_key).a.company_key);
-    capInfo = { focus, pct, cap, opened: opened.size };
+    capInfo = { focus, pct, cap: pct == null ? null : cap, opened: opened.size };
     if (opened.size >= cap) capText = `monthly cap: ${opened.size} of ${focus} Focus accounts already opened this month (limit ${cap}, ${pct}%)`;
   } catch (e) {
     capInfo = null; // accounts not available: no hand-off rules

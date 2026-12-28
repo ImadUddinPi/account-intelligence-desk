@@ -163,7 +163,7 @@ function attention(a) {
   const old = a.people.filter((p) => p.state === 'pending' && p.invited_at && Date.now() - new Date(p.invited_at) > 14 * 864e5).length;
   if (old) out.push(`${old} invitation(s) pending over 14 days (unanswered at 21)`);
   if (a.tier === 'focus' && a.stage < 4 && a.days_since_touch != null && a.days_since_touch > 10) out.push(`stalled: no touch for ${a.days_since_touch} days`);
-  if (a.tier === 'focus' && /nobody left|no one fits/.test(a.next.waits ?? '')) out.push('nobody left to invite: find more people');
+  if (a.tier === 'focus' && a.next.kind === 'map') out.push('nobody to invite: find more people');
   if (a.tier === 'focus' && a.decision !== 'approved' && a.decision !== 'rejected') out.push('not approved yet');
   return out;
 }
