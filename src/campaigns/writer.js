@@ -215,6 +215,12 @@ export async function write(row, { kind = null, say = () => {}, note = null } = 
   const facts = (d) => d.uses.map((u) => pack.facts.find((f) => f.id === u)).filter(Boolean);
   const alts = all.filter((d) => d !== best && d.score != null && !d.wrong.length && d.score >= c.pass - 8).slice(0, 3).map((d) => ({ text: d.text, score: d.score, reason: d.reason, pattern: d.pattern, points: d.points, facts: facts(d), uses: d.uses }));
   const last = row.history.filter((e) => e.kind === 'replied').at(-1);
+  // a message that would do is not replaced by one that would not, unless the owner asked for something in particular
+  const had = KINDS[k].talk ? last && camp.replyFor(last.id) : camp.messageFor(row.key, step, row.cycle ?? 1);
+  if (!ok && !note && had?.state === 'ready' && had.pattern !== 'answer') {
+    say(`${row.person.name}: ${KINDS[k].name.toLowerCase()}, nothing better than the one that is there (${best.score ?? 'no marks'} against ${had.score})`);
+    return { ok: true, kept: true, id: had.id, kind: k, score: had.score, text: had.text, why: best.wrong_text };
+  }
   const id = camp.saveMessage({
     person_key: row.key, company_key: pack.company.key, cycle: row.cycle ?? 1, step: KINDS[k].talk ? null : step, kind: KINDS[k].talk ? 'reply' : k, pattern: KINDS[k].talk ? k : best.pattern, text: best.text, uses: best.uses, facts: facts(best), ours: best.ours.filter((o) => best.text.includes(o.part)),
     score: best.score ?? null, points: best.points ?? [], must: best.must, reason: best.reason, alts, state: ok ? 'ready' : 'blocked', why: ok ? null : best.wrong_text.slice(0, 600), tries: Math.max(...all.map((d) => d.round)), model: c.writer, for_event: KINDS[k].talk ? last?.id ?? null : null, way: both ? pack.way : null,
