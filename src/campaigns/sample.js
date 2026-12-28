@@ -151,7 +151,9 @@ async function finish(key, { show, facts, rows, gap, say }) {
   for (const c of gap?.companies ?? []) if (!named.has(c.name.toLowerCase())) rest.push({ name: c.name, sells: '', site: null, reason: null, seen_at: c.seen_at.map((s) => ({ at: s.rival, url: s.url })) });
   for (const r of [...top, ...rest]) delete r.excerpt; // read again when it is built again
   const out = { company_key: key, slug: slugOf(key), show, built_at: new Date().toISOString(), rivals: gap?.rivals ?? [], own_read: gap?.own_read ?? false, top, rest, n: top.length + rest.length };
+  const before = sampleOf(key)?.n;
   writeFileSync(fileOf(key), JSON.stringify(out, null, 2) + '\n');
+  if (before && before !== out.n && (await fresh('campaigns/store.js')).dropNaming(key, before)) say(`${show}: a message that named ${before} companies is written again`);
   say(`${show}: the sample is ready, ${out.n} companies, ${top.length} to start with`);
   return { ok: true, n: out.n, top: top.length };
 }

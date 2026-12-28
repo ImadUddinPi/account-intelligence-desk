@@ -259,6 +259,12 @@ export function saveMessage(m) {
       m.person_key, m.company_key ?? null, m.cycle ?? 1, m.step ?? null, m.kind, m.pattern ?? null, m.text ?? null, JSON.stringify(m.uses ?? []), JSON.stringify(m.facts ?? []), JSON.stringify(m.ours ?? []), m.score ?? null, JSON.stringify(m.points ?? []), JSON.stringify(m.must ?? []), m.state, m.why ?? null, m.tries ?? 1, m.model ?? null, now(), m.for_event ?? null, m.reason ?? null, JSON.stringify(m.alts ?? []), m.way ?? null).lastInsertRowid);
   });
 }
+/** the list for a company has a new length: a message that names the old one no longer fits the file and is written again */
+export function dropNaming(company_key, n) {
+  const old = db.prepare("SELECT id, text FROM messages WHERE company_key = ? AND state = 'ready'").all(company_key).filter((m) => new RegExp(`\\b${Number(n)}\\b`).test(m.text ?? ''));
+  for (const m of old) db.prepare("UPDATE messages SET state = 'dropped', why = 'the list has changed' WHERE id = ?").run(m.id);
+  return old.length;
+}
 /** does this text offer the list? */
 export const offers = (t) => /\b(?:want|send|would you like|shall i|should i|can i)\b[^.?!]{0,40}\b(?:list|it|them|names|those)\b[^.?!]{0,40}\?|\b(?:the|my|this) list\b[^.?!]{0,60}\?|\bshould it go to you\b/i.test(String(t ?? ''));
 /** enough people per kind to read the count, and the difference in "wanted the list" that counts as clear */

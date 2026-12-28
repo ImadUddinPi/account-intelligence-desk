@@ -54,8 +54,11 @@ A message that passed is not replaced by a rewrite that did not.
 What we promise is companies *with a reason to say yes now*, so a bare list of names is not enough. `src/campaigns/sample.js` builds it:
 1. With a list from comparable shows: the first 24 companies are looked up one by one. Without one: companies are searched for in four corners
    that fit the show.
-2. Every reason has a date and a page. A program opens the page and looks for the exact words. Not found, not used.
-3. The five to start with get why now, the job title that usually decides, and the first line we would send.
+2. Every reason has a page and a date the page itself shows (`src/accounts/page-date.js`: its code, its address, or a date next to the words).
+   A program looks for the exact words; then a second reader compares our sentence with the page, puts it right or throws it out. A date from
+   a search result is not proof. An audit on 2026-12-28 found that 19 of 54 months had not been proven before this rule.
+3. The five to start with get why now, the job title that usually decides, and the first line we would send. No two of the five ask
+   the same thing. The five are compared with their pages once more, and a line that still goes beyond its page is left out.
 4. The deal page shows it, builds it for any show, and saves a spreadsheet to send.
 
 It is built before it is asked for: one per run, open deals first, then running talks, then people about to get a follow-up. After 45 days
