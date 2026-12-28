@@ -124,10 +124,12 @@ export async function build(key, { show: wanted = null, say = () => {} } = {}) {
     const plan = await ask({
       what: 'planning a sample', model: 'sonnet', web: true, timeoutMs: 240000,
       system: `You plan where to look for sponsors and exhibitors for a show. ${RULES}`,
-      prompt: `The show: ${show}${copy?.name && copy.name !== show ? `, organised by ${copy.name}` : ''}. ${about}\n\nFirst find out who comes to it and what they buy. Then name four different corners to look for companies in, each one sentence: which kind of company, which region, and which sort of news would mean they want this audience now. about: two sentences on the show and its audience, for somebody who has never heard of it.`,
+      prompt: `The show: ${show}${copy?.name && copy.name !== show ? `, organised by ${copy.name}` : ''}. ${about}\n\nFirst find out who comes to it and what they buy. Then name seven different corners to look for companies in, each one sentence: which kind of company, which region, and which sort of news would mean they want this audience now. about: two sentences on the show and its audience, for somebody who has never heard of it.`,
       schema: S({ about: T, corners: L(T) }),
     });
-    found = (await Promise.all(plan.corners.slice(0, 4).map((a) => search(a, show, `${plan.about} ${about}`).catch((e) => { say(`${show}: one search did not work (${e.message.split('\n')[0]})`); return []; })))).flat();
+    found = [];
+    const corners = plan.corners.slice(0, 7);
+    await Promise.all([0, 1, 2, 3].map(async () => { while (corners.length) found.push(...await search(corners.shift(), show, `${plan.about} ${about}`).catch((e) => { say(`${show}: one search did not work (${e.message.split('\n')[0]})`); return []; })); }));
   }
   const once = new Map();
   for (const c of found) if (c.name && !once.has(c.name.toLowerCase())) once.set(c.name.toLowerCase(), c);

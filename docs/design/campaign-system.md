@@ -52,7 +52,7 @@ A message that passed is not replaced by a rewrite that did not.
 
 ## The free sample
 What we promise is companies *with a reason to say yes now*, so a bare list of names is not enough. `src/campaigns/sample.js` builds it:
-1. With a list from comparable shows: the first 24 companies are looked up one by one. Without one: companies are searched for in four corners
+1. With a list from comparable shows: the first 24 companies are looked up one by one. Without one: companies are searched for in seven corners
    that fit the show.
 2. Every reason has a page and a date the page itself shows (`src/accounts/page-date.js`: its code, its address, or a date next to the words).
    A program looks for the exact words; then a second reader compares our sentence with the page, puts it right or throws it out. A date from
