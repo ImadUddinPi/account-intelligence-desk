@@ -8,7 +8,7 @@ import { codeStamp } from '../stamp.js';
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const camp = await fresh('campaigns/store.js');
 const { STATUS } = await fresh('campaigns/status.js');
-const { listOf } = await fresh('campaigns/facts.js');
+const { listOf, sampleOf } = await fresh('campaigns/facts.js');
 const { readCopy, slugOf } = await fresh('outreach/copyfile.js');
 const db = camp.db;
 const ladder = async () => (await fresh('accounts/ladder.js')).compute({ include: 'all' });
@@ -51,6 +51,7 @@ export async function one(key) {
     ...line(a), website: a.website, linkedin: a.linkedin_url, need_why: reasons(a, d, copy), turn: { state: a.turn?.state, why: a.turn?.why ?? null, tried: a.turn?.tried ?? [] }, hold: a.hold, closed: a.closed, decision: a.decision, warnings: a.warnings,
     people: people.slice(0, 40), log: log.slice(0, 60),
     claims: copy?.version === 3 ? (copy.claims ?? []).map(({ id, says, source, evidence, verified_at, verified_by, expires_on, why_not }) => ({ id, says, source, evidence, verified_at, verified_by, expires_on, why_not })) : [], slug: slugOf(key), notes: copy?.notes ?? [], hold_answer: copy?.hold_answer ?? null,
+    sample: ((x) => x && { n: x.n, show: x.show, slug: x.slug, top: x.top.map((t) => t.name), old: x.old })(sampleOf(key)),
     list: list && { n: list.n, rivals: list.rivals, built_at: list.built_at, slug: list.slug, exists: list.exists, companies: list.companies.slice(0, 60).map((c) => ({ name: c.name, at: c.seen_at.map((s) => s.rival), url: c.seen_at[0].url })) },
     signals: once(d.signals.filter((s) => s.type !== 'change.page').slice(0, 40).map((s) => ({ type: s.type, at: s.at, text: saying(s.type, s.evidence, 220), url: s.url, source: s.source }))).slice(0, 25), jobs: d.jobs.slice(0, 12), events: d.editions.filter((e) => e.starts_on >= new Date().toISOString().slice(0, 10)).slice(0, 5),
     messages: keys.length ? db.prepare(`SELECT m.id, m.person_key, m.kind, m.text, m.score, m.state, m.written_at, p.name FROM messages m LEFT JOIN people p USING (person_key) WHERE m.company_key = ? ORDER BY m.id DESC LIMIT 12`).all(key) : [], deals: camp.deals().filter((x) => x.company_key === key),
