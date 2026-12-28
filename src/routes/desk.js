@@ -131,7 +131,8 @@ export async function handle({ req, res, url, sendJson }) {
     return sendJson(200, { sample: m.sampleOf(key), state: m.stateOf(key) });
   }
   if (p === '/desk/sample.xlsx') {
-    const slug = String(url.searchParams.get('slug') ?? '').replace(/[^a-z0-9-]+/gi, '');
+    const key = url.searchParams.get('key');
+    const slug = key ? (await fresh('outreach/copyfile.js')).slugOf(key) : String(url.searchParams.get('slug') ?? '').replace(/[^a-z0-9-]+/gi, '');
     if (!existsSync(path.join(root, 'data', 'assets', `${slug}.sample.json`))) return sendJson(404, { error: 'no sample is built for this company' });
     const file = (await fresh('campaigns/sample.js')).sheet(slug);
     res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="companies-for-${slug}.xlsx"`, 'cache-control': 'no-store' });

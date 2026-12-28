@@ -16,6 +16,8 @@ const sourced = (text, m, changed = false) => {
 };
 export const talk = (t) => (t.length ? `<div class="talk">${t.map((m) => (m.text ? `<div class="${m.by}">${esc(m.text)}<small>${m.by === 'us' ? 'You' : 'They'}, ${when(m.at)}</small></div>` : '')).join('')}</div>` : '');
 
+/** a message that says the list comes with it needs the file next to it */
+const withList = (text, m) => (/\battached\b|\bhere(?:'s| is| are| it is)\b[^.?!]{0,60}(?:list|companies|names)|\bhere it is\b/i.test(text) && m?.company_key && (m.facts ?? []).some((f) => /^(?:sample|t\d+)$/.test(f.id)) ? `<p class="note" style="margin:10px 0 0">This message says the list comes with it. <a href="/desk/sample.xlsx?key=${encodeURIComponent(m.company_key)}" download>Save the spreadsheet</a> and attach it in the chat.</p>` : '');
 /** the message: read with its sources, or changed by hand, and what can be done with it. m: null when nothing is written */
 export function paper(key, m, { reply = false, step = 1, lint = {}, off = false, kinds = null } = {}) {
   const text = edits.get(key) ?? m?.text ?? '';
@@ -31,6 +33,7 @@ export function paper(key, m, { reply = false, step = 1, lint = {}, off = false,
     ${open ? `<textarea id="text" aria-label="The message">${esc(text)}</textarea>` : `<div class="msg">${sourced(text, m, changed)}</div>`}
     <div class="meta">${changed ? '<span>Changed by you</span>' : m ? `<span>${score(m)}</span><span>${must(m)}</span>${ours(m) ? `<span>${ours(m)}</span>` : ''}` : ''}<span class="num" id="count">${text.length} characters</span></div>
     ${faults.length ? `<p class="${faults.some((f) => f.level === 'bad') ? 'bad' : 'warn'} sm" style="margin:8px 0 0">${faults.map((f) => esc(f.msg)).join('. ')}</p>` : ''}
+    ${withList(text, m)}
     <div class="act"><button class="b main" data-send ${text && !off ? '' : 'disabled'}>Copy and open chat</button><button class="b" data-do="${reply ? 'answered' : 'sent'}" ${off ? 'disabled' : ''}>${reply ? 'I answered' : 'I sent it'}</button><button class="b" data-edit>${open ? 'Show sources' : 'Edit'}</button><button class="b" data-write>Write it again</button><span class="grow"></span>
       ${reply ? '' : `<button class="b quiet" data-do="snooze">Not today</button><details class="menu"><summary class="b quiet">More</summary><div><button data-do="wrongperson">Wrong person<span>The next person there gets the turn</span></button><button data-do="skip">Skip them<span>Not a fit. The next person gets the turn</span></button><button data-do="dnc">Do not contact<span>Never again, and the company is closed</span></button></div></details>`}</div>
     ${m?.alts?.length && !changed && !open ? `<details class="alts"><summary>${plural(m.alts.length, 'other draft')} that would do</summary>${m.alts.map((a, i) => `<div><p class="msg">${sourced(a.text, a)}</p><div class="row"><span class="mu sm grow">${esc(a.reason ?? '')}</span><span class="sm">${score(a)}</span><button class="b small" data-other="${i}">Use this one</button></div></div>`).join('')}</details>` : ''}
