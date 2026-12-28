@@ -258,12 +258,13 @@ function nextStep(a, invite, al) {
   const { state, person: p, step } = a.turn;
   const at = p?.person_key ?? null;
   if (state === 'talking') return { kind: 'conversation', text: `In conversation with ${p.name}`, person_key: at };
+  if (state === 'waiting' && step > 0 && p.outreach === 'to_message' && !p.pasted_at) return { kind: 'message', text: `Follow up with ${p.name}`, person_key: at };
   if (state === 'waiting') return { kind: 'waiting', text: `Waiting for ${p.name} to answer`, person_key: at };
   if (state === 'write') {
     if (p.hold_code === 'contested') return { kind: 'decide', text: `Two logins are in conversation with ${p.name}: choose who carries on`, person_key: at };
     if (p.hold_code === 'employer') return { kind: 'decide', text: `Check that ${p.name} works here`, person_key: at };
     if (a.hold) return { kind: 'decide', text: `Your decision first: ${a.hold}`, person_key: at };
-    return { kind: 'message', text: step ? `Follow up with ${p.name}` : `Write to ${p.name}, who accepted`, person_key: at };
+    return { kind: 'message', text: `Write to ${p.name}, who accepted`, person_key: at };
   }
   if (state === 'invited') return { kind: 'wait', text: `${p.name} was invited ${String(a.turn.since).slice(0, 10)}`, person_key: at };
   if (state === 'planned') return { kind: 'wait', text: `${p.name} is planned for an invitation`, person_key: at };
