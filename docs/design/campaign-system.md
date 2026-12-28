@@ -1,0 +1,115 @@
+# Campaign system: the agreed design
+
+Agreed in three question rounds on 2026-12-28 and confirmed by the owner the same day. Built on the branch `campaign-system`.
+LinkedIn only; cold email runs in a separate project and is only checked for overlap.
+
+## The problem
+The same person appears on several pages with different buttons. Five status lists can disagree. There is no real campaign,
+only a list of 50 companies. Accepted people wait without a message, and far more messages are written than are needed.
+
+## The idea in one paragraph
+A **campaign** picks companies. For each company we approach **one person at a time**, the most important first. **Today** shows
+what needs the owner. A positive reply opens a **deal page**, where the deep work happens. Every company has **one status**.
+
+## Campaign
+- Holds: who it is for, one audience, one offer, the message steps, the login that sends, and its own results.
+- A company is in one active campaign at a time. The Focus 50 is the first campaign.
+- The message steps are approved once, at the start. After that, pressing Send is the approval of each message.
+
+## Who we approach
+1. The decision-maker first, then the next most senior commercial person. A junior sponsorship seller only when nobody senior can
+   be reached.
+2. One open invitation or conversation per company.
+3. The next person's turn comes after 14 days without an acceptance, or 7 days after the last follow-up without an answer.
+4. After three people without an answer the company rests for 90 days.
+5. If somebody at the company has already accepted, that person is the contact now.
+
+## Messages
+- Written the same working day a person accepts, for that person only. The 103 finished messages stay as reference.
+- Style and timing follow the cold-email project's LinkedIn rules:
+  - First message: two companies seen at a comparable show, dated wording about where we looked, one question. No link, no pitch.
+  - The list is offered in the second message, after any reply.
+  - Follow-ups: after 3 working days, then a last note 7 days later.
+- A part that comes from our own system because it is clearly better is marked, so the owner can see it.
+- The pattern changes only when our own replies show something better.
+
+### The check before the owner sees a message
+1. **Must pass:** true, sourced, up to date, right person, right moment, no invented clients or results.
+2. **Score out of 100:** specific to them, one idea, easy question, plain words, sounds human, different from what a colleague got.
+
+A second AI that did not write the message scores it and quotes the words behind every lost point. Under 80 it is rewritten first.
+The score is a judgement until enough real replies show whether it predicts anything.
+
+## One status per company
+Not started, Invited, Accepted, Messaged, Replied, Deal. It ends as Won, Lost, Later or Do not contact.
+The system sets it from what happened. Only the outcome of a deal is set by hand.
+
+## Reply labels
+The system suggests one and the owner confirms with a click.
+
+| Label | What happens |
+| --- | --- |
+| Interested | The deal page opens and the campaign stops for that company |
+| Question | Stays in Today until answered |
+| Not now | Later, with a date (60 days if they gave none) |
+| Wrong person | Moves to the person they name, or the next one |
+| Away | Waits until two working days after their return |
+| Not interested | Lost; only the owner can reopen it |
+| Do not contact | That person never again; the company only if the owner reopens it |
+
+## Deal page
+- One per company. Opens on Interested, or with one click on any other reply.
+- Holds the conversation, the research with sources on hover, the lists sent, notes, and the next step with a date.
+- Steps: Talking, List sent, Offer made. Ends Won, Lost or Later. Later returns the company to a campaign on its date.
+- Fees and percentages are agreed by the owner by hand and are never suggested.
+
+## Screens
+| Page | What it is for |
+| --- | --- |
+| Today | Replies, first messages, follow-ups due, deal steps due, and Decide |
+| Campaigns | Audience, offer, steps and results |
+| Deals | Companies in real conversation |
+| Companies | Replaces Accounts, Companies and People |
+| Signals | News, posts and jobs |
+| System | Logins, limits and logs |
+
+- **Order in Today:** replies, first messages, follow-ups, deal steps, Decide. Each row shows which login sends it.
+- **Decide:** one click each, with a recommendation. Set aside after 5 working days, and still findable.
+- **Hover:** every fact, score and status shows its source, date and link.
+- **Results:** plain counts (invited, accepted, messaged, replied, deals, won). No percentages under 100 people messaged.
+
+## Overlap with cold email
+- Every company shows whether email also targets it, and one list shows all overlaps.
+- Whoever contacted a company first keeps it. If nobody has, LinkedIn takes the Focus companies and email takes the rest.
+- Read each morning from the email project's own files, because Smartlead's Base plan has no access for other software. It knows
+  only what those files record.
+- We write a skip list its upload script can use. We never change the email project ourselves.
+
+## Morning preparation
+Each working day at 08:00 this laptop starts Claude to write and score messages, suggest reply labels and refresh the overlap list.
+If the laptop is off, it runs when it next starts. Nothing is sent.
+
+## Limits
+- Invitations: unchanged, 90 in 7 days. They spread over more companies, since each gets one at a time.
+- Messages: at most 12 first messages and follow-ups a day, unchanged. Replies are never limited.
+- **Removed:** the monthly limit of 20 newly opened Focus companies. It would hold back people who have already accepted.
+
+## Goal
+3 to 4 paying clients. If 30 people are messaged and fewer than 3 reply, the first message changes. If 10 lists are sent and
+nobody wants to talk, the list changes.
+
+## Not now
+- Earned independence (approve everything, then samples, then alone): a long-term plan.
+- The second login stays off until the owner plans its work.
+- Finding new companies: the next limit. A decision-maker is known at 287 companies today.
+
+## Building order
+1. One person at a time, decision-maker first, and no more advance writing.
+2. Campaigns, the one status and deals underneath, with all history moved over.
+3. Today, the reply labels and Decide.
+4. The message writer and the score.
+5. The other five pages.
+6. The overlap check, then the morning preparation.
+7. The owner tries it with real data, then one switch. The old pages go a week later.
+
+Steps 2 to 6 are built beside the current pages, so the work due from 30 December carries on as it is.
