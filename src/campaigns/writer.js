@@ -212,7 +212,14 @@ export async function write(row, { kind = null, say = () => {}, note = null } = 
   // half the first messages ask, half offer, wherever both can be written: the count is on Campaigns
   const both = k === 'first' && canOffer(pack);
   if (k === 'first') pack.way = both ? camp.wayFor(row.key) : 'ask';
-  const { best, all } = await compose(pack, k, c);
+  let { best, all } = await compose(pack, k, c);
+  // an offer that cannot be made to fit (the list is for a colleague's show): ask instead. That person is not counted in the comparison
+  let tested = both;
+  if (both && pack.way === 'offer' && !best.pass) {
+    pack.way = 'ask';
+    tested = false;
+    ({ best, all } = await compose(pack, k, c));
+  }
   const ok = !!best.pass;
   const facts = (d) => d.uses.map((u) => pack.facts.find((f) => f.id === u)).filter(Boolean);
   const alts = all.filter((d) => d !== best && d.score != null && !d.wrong.length && d.score >= c.pass - 8).slice(0, 3).map((d) => ({ text: d.text, score: d.score, reason: d.reason, pattern: d.pattern, points: d.points, facts: facts(d), uses: d.uses }));
@@ -225,7 +232,7 @@ export async function write(row, { kind = null, say = () => {}, note = null } = 
   }
   const id = camp.saveMessage({
     person_key: row.key, company_key: pack.company.key, cycle: row.cycle ?? 1, step: KINDS[k].talk ? null : step, kind: KINDS[k].talk ? 'reply' : k, pattern: KINDS[k].talk ? k : best.pattern, text: best.text, uses: best.uses, facts: facts(best), ours: best.ours.filter((o) => best.text.includes(o.part)),
-    score: best.score ?? null, points: best.points ?? [], must: best.must, reason: best.reason, alts, state: ok ? 'ready' : 'blocked', why: ok ? null : best.wrong_text.slice(0, 600), tries: Math.max(...all.map((d) => d.round)), model: c.writer, for_event: KINDS[k].talk ? last?.id ?? null : null, way: both ? pack.way : null,
+    score: best.score ?? null, points: best.points ?? [], must: best.must, reason: best.reason, alts, state: ok ? 'ready' : 'blocked', why: ok ? null : best.wrong_text.slice(0, 600), tries: Math.max(...all.map((d) => d.round)), model: c.writer, for_event: KINDS[k].talk ? last?.id ?? null : null, way: tested ? pack.way : null,
   });
   say(`${row.person.name}: ${KINDS[k].name.toLowerCase()}, ${ok ? `ready, ${best.score} of 100` : `not good enough${best.score == null ? '' : ` (${best.score})`}: ${best.wrong_text.slice(0, 140)}`}`);
   return { ok, id, kind: k, score: best.score, text: best.text, reason: best.reason, alts, why: best.wrong_text };

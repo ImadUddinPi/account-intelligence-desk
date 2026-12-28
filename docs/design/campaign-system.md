@@ -31,8 +31,8 @@ what needs the owner. A positive reply opens a **deal page**, where the deep wor
   like, one job per message, examples and the marks. `data/message-anchors.md` holds real messages and what became of them, and
   `data/ready-answers.md` what we say to common questions. Change a file and the next message changes.
 - **First message, two kinds** (changed 2026-12-28): half only ask about something new at the show, half say why now, name two companies and
-  offer the list. The writer keeps them even and Campaigns counts who answered and who wanted the list. Read it at 30 people each. Before
-  that neither our own numbers (2 answers from 5 questions, 0 from 4 offers) nor a simulated reader (which preferred the offers) decide it.
+  offer the list. The writer keeps them even and Campaigns counts who answered and who wanted the list. Read it at 30 people each: if one
+  brings at least 10 points more people who want the list, it gets four out of five first messages from then on. Before that neither our own numbers (2 answers from 5 questions, 0 from 4 offers) nor a simulated reader (which preferred the offers) decide it.
 - **What is new at the show** is looked up before a message is written, once in two weeks per company, and found again on its page.
 - Follow-up after 3 working days: one new thing in under 200 characters. The offer, if they have not had it; a question or a company with a
   reason if they have. A last note 7 days later asks for nothing.
@@ -46,7 +46,9 @@ what needs the owner. A positive reply opens a **deal page**, where the deep wor
 2. **Score out of 100:** specific to them, one idea, easy question, plain words, sounds human, different from what a colleague got.
 
 A second AI that did not write the message scores it and quotes the words behind every lost point. Under 80 it is rewritten first.
-The score is a judgement until enough real replies show whether it predicts anything.
+The score is a judgement until enough real replies show whether it predicts anything. On 2026-12-28 it did not: it says how well a message
+keeps to the guide. The marker is shown our own first messages and what they brought, so it can learn as they grow in number.
+A message that passed is not replaced by a rewrite that did not.
 
 ## The free sample
 What we promise is companies *with a reason to say yes now*, so a bare list of names is not enough. `src/campaigns/sample.js` builds it:
