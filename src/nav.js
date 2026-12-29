@@ -2,7 +2,7 @@
 (() => {
   // the six pages of the campaign system once they have taken over (data/desk.json), and always when one of them is open
   const desk = document.documentElement.dataset.desk || window.__deskOn;
-  const fresh = [['/desk/today', 'Today'], ['/desk/campaigns', 'Campaigns'], ['/desk/deals', 'Deals'], ['/desk/companies', 'Companies'], ['/desk/signals', 'Signals'], ['/desk/system', 'System']];
+  const fresh = [['/desk/today', 'Today'], ['/desk/chats', 'Chats'], ['/desk/campaigns', 'Campaigns'], ['/desk/deals', 'Deals'], ['/desk/companies', 'Companies'], ['/desk/signals', 'Signals'], ['/desk/system', 'System']];
   const pages = desk ? fresh : [['/', 'Operations'], ['/accounts', 'Accounts'], ['/campaign', 'Campaign'], ['/outreach', 'Outreach'], ['/people', 'People'], ['/companies', 'Companies'], ['/posts', 'Posts'], ['/jobs', 'Jobs']];
   if (window.__deskOn && location.pathname === '/') location.replace(`/desk/today${location.search}`);
   const here = location.pathname.replace(/\/$/, '') || '/';

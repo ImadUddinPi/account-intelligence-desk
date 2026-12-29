@@ -15,6 +15,7 @@ import * as logins from '../logins.js';
 
 const store = await import(pathToFileURL(path.join(root, 'src', 'outreach', 'store.js')).href + `?t=${codeStamp()}`);
 const { db, inv, owner, threadKey } = await import(pathToFileURL(path.join(root, 'src', 'people-store.js')).href + `?t=${codeStamp()}`);
+const chats = await import(pathToFileURL(path.join(root, 'src', 'inbox', 'chats.js')).href + `?t=${codeStamp()}`);
 const DAY = 86400000;
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const row = (key) => db.prepare('SELECT * FROM outreach WHERE person_key = ?').get(key);
@@ -141,16 +142,19 @@ export function needsOpening(key, item, { baseline = false } = {}) {
   return 'open'; // the owner wrote something we know nothing about: did they answer a reply, or write by hand?
 }
 
-/** keep what the list shows of one conversation. The preview text only for a person this login holds. */
+/** keep what the list shows of one conversation. The preview text only for a person this login holds, or where the owner wants the
+ *  whole inbox on the desk (config/accounts.json conversations.wholeInbox) */
 export function note(item, key, matched = key ? 'name' : null, settled = false) {
   const login = logins.must(item.login, 'a conversation');
   const now = new Date().toISOString();
   const mine = item.by === 'me' ? 1 : 0;
   const theirs = item.by === 'them' ? 1 : 0;
+  const shown = chats.whole(login) || (key && holder(key) === login);
+  if (shown) chats.heard(item);
   db.prepare(`INSERT INTO login_conversations (login, thread_key, person_key, name, last_by, last_at, precision, snippet, unread, seen_at, settled, wrote, they_wrote, matched) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(login, thread_key) DO UPDATE SET person_key = coalesce(excluded.person_key, person_key), name = excluded.name, last_by = excluded.last_by, last_at = excluded.last_at, precision = excluded.precision, snippet = excluded.snippet, unread = excluded.unread, seen_at = excluded.seen_at,
       settled = excluded.settled, wrote = max(coalesce(wrote, 0), excluded.wrote), they_wrote = max(coalesce(they_wrote, 0), excluded.they_wrote), matched = CASE WHEN matched = 'person' OR excluded.matched IS NULL THEN matched ELSE excluded.matched END`).run(
-    login, threadKey(item.name), key, item.name, item.by, item.at, item.precision, key && holder(key) === login ? item.snippet : null, item.unread ? 1 : 0, now, settled ? 1 : 0, mine, theirs, matched);
+    login, threadKey(item.name), key, item.name, item.by, item.at, item.precision, shown ? item.snippet : null, item.unread ? 1 : 0, now, settled ? 1 : 0, mine, theirs, matched);
   if (key) db.prepare(`INSERT INTO person_login (login, person_key, talk_by, talk_at, wrote, they_wrote) VALUES (?,?,?,?,?,?)
     ON CONFLICT(login, person_key) DO UPDATE SET talk_by = excluded.talk_by, talk_at = excluded.talk_at, wrote = max(wrote, excluded.wrote), they_wrote = max(they_wrote, excluded.they_wrote)`).run(login, key, item.by, item.at ?? now, mine, theirs);
   touched.add(key);

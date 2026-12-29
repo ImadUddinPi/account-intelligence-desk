@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en" data-desk="chats">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chats</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/desk/ui.css">
+<style>
+  .rail { display:grid; grid-template-rows:auto minmax(0, 1fr) auto; padding:0; overflow:hidden; } .rail .find { padding:10px 12px 8px; border-bottom:1px solid var(--line); } .rail .find input { width:100%; }
+  .rail [role=tablist] { display:flex; gap:4px; margin-top:8px; } .rail [role=tab] { padding:3px 10px; border:0; border-radius:5px; background:none; color:var(--mute); cursor:pointer; } .rail [role=tab][aria-selected=true] { background:var(--petrol-soft); color:var(--ink); font-weight:600; }
+  #rows { overflow:auto; } .rail .it b { font-weight:400; } .rail .it.turn b { font-weight:600; } .rail .it.new .r::after { content:""; display:inline-block; width:8px; height:8px; margin-left:7px; border-radius:50%; background:var(--petrol); }
+  .rail .end { padding:8px 14px; border-top:1px solid var(--line); font-size:12.5px; font-weight:400; color:var(--mute); display:flex; justify-content:space-between; gap:8px; } .rail .end button { padding:0; border:0; background:none; color:var(--petrol); cursor:pointer; } .rail .end button:disabled { color:var(--mute); cursor:default; }
+  /* the conversation scrolls, the message stays in sight below it */
+  .mid { display:grid; grid-template-rows:auto minmax(0, 1fr) auto; padding:0; overflow:hidden; } .mid > * { max-width:none; }
+  .who { display:flex; align-items:center; gap:14px; padding:14px 28px 12px; border-bottom:1px solid var(--line); } .who p { margin:2px 0 0; } .who > div:first-child { flex:1; min-width:0; } .who .act { margin:0; flex:none; }
+  .copy svg { vertical-align:-3px; margin-right:6px; } .copy.done { color:var(--ok); border-color:currentColor; }
+  .lines { overflow:auto; padding:4px 28px 18px; } .lines > * { max-width:820px; } .lines .note { margin:14px 0 0; display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+  .write { max-height:56vh; overflow:auto; padding:0 28px 16px; border-top:1px solid var(--line); } .write > * { max-width:820px; } .write .paper { margin-top:14px; } .write .paper textarea { min-height:84px; field-sizing:content; max-height:34vh; } .write .hint { margin:12px 0 0; } .write .paper + .asks { margin-top:10px; }
+  @media (max-height: 620px), (max-width: 760px) { .mid { display:block; overflow:auto; } .lines, .write { overflow:visible; max-height:none; } }
+  @media (max-width: 760px) { .rail { display:block; } #rows { max-height:40vh; } .who { flex-wrap:wrap; padding-inline:16px; } .who > div:first-child { flex-basis:100%; } .lines, .write { padding-inline:16px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Your chats"><div class="find"><input type="search" id="find" placeholder="Name, company or words" aria-label="Find a chat"><div role="tablist" id="tabs"></div></div><div id="rows"><p class="empty" style="padding:20px 14px">Loading your chats.</p></div><div class="end" id="end"></div></nav>
+  <main class="mid" id="mid"></main>
+  <aside class="side" id="side" aria-label="What is known"></aside>
+</div>
+<script type="module">
+// Every LinkedIn chat, on the desk or not, and the message under it. How it works: docs/design/chats.md
+import { $, $$, esc, get, post, showLive, day, clock, when, plural, toast, outside, company, forLogin } from '/desk/ui.js';
+import { paper, onPaper, wentOut, copyTalk, KINDS, STEPS, talk, onLabel, openLabel, aside, known, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk } from '/desk/parts.js';
+import { flag } from '/desk/flags.js';
+
+const params = new URLSearchParams(location.search);
+let all = null;  // the list
+let d = null;    // the open chat
+let sel = params.get('with');
+let tab = sessionStorage.getItem('chats') ?? 'all';
+let find = '';
+
+// ---------------------------------------------------------------- the list
+const OPEN = [null, undefined, 'interested', 'question'];
+const turn = (c) => c.last?.by === 'them' && OPEN.includes(c.label); // they spoke last, and nothing says it is over
+const words = (c) => `${c.name} ${c.company ?? ''} ${c.title ?? ''} ${c.last?.text ?? ''}`.toLowerCase();
+const shown = () => all.chats.filter((c) => (tab === 'all' || turn(c)) && find.split(/\s+/).every((w) => words(c).includes(w)));
+const stampOf = (l) => (!l?.at ? '' : when(l.at) === 'today' ? (l.timed ? clock(l.at) : 'today') : when(l.at));
+function rail() {
+  const n = all.chats.filter(turn).length;
+  $('#tabs').innerHTML = [['all', 'All', all.chats.length], ['turn', 'They wrote last', n]].map(([k, t, x]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${t} <span class="num">${x}</span></button>`).join('');
+  const label = (id) => all.logins.find((l) => l.id === id)?.label;
+  $('#rows').innerHTML = shown().map((c) => `<button class="it ${turn(c) ? 'turn' : ''} ${c.unread ? 'new' : ''}" data-with="${esc(c.id)}" aria-current="${c.id === sel}"><div><b class="cut">${esc(c.name)}</b><span class="r mu">${stampOf(c.last)}</span></div><div class="mu sm"><span class="cut">${c.last?.text ? `${c.last.by === 'us' ? 'You: ' : ''}${esc(c.last.text.replace(/\s+/g, ' ').slice(0, 120))}` : ''}</span></div>${c.company || all.logins.length ? `<div class="mu sm">${c.label ? flag(c.label).replace('class="flag"', 'class="flag" style="width:18px;margin-top:3px"') : ''}<span class="cut">${esc(c.company ?? '')}</span>${all.logins.length ? `<span class="r">${esc(label(c.login) ?? '')}</span>` : ''}</div>` : ''}</button>`).join('') || `<p class="empty" style="padding:20px 14px">${find ? 'No chat has that name or those words.' : tab === 'turn' ? 'Nobody is waiting for you.' : 'No chats are known yet. Look for them with the button below.'}</p>`;
+  const l = all.listing;
+  $('#end').innerHTML = `<span>${l?.state === 'failed' ? `Not read: ${esc(l.why)}` : l ? 'Looking through your inbox' : plural(all.chats.length, 'chat')}</span>${all.readable.length ? `<button type="button" data-all ${l && l.state !== 'failed' ? 'disabled' : ''} title="Goes down your LinkedIn inbox to the oldest chat. It opens none of them">Look for older ones</button>` : ''}`;
+}
+
+// ---------------------------------------------------------------- the open chat
+const CLIP = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3H12a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h1.5"/><rect x="5.5" y="1.5" width="5" height="3" rx=".8"/></svg>';
+const SEEN = 'Opens it on LinkedIn, so it counts as read there';
+const busy = () => ['queued', 'running'].includes(d?.reading?.state);
+const message = () => (d.kind === 'answer' ? answerOf(d.message) : d.kind === 'step' && d.message ? { ...d.message, message_id: `m${d.message.id}`, template: `written:${d.message.pattern}:${d.step + 1}` } : null);
+function head() {
+  const p = d.person;
+  $('#mid .who').innerHTML = `<div><h1>${p?.profile ? outside(p.profile, d.name) : esc(d.name)}</h1><p class="mu cut">${[d.company ? company(d.company_key, d.company) : '', esc(String(p?.headline ?? '').split('|')[0].trim())].filter(Boolean).join(', ') || 'Not on the desk'}</p></div><div class="act"><span data-live></span>${d.deal ? `<a class="b small" href="${forLogin(`/desk/deals?id=${d.deal.id}`)}">Deal page</a>` : ''}<button class="b small" data-read ${busy() ? 'disabled' : ''} title="${SEEN}">Read it on LinkedIn</button>${d.conversation.length ? `<button class="b small copy" data-copytalk title="Copy the whole conversation (C)">${CLIP}Copy <kbd aria-hidden="true">C</kbd></button>` : ''}</div>`;
+  showLive($('#mid [data-live]'));
+}
+function lines(toEnd = false) {
+  const el = $('#lines');
+  const stay = el.scrollTop;
+  const low = el.scrollHeight - el.clientHeight - stay < 40;
+  const r = d.reading;
+  const says = busy() ? `<p class="note good" role="status">${r.state === 'running' ? 'Reading the whole chat on LinkedIn. It takes about half a minute.' : `Waiting to read the chat on LinkedIn${r.why ? `: ${esc(r.why)}` : ''}.`}</p>`
+    : r?.state === 'failed' ? `<p class="note bad" role="alert"><span>It could not be read: ${esc(r.why)}</span></p>`
+      : !d.whole && d.kind === 'free' ? `<p class="note"><span>Only the last message is here${d.unread ? '. When the rest is read, LinkedIn marks the chat as read' : ''}.</span><button class="b small" data-read>Read the whole chat</button></p>` : '';
+  el.innerHTML = `${says}${talk(d.conversation) || (busy() ? '' : '<p class="empty">Nothing of this chat is saved yet. Read it on LinkedIn with the button above.</p>')}`;
+  el.scrollTop = toEnd || low ? el.scrollHeight : stay;
+}
+function write() {
+  const el = $('#write');
+  const last = d.conversation.at(-1);
+  if (d.kind === 'none') return void (el.innerHTML = `<p class="note" style="margin-top:14px">${esc(d.stop.text)}, so nothing is written here.</p>`);
+  if (d.kind === 'free') return void (el.innerHTML = d.url ? paper(d.id, null, { own: true, url: d.url }) : `<p class="hint mu">${busy() ? 'You can write as soon as the chat is read.' : 'To write here, the chat has to be read on LinkedIn once.'}</p>`);
+  const talking = d.kind === 'answer';
+  const next = talking ? (last?.by === 'them' ? (d.deal?.step === 'list_sent' ? 'offer_call' : 'answer') : d.deal?.step === 'list_sent' ? 'after_list' : 'nudge') : STEPS[d.step][0];
+  const due = !talking && d.due_at && new Date(d.due_at) > new Date() ? `<p class="hint mu">${STEPS[d.step][1]}, planned for ${when(d.due_at)}. They have not answered yet.</p>` : '';
+  el.innerHTML = `${due}${paper(d.key, message(), { reply: talking, step: d.step + 1, kinds: (talking ? KINDS : [STEPS[d.step]]).map(([k, n]) => [k, n, k === next]), file: talking ? d.file : null })}${talking ? ifTheyAsk() : ''}`;
+}
+async function side() {
+  const el = $('#side');
+  const id = d.id;
+  if (!d.company_key) return void (el.innerHTML = `<section><h3>Not part of a campaign</h3><p style="margin:0">${d.person?.headline ? `${esc(d.person.headline)}. ` : ''}You can read the chat and answer here. Nothing is planned or counted for it.</p></section>`);
+  const c = await known(d.company_key);
+  if (d?.id === id) el.innerHTML = aside(c, message()?.facts ?? []);
+}
+function draw(toEnd = false) {
+  if (!d) return void ($('#mid').innerHTML = `<p class="empty" style="padding:28px">${all.chats.length ? 'Pick a chat on the left.' : 'Your chats appear here.'}</p>`, $('#side').innerHTML = '');
+  if (!$('#lines')) $('#mid').innerHTML = '<header class="who"></header><section class="lines" id="lines" aria-label="The conversation" tabindex="-1"></section><section class="write" id="write" aria-label="Your message"></section>';
+  head(); write(); lines(toEnd); side();
+  if (toEnd) requestAnimationFrame(() => { const l = $('#lines'); if (l) l.scrollTop = l.scrollHeight; });
+}
+
+// ---------------------------------------------------------------- loading
+const typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.id !== 'find';
+let timer = 0;
+/** while a chat or the list is being read, the page asks how far it is */
+function watch() {
+  clearTimeout(timer);
+  if (busy() || (all.listing && all.listing.state !== 'failed')) timer = setTimeout(refresh, 2000);
+}
+async function refresh() {
+  const id = sel;
+  const [l, c] = await Promise.all([get('/api/desk/chats').catch(() => null), id ? get(`/api/desk/chat?id=${encodeURIComponent(id)}`).catch(() => null) : null]);
+  if (l?.chats) { all = l; rail(); }
+  if (c?.id && id === sel) {
+    const was = d;
+    d = c;
+    if (d.key) wentOut(d.key, d.conversation);
+    if (JSON.stringify({ ...was, reading: 0 }) !== JSON.stringify({ ...d, reading: 0 }) || was?.reading?.state !== d.reading?.state) { head(); lines(was?.conversation.length !== d.conversation.length); if (!typing()) write(); }
+  }
+  watch();
+}
+async function open(q, { click = false } = {}) {
+  const c = await get(`/api/desk/chat?${q}`).catch(() => null);
+  if (!c?.id) { d = null; sel = null; rail(); draw(); return toast('That chat is not known here yet. Look for older ones below the list'); }
+  d = c;
+  sel = d.id;
+  history.replaceState(null, '', forLogin(`/desk/chats?with=${encodeURIComponent(sel)}`));
+  if (d.key) wentOut(d.key, d.conversation);
+  rail();
+  draw(true);
+  if (click && innerWidth <= 760) $('#mid').scrollIntoView(); // one below the other: the chat comes into sight
+  else $('.it[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  // somebody outside the campaign: nothing but the last message is saved, so the rest is fetched. An unread one waits for a yes
+  if (click && d.kind === 'free' && !d.whole && !d.unread && !d.reading) read();
+  watch();
+}
+async function read() {
+  const r = await post('/api/desk/chat', { id: d.id });
+  if (!r.ok) return toast(`Not read: ${r.error}`);
+  d.reading = { state: 'queued', why: null };
+  head(); lines(); if (!typing()) write();
+  watch();
+}
+const reload = () => { forget(); return refresh().then(() => !typing() && d && draw()); };
+
+const SAID = { sent: 'Written down as sent', answered: 'Written down as answered', snooze: 'Back in three working days', label: 'Marked', interested: 'Deal page opened', question: 'Labelled Question', notnow: 'Comes back later', notinterested: 'Closed as Lost', wrongperson: 'The next person there gets the turn', referral: 'Their colleague is in Decide', ooo: 'Waits until they are back', skip: 'Skipped. The next person there gets the turn', dnc: 'Never contacted again' };
+async function act(key, action, extra = {}) {
+  const r = await post('/api/outreach/act', { key, action, ...extra });
+  if (r.ok && ['sent', 'answered', 'wrongperson', 'skip', 'dnc'].includes(action)) { edits.delete(key); editing.delete(key); }
+  toast(r.ok ? SAID[action] ?? 'Saved' : r.error ?? 'It was not saved', r.ok ? { undo: async () => { await post('/api/outreach/act', { key, action: 'undo' }); reload(); }, ...(action === 'interested' && r.deal ? { go: { text: 'Open it', url: forLogin(`/desk/deals?id=${r.deal}`) } } : {}) } : {});
+  reload();
+}
+onLabel((action, extra) => act(d.key, action, extra));
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled || b.closest('.talk, .tags')) return; // the conversation minds its own (talk.js)
+  if (b.dataset.with) return open(`id=${encodeURIComponent(b.dataset.with)}`, { click: true });
+  if (b.dataset.tab) { tab = b.dataset.tab; sessionStorage.setItem('chats', tab); return rail(); }
+  if (b.dataset.all !== undefined) { const r = await post('/api/desk/chat', { all: true }); toast(r.ok ? 'Going down your inbox. New ones appear in the list' : `Not started: ${r.error}`); return refresh(); }
+  if (!d) return;
+  if (b.dataset.read !== undefined) return read();
+  if (b.dataset.copytalk !== undefined) return copyTalk(b, d.conversation, d.name);
+  const free = d.kind === 'free';
+  if (await onPaper(b, { key: free ? d.id : d.key, name: d.name, m: free ? null : message(), reply: d.kind !== 'step', file: d.kind === 'answer' ? d.file : null, draw: write, load: reload, act, chat: free ? { chat: d.id } : { next_step: d.step + 1, account: d.company_key ? { key: d.company_key } : null } })) return;
+  if (b.dataset.do) act(d.key, b.dataset.do);
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'text') edits.set(d.kind === 'free' ? d.id : d.key, e.target.value);
+  if (e.target.id === 'find') { find = e.target.value.trim().toLowerCase(); rail(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'wish' && e.key === 'Enter') return $('[data-go-write]').click();
+  if (e.target.id === 'find' && e.key === 'Enter') return $('.it')?.click();
+  if (e.target.id === 'find' && e.key === 'Escape') { e.target.value = find = ''; rail(); return e.target.blur(); }
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const l = shown();
+  const i = l.findIndex((c) => c.id === sel);
+  if (e.key === 'j' && l[i + 1]) open(`id=${encodeURIComponent(l[i + 1].id)}`);
+  if (e.key === 'k' && l[i - 1]) open(`id=${encodeURIComponent(l[i - 1].id)}`);
+  if (e.key === '/') { e.preventDefault(); $('#find').focus(); }
+  if (e.key === 'c') $('[data-copytalk]')?.click();
+  if (e.key === 'f') { e.preventDefault(); openLabel(); }
+  if (e.key === 'e') { e.preventDefault(); const t = $('#text'); t ? t.focus() : $('.paper [data-edit]')?.click(); }
+});
+addEventListener('desk:reload', reload);
+addEventListener('desk:chats', refresh);
+[all] = await Promise.all([get('/api/desk/chats'), readyAnswers()]);
+rail();
+const first = params.get('key') ? `key=${encodeURIComponent(params.get('key'))}` : sel ?? shown()[0]?.id ? `id=${encodeURIComponent(sel ?? shown()[0].id)}` : null;
+first ? await open(first) : draw();
+watch();
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

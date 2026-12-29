@@ -114,7 +114,7 @@ export async function look({ login, Q, say, notify }) {
 async function news({ login, Q, say, notify, rc, came, list, watched }) {
   const talks = await fresh('outreach/talks.js');
   const at = new Date().toISOString();
-  const item = (r, now) => { const s = rc.parseStamp(r.when); return { ...r, ...(now || !s.at ? { at, precision: 'time' } : s), ...rc.whoWrote(r.preview), login }; };
+  const item = (r, now) => { const s = rc.parseStamp(r.when); return { ...r, ...(now || !s.at ? { at, precision: 'time' } : s), ...rc.whoWrote(r.preview, r.name), login }; };
   const todo = [...came.map((r) => [item(r, true), true]), ...[...list].reverse().map((r) => [item(r, false), false])];
   const done = new Set();
   let who = null;

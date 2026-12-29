@@ -1,9 +1,10 @@
 // Sends one message in an open LinkedIn chat: the owner pressed Send on the desk, this presses it on LinkedIn. Once.
-//   send(tab, { text, name, member, file, knows, seen, stopped, pressing, log }) -> { state, why, theirs, attached }
+//   send(tab, { text, name, member, thread, file, knows, seen, stopped, pressing, log }) -> { state, why, theirs, attached }
 //     state     sent      the text stands in the conversation
 //               already   it stood there before, so nothing was pressed
 //               not_sent  nothing went out, and our text is out of the chat box again; why says what stood in the way
 //               unclear   Send was pressed, but the text was not seen in the conversation: the owner has to look
+//     member, thread   the person's id at LinkedIn, or the address of the chat when only that is known
 //     knows(t)  is this message of theirs on the desk? One that is not stops the sending once, so the owner can read it first;
 //               seen is the one they were shown
 //     stopped() did the owner stop it? asked right before the press; pressing() is called then
@@ -50,7 +51,7 @@ export const read = (tab) => tab.evaluate((COMPOSER) => {
 
 const FAILED = /(?:failed|unable|couldn.t|could not|wasn.t able) to (?:be )?(?:send|sent|deliver)|(?:couldn.t|could not) (?:be )?(?:send|sent|deliver)|not (?:sent|delivered)|try again/i;
 
-export async function send(tab, { text, name, member, file = null, knows = () => true, seen = null, stopped = () => false, pressing = () => {}, log = () => {}, seconds = 30 }) {
+export async function send(tab, { text, name, member = null, thread = null, file = null, knows = () => true, seen = null, stopped = () => false, pressing = () => {}, log = () => {}, seconds = 30 }) {
   const no = (why, more = {}) => { log(`not sent: ${why}`); return { state: 'not_sent', why, ...more }; };
   const box = tab.locator(COMPOSER).first();
   if (!(await box.waitFor({ state: 'visible', timeout: 25000 }).then(() => true, () => false))) return no('LinkedIn shows no chat box for them');
@@ -68,8 +69,9 @@ export async function send(tab, { text, name, member, file = null, knows = () =>
   if (at.boxes !== 1) return no('more than one chat is open there');
   if (at.to.length !== 1 || !sameName(at.to[0], name)) return no(`the open chat is with ${at.to.join(' and ') || 'nobody LinkedIn names'}, not with ${name}`);
   const asked = new URL(at.url).searchParams.get('recipient');
-  if (asked ? asked !== member : !at.ids.includes(member)) return no(`LinkedIn opened another chat than the one with ${name}`);
-  if (at.ids.length && !at.ids.includes(member)) return no('the conversation there belongs to somebody else with this name');
+  const here = decodeURIComponent(at.url.match(/\/messaging\/thread\/([^/?#]+)/)?.[1] ?? '');
+  if (thread ? here !== thread : asked ? asked !== member : !member || !at.ids.includes(member)) return no(`LinkedIn opened another chat than the one with ${name}`);
+  if (member && at.ids.length && !at.ids.includes(member)) return no('the conversation there belongs to somebody else with this name');
   if (at.inmail) return no('LinkedIn offers only an InMail to them, so you are not connected');
 
   // is there anything to do, and has something changed?

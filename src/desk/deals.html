@@ -27,7 +27,7 @@
 // script only fills the parts. How the parts fold: docs/design/deals-page.md
 import { $, $$, esc, get, post, showLive, day, clock, when, plural, inDays, toast, outside, company, forLogin, E } from '/desk/ui.js';
 import { fileCard, forgetSheet, peek } from '/desk/sheet.js';
-import { paper, onPaper, wentOut, talk, onLabel, openLabel, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk, reasonText } from '/desk/parts.js';
+import { paper, onPaper, wentOut, copyTalk, KINDS, STEPS, talk, onLabel, openLabel, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk, reasonText } from '/desk/parts.js';
 import { openWish, strip as howFar, brief, fitTag, mailOf, more, hasMore } from '/desk/enrich.js';
 import { flag } from '/desk/flags.js';
 
@@ -41,8 +41,6 @@ const DAY = 86400000;
 // ---------------------------------------------------------------- what is written, and what should come next
 const silent = () => !p.conversation.some((m) => m.by === 'them'); // nobody there has answered: the next message of the sequence, not a talk
 const message = () => { const last = p.conversation.at(-1); return p.answer && p.answer.written_at > (last?.at ?? '') ? (silent() ? { ...p.answer, message_id: `m${p.answer.id}`, template: `written:${p.answer.pattern}:${p.conversation.length + 1}` } : answerOf(p.answer)) : null; }; // what was written before their last words is no answer to them
-const KINDS = [['answer', 'Answer them'], ['accept', 'They want the list'], ['send_list', 'Send the list'], ['after_list', 'Ask about the list'], ['offer_call', 'Offer the next step'], ['nudge', 'Nudge'], ['revive', 'Start again after a break']];
-const STEPS = [['first', 'First message'], ['follow_up', 'Follow-up'], ['last_note', 'Last note']];
 const kinds = () => (silent() ? [STEPS[Math.min(p.conversation.length, 2)]] : KINDS);
 const next = () => (silent() ? kinds()[0][0] : p.conversation.at(-1)?.by === 'them' ? (p.step === 'list_sent' ? 'offer_call' : 'answer') : p.step === 'list_sent' ? 'after_list' : 'nudge');
 
@@ -245,14 +243,6 @@ async function act(key, action, extra = {}) {
 }
 onLabel((action, extra) => act(p.person.person_key, action, extra));
 
-/** the whole conversation as plain text, to paste anywhere: who, when and the words. The hour only where it is known */
-const asText = () => p.conversation.filter((m) => m.text).map((m) => `${m.by === 'us' ? 'Me' : p.person?.name ?? 'They'}, ${day(m.at, { year: 'numeric' })}${m.timed ? `, ${clock(m.at)}` : ''}\n${m.text.trim()}`).join('\n\n');
-async function copyTalk(b) {
-  try { await navigator.clipboard.writeText(asText()); } catch { return toast('Could not copy'); }
-  toast(`Conversation copied, ${plural(p.conversation.filter((m) => m.text).length, 'message')}`);
-  b.classList.add('done');
-  setTimeout(() => b.classList.remove('done'), 1500);
-}
 const goTo = async (n) => { id = n; history.replaceState(null, '', forLogin(`/desk/deals?id=${id}`)); await load(); };
 
 document.addEventListener('click', async (e) => {
@@ -260,7 +250,7 @@ document.addEventListener('click', async (e) => {
   if (!b || b.disabled || b.closest('.talk, .tags')) return; // the conversation minds its own (talk.js)
   if (b.dataset.open) { $('#closed')?.hidePopover?.(); return goTo(Number(b.dataset.open)); }
   if (b.dataset.tab) { sessionStorage.setItem('dealPart', b.dataset.tab); return void move(() => fit(b.dataset.tab)); }
-  if (b.dataset.copytalk !== undefined) return copyTalk(b);
+  if (b.dataset.copytalk !== undefined) return copyTalk(b, p.conversation, p.person?.name ?? 'They');
   if (b.dataset.list !== undefined) return openList();
   if (b.dataset.shutlist !== undefined) return listbox.close();
   if (b.dataset.step) return save({ step: b.dataset.step }, 'Step saved');

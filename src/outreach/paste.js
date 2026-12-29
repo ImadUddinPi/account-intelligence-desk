@@ -3,6 +3,7 @@
 //     answer: the text answers their reply. file: the company whose spreadsheet goes along; it must be this person's company
 //     send: it is sent (src/tasks/send-chat.js), only ever because the owner pressed Send for this one message. seen: their
 //     newest message, when the page has shown it to the owner after a first try
+//     chat: a chat of the Chats page instead of a person on the desk (src/inbox/chats.js): somebody outside the campaign, written to by hand
 //   wait(id)                                       how it ended, for as long as a page waits
 //   stop(id)                                       the owner changed their mind; works until LinkedIn's Send is pressed
 // With a text the whole touch gate is asked (store.gateFor); without one the chat is only opened, so only the lock between
@@ -23,7 +24,7 @@ const WAIT_TO_SEND = 25; // the page asks again until it has ended
 const DRAFT = ['step', 'template', 'variant', 'message_id', 'fp', 'reason', 'opens_with', 'claims', 'drafted', 'edited', 'signal_type', 'signal_ref', 'account_key', 'tier', 'role'];
 
 /** can this login's browser take a paste now? null, or why not in plain words */
-async function cannot(login) {
+export async function cannot(login) {
   const [state, policy] = await Promise.all([fresh('logins/state.js'), fresh('control/policy.js')]);
   const v = state.view(login);
   const who = logins.ids().length > 1 ? `${v?.label ?? login}: ` : '';
@@ -36,7 +37,24 @@ async function cannot(login) {
   return st?.connected ? null : `${who}its browser is not connected`;
 }
 
-export async function ask({ key, text = null, login = null, pass = null, answer = false, file = null, send = false, seen = null, ...rest }) {
+/** a message in a chat outside the campaign: no step is counted, only the lock between logins and "do not contact" are asked */
+async function inChat({ chat, text, send, seen }) {
+  const c = await (await fresh('inbox/chats.js')).target(chat);
+  if (!c) return { queued: false, reason: 'no such chat' };
+  if (!send || !text?.trim()) return { queued: false, reason: 'the message is empty' };
+  if (c.hold) return { queued: false, held: true, hold: c.hold, reason: `on hold: ${c.hold.text}` };
+  if (!c.url) return { queued: false, reason: 'the address of this chat is not known yet: press "Read it on LinkedIn" first' };
+  const no = await cannot(c.login);
+  if (no) return { queued: false, reason: no };
+  const now = [...Q.queued(c.login), Q.running(c.login)].find((w) => w?.dedupe === `send:${chat}`);
+  if (now) return now.args.text === text ? { queued: true, id: now.id, login: c.login, label: logins.labelOf(c.login), file: null } : { queued: false, reason: 'the message before this one is still on its way' };
+  const r = Q.enqueue({ login: c.login, kind: 'adhoc', task: 'src/tasks/send-chat.js', args: { ignoreQuiet: true, chat, key: chat, text, url: c.url, member: c.member, thread: c.thread, name: c.name, seen, asked_at: new Date().toISOString() }, priority: Q.PRIORITY.button, source: 'send', dedupe: `send:${chat}` });
+  Q.wake(c.login);
+  return { queued: true, id: r.id, login: c.login, label: logins.labelOf(c.login), file: null };
+}
+
+export async function ask({ key, chat = null, text = null, login = null, pass = null, answer = false, file = null, send = false, seen = null, ...rest }) {
+  if (chat) return inChat({ chat: String(chat), text, send, seen });
   const [ps, state, store, { lock }] = await Promise.all([fresh('people-store.js'), fresh('logins/state.js'), fresh('outreach/store.js'), fresh('outreach/gate.js')]);
   const p = ps.db.prepare('SELECT * FROM people WHERE person_key = ?').get(key);
   const url = p && (ps.messageUrl(p) ?? p.profile_url);

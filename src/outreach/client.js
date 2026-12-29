@@ -96,7 +96,7 @@ export async function sendNow(c, text, { seen = null, queued = () => {}, waits =
   const left = [...new Set([...(text ?? '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
   if (left.length) return { state: 'not_sent', why: `fill in ${left.join(', ')} first` };
   let why = null;
-  const r = await queueFor({ key: c.key, text, send: true, seen, answer: !!c.answer, file: c.file ?? null, ...draftOf(c, text) }, { toast: (t) => (why = t.replace(/^Nothing was copied: /, '')), reload: () => {} });
+  const r = await queueFor({ key: c.key, ...(c.chat ? { chat: c.chat } : {}), text, send: true, seen, answer: !!c.answer, file: c.file ?? null, ...draftOf(c, text) }, { toast: (t) => (why = t.replace(/^Nothing was copied: /, '')), reload: () => {} });
   if (!r) return why ? { state: 'not_sent', why } : null; // null: the owner said no to a question
   queued(r.id);
   for (let lost = 0; lost < 20; ) {

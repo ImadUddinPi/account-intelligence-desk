@@ -1,6 +1,6 @@
 // Pieces that Today and the deal page share: the message with its sources and marks, the conversation (talk.js), and the
 // column with what is known about a company.
-import { $, $$, esc, get, post, day, when, plural, toast, outside, score, must, ours, writeFor, E, forLogin } from '/desk/ui.js';
+import { $, $$, esc, get, post, day, clock, when, plural, toast, outside, score, must, ours, writeFor, E, forLogin } from '/desk/ui.js';
 import { openChat, sendNow } from '/outreach-client.js';
 import { checkText, outdated } from '/outreach-rules.js';
 import { fileCard } from '/desk/sheet.js';
@@ -36,15 +36,16 @@ const sourced = (text, m, changed = false) => {
 /** does the list go with this message? the owner's tick, else what the message says of itself */
 const goes = (key, text, m, file) => !!file && (along.get(key) ?? (m?.pattern === 'send_list' || /\battached\b|\bhere(?:'s| is| are| it is)\b[^.?!]{0,60}(?:list|companies|names)|\bhere it is\b/i.test(text)));
 /** the message: read with its sources, or changed by hand, and what can be done with it. m: null when nothing is written */
-export function paper(key, m, { reply = false, step = 1, lint = {}, off = false, kinds = null, file = null } = {}) {
+/** own: a chat outside the campaign, written by hand only. url: where it is on LinkedIn */
+export function paper(key, m, { reply = false, step = 1, lint = {}, off = false, kinds = null, file = null, own = false, url = null } = {}) {
   const text = edits.get(key) ?? m?.text ?? '';
   const changed = edits.has(key) && edits.get(key) !== m?.text;
-  const open = editing.has(key);
+  const open = own || editing.has(key);
   if (busy.has(key)) return `<div class="sheet paper"><p class="mu" style="margin:0">Claude is writing three drafts, and a second reader marks them. This takes one to three minutes. You can go on with something else.</p></div>`;
   if (sending.has(key)) return `<div class="sheet paper" data-for="${esc(key)}"><p style="margin:0" role="status"><b>Sending to ${esc(sending.get(key).name)}</b>${sending.get(key).why ? `<br><span class="mu sm">Waiting: ${esc(sending.get(key).why)}</span>` : ''}</p><div class="msg mu" style="margin-top:10px">${esc(text)}</div><div class="act"><button class="b" data-stop ${sending.get(key).id ? '' : 'disabled'}>Stop</button></div></div>`;
   const pick = kinds ? `<div class="act" style="margin-top:0">${kinds.map(([k, name, now]) => `<button class="b small ${now ? 'pick' : ''}" data-kind="${k}">${esc(name)}</button>`).join('')}</div>` : '';
   if (!m && !open && !text) return `<div class="sheet paper">${pick ? `<p style="margin:0 0 8px">What should it do?</p>${pick}` : '<p style="margin:0">Not written yet.</p>'}<div class="act">${pick ? '' : '<button class="b main" data-write>Write it now</button>'}<button class="b" data-edit>Write it myself</button></div></div>`;
-  const faults = checkText(text, { step: reply ? 2 : step, lint: { ...lint, ...(reply ? { deliveryMax: 700 } : {}) }, kind: reply ? 'delivery' : step === 1 ? 'message' : step === 2 ? 'follow_up' : 'close_out' }).filter((f) => !/\(aim|end with the question|^empty$/.test(f.msg));
+  const faults = own ? [] : checkText(text, { step: reply ? 2 : step, lint: { ...lint, ...(reply ? { deliveryMax: 700 } : {}) }, kind: reply ? 'delivery' : step === 1 ? 'message' : step === 2 ? 'follow_up' : 'close_out' }).filter((f) => !/\(aim|end with the question|^empty$/.test(f.msg));
   const failed = m?.state === 'blocked' && !changed;
   const old = m && !changed ? outdated(text, m.written_at) : [];
   if (old.length) faults.unshift({ level: 'bad', msg: `Written ${when(m.written_at)}, so ${old.map((x) => `"${x}"`).join(' and ')} may no longer be true` });
@@ -53,11 +54,11 @@ export function paper(key, m, { reply = false, step = 1, lint = {}, off = false,
     ${howItEnded(ended.get(key))}
     ${m?.reason || m?.why_this ? `<p class="mu sm" style="margin:0 0 10px">${esc(m.why_this ?? m.reason)}</p>` : ''}
     ${open ? `<textarea id="text" aria-label="The message">${esc(text)}</textarea>` : `<div class="msg">${sourced(text, m, changed)}</div>`}
-    <div class="meta">${!m ? '<span>Written by you</span>' : changed ? '<span>Changed by you</span>' : m ? `<span>${score(m)}</span><span>${must(m)}</span>${ours(m) ? `<span>${ours(m)}</span>` : ''}` : ''}<span class="num" id="count">${text.length} characters</span></div>
+    <div class="meta">${own ? '' : !m ? '<span>Written by you</span>' : changed ? '<span>Changed by you</span>' : m ? `<span>${score(m)}</span><span>${must(m)}</span>${ours(m) ? `<span>${ours(m)}</span>` : ''}` : ''}<span class="num" id="count">${text.length} characters</span></div>
     ${faults.length ? `<p class="${faults.some((f) => f.level === 'bad') ? 'bad' : 'warn'} sm" style="margin:8px 0 0">${faults.map((f) => esc(f.msg)).join('. ')}</p>` : ''}
     ${file ? fileCard(file, { on: goes(key, text, m, file) }) : ''}
-    <div class="act"><button class="b main" data-send ${text.trim() && !off && !failed ? '' : 'disabled'} ${off ? 'data-off' : ''} title="${failed ? 'It did not pass: change it first' : 'Sends it on LinkedIn'}">${ended.get(key)?.theirs ? 'Send anyway' : 'Send'}</button><button class="b" data-openchat ${text.trim() && !off ? '' : 'disabled'} ${off ? 'data-off' : ''} title="Puts it in their chat box on LinkedIn, and you send it there">Open in LinkedIn</button><button class="b" data-do="${reply ? 'answered' : 'sent'}" ${off ? 'disabled' : ''}>${reply ? 'I answered' : 'I sent it'}</button><button class="b" data-edit>${!open ? 'Edit' : m ? 'Show sources' : 'Done'}</button><button class="b" data-write>${m ? 'Write it again' : 'Let Claude write it'}</button><span class="grow"></span>
-      ${reply ? '' : `<button class="b quiet" data-do="snooze">Not today</button><details class="menu"><summary class="b quiet">More</summary><div><button data-do="wrongperson">Wrong person<span>The next person there gets the turn</span></button><button data-do="skip">Skip them<span>Not a fit. The next person gets the turn</span></button><button data-do="dnc">Do not contact<span>Never again, and the company is closed</span></button></div></details>`}</div>
+    <div class="act"><button class="b main" data-send ${text.trim() && !off && !failed ? '' : 'disabled'} ${off ? 'data-off' : ''} title="${failed ? 'It did not pass: change it first' : 'Sends it on LinkedIn'}">${ended.get(key)?.theirs ? 'Send anyway' : 'Send'}</button>${own ? `${url ? `<a class="b" href="${esc(url)}" target="_blank" rel="noopener">Open in LinkedIn</a>` : ''}</div>` : `<button class="b" data-openchat ${text.trim() && !off ? '' : 'disabled'} ${off ? 'data-off' : ''} title="Puts it in their chat box on LinkedIn, and you send it there">Open in LinkedIn</button><button class="b" data-do="${reply ? 'answered' : 'sent'}" ${off ? 'disabled' : ''}>${reply ? 'I answered' : 'I sent it'}</button><button class="b" data-edit>${!open ? 'Edit' : m ? 'Show sources' : 'Done'}</button><button class="b" data-write>${m ? 'Write it again' : 'Let Claude write it'}</button><span class="grow"></span>
+      ${reply ? '' : `<button class="b quiet" data-do="snooze">Not today</button><details class="menu"><summary class="b quiet">More</summary><div><button data-do="wrongperson">Wrong person<span>The next person there gets the turn</span></button><button data-do="skip">Skip them<span>Not a fit. The next person gets the turn</span></button><button data-do="dnc">Do not contact<span>Never again, and the company is closed</span></button></div></details>`}</div>`}
     ${m?.alts?.length && !changed && !open ? `<details class="alts"><summary>${plural(m.alts.length, 'other draft')} that would do</summary>${m.alts.map((a, i) => `<div><p class="msg">${sourced(a.text, a)}</p><div class="row"><span class="mu sm grow">${esc(a.reason ?? '')}</span><span class="sm">${score(a)}</span><button class="b small" data-other="${i}">Use this one</button></div></div>`).join('')}</details>` : ''}
     ${pick && m ? `<details style="margin-top:12px"><summary>Write something else</summary><div style="margin-top:8px">${pick}</div></details>` : ''}
     <div id="ask" hidden class="act"><input type="text" id="wish" class="grow" placeholder="What should be different? Optional" aria-label="What should be different"><button class="b main" data-go-write>Write</button></div>
@@ -122,6 +123,18 @@ export async function known(key) {
   if (!held.has(key)) held.set(key, await get(`/api/desk/company?key=${encodeURIComponent(key)}`).catch(() => null));
   return held.get(key);
 }
+/** the whole conversation as plain text, to paste anywhere: who, when and the words. The hour only where it is known */
+export async function copyTalk(b, list, name) {
+  const said = list.filter((m) => m.text);
+  const text = said.map((m) => `${m.by === 'us' ? 'Me' : name}, ${day(m.at, { year: 'numeric' })}${m.timed ? `, ${clock(m.at)}` : ''}\n${m.text.trim()}`).join('\n\n');
+  try { await navigator.clipboard.writeText(text); } catch { return toast('Could not copy'); }
+  toast(`Conversation copied, ${plural(said.length, 'message')}`);
+  b.classList.add('done');
+  setTimeout(() => b.classList.remove('done'), 1500);
+}
+/** what can be written in a talk, and the steps of the campaign before there is one */
+export const KINDS = [['answer', 'Answer them'], ['accept', 'They want the list'], ['send_list', 'Send the list'], ['after_list', 'Ask about the list'], ['offer_call', 'Offer the next step'], ['nudge', 'Nudge'], ['revive', 'Start again after a break']];
+export const STEPS = [['first', 'First message'], ['follow_up', 'Follow-up'], ['last_note', 'Last note']];
 /** what people ask and what to say: a list to look things up in, each with a copy button */
 let ready = null;
 export async function readyAnswers() { ready ??= await get('/api/desk/answers').catch(() => []); return ready; }

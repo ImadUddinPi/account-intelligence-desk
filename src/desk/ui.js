@@ -37,6 +37,7 @@ export function toast(text, { undo = null, stay = false, go = null } = {}) {
 
 // ---- a new reply shows on every open desk page within seconds (src/inbox/lookout.js writes it down, src/inbox/pulse.js tells it)
 let pulse = null; // the last thing this page knows of
+let inbox = null; // and how the chats stood
 export const live = { ok: false, text: '' };
 async function beat() {
   const r = await fetch(forLogin(`/api/desk/pulse${pulse == null ? '' : `?since=${pulse}`}`), { cache: 'no-store' }).then((x) => x.json()).catch(() => null);
@@ -45,9 +46,11 @@ async function beat() {
   pulse = r.last;
   Object.assign(live, r.watch);
   for (const el of document.querySelectorAll('[data-live]')) showLive(el);
+  if (!first && inbox !== r.chats) dispatchEvent(new Event('desk:chats'));
+  inbox = r.chats;
   if (first || !r.news.length) return;
   const n = r.news.at(-1);
-  toast(`${n.name} wrote: ${n.text.replace(/\s+/g, ' ').slice(0, 140)}${n.text.length > 140 ? '...' : ''}`, { stay: true, go: { text: 'Open', url: forLogin(n.deal ? `/desk/deals?id=${n.deal}` : '/desk/today') } });
+  toast(`${n.name} wrote: ${n.text.replace(/\s+/g, ' ').slice(0, 140)}${n.text.length > 140 ? '...' : ''}`, { stay: true, go: { text: 'Open', url: forLogin(n.deal ? `/desk/deals?id=${n.deal}` : `/desk/chats?key=${encodeURIComponent(n.key)}`) } });
   dispatchEvent(new CustomEvent('desk:news', { detail: r.news }));
 }
 export const showLive = (el) => { el.className = `live ${live.ok ? 'on' : ''}`; el.textContent = live.ok ? 'Live' : live.text ? 'Not live' : ''; el.title = live.text; };
