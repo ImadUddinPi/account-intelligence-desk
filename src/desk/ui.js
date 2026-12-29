@@ -28,6 +28,8 @@ export function toast(text, { undo = null, stay = false } = {}) {
   bar.setAttribute('role', 'status');
   bar.innerHTML = `<span>${esc(text)}</span>${undo ? '<button type="button">Undo</button>' : ''}`;
   bar.hidden = false;
+  try { bar.popover = 'manual'; bar.hidePopover(); } catch {} // shown anew, it stands above an open dialog too
+  try { bar.showPopover(); } catch {}
   if (undo) bar.querySelector('button').onclick = () => { bar.hidden = true; undo(); };
   clearTimeout(timer);
   timer = setTimeout(() => (bar.hidden = true), stay ? 100000 : undo || text.length > 90 ? 9000 : 5000);

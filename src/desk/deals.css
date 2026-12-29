@@ -1,38 +1,39 @@
 /* The deal page. One deal lies on the table with everything about it, and the parts fold as the table gets smaller; nothing
    goes away. Two things decide, and both are measured on the page itself and not on the screen: how wide it is and how tall.
-     wide and tall (the monitor)   conversation over the next message, the list as a live table, what is known over the notes
-     wide or tall enough           conversation beside or over the message, the rest behind tabs
-     two columns (the laptop)      conversation left, message, list, facts and notes behind tabs on the right
+     wide and tall (the monitor)   conversation, next message, what is known over the notes: three columns
+     wide or tall enough           conversation beside or over the message, facts and notes behind tabs
+     two columns (the laptop)      conversation left; message, facts and notes behind tabs on the right
      one column                    everything behind tabs
+   The list is not on the page: a line (.listbar) says that it is there, and it opens across the whole window (.listbox).
    --side names the parts that share the place behind the tabs; the script keeps one of them in front. */
 body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; } .desk { flex:1; min-height:0; container:desk / size; background:var(--floor); }
-.stage { height:100%; display:grid; --side:talk dock list known notes; --pad:16px;
-  grid-template:"strip" auto "line" auto "tabs" auto "side" minmax(0, 1fr) / minmax(0, 1fr); }
-.stage.none :is(.pane, .tabs, .line) { display:none; }
+.stage { height:100%; display:grid; --side:talk dock known notes; --pad:16px;
+  grid-template:"strip" auto "line" auto "tabs" auto "side" minmax(0, 1fr) "bar" auto / minmax(0, 1fr); }
+.stage.none :is(.pane, .tabs, .line, .listbar) { display:none; }
 .strip { grid-area:strip; } .line { grid-area:line; } .tabs { grid-area:tabs; }
 .pane { grid-area:side; display:none; grid-template-rows:auto minmax(0, 1fr) auto; min-width:0; min-height:0; outline:none; }
-.stage[data-on="talk"] .talkpane, .stage[data-on="dock"] .dock, .stage[data-on="list"] .rowspane, .stage[data-on="known"] .known, .stage[data-on="notes"] .notes { display:grid; }
+.stage[data-on="talk"] .talkpane, .stage[data-on="dock"] .dock, .stage[data-on="known"] .known, .stage[data-on="notes"] .notes { display:grid; }
 
 @container desk (width >= 900px) {
-  .stage { --side:dock list known notes; grid-template:"strip strip" auto "line line" auto "talk tabs" auto "talk side" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+  .stage { --side:dock known notes; grid-template:"strip strip" auto "line line" auto "talk tabs" auto "talk side" minmax(0, 1fr) "talk bar" auto / minmax(0, 1fr) minmax(0, 1fr); }
   .stage .talkpane { display:grid; grid-area:talk; border-right:1px solid var(--line); }
 }
 @container desk (width >= 900px) and (height >= 860px) {
-  .stage { --side:list known notes; grid-template:"strip strip" auto "line line" auto "talk tabs" auto "talk side" minmax(0, 1fr) "dock side" fit-content(56%) / minmax(0, 1fr) minmax(0, 1fr); }
+  .stage { --side:known notes; grid-template:"strip strip" auto "line line" auto "talk tabs" auto "talk side" minmax(0, 1fr) "dock side" fit-content(56%) "dock bar" auto / minmax(0, 1fr) minmax(0, 1fr); }
   .stage .dock { display:grid; grid-area:dock; border-right:1px solid var(--line); }
 }
 @container desk (width >= 1660px) {
-  .stage { --side:list known notes; --pad:20px; grid-template:"strip strip strip" auto "line line line" auto "talk dock tabs" auto "talk dock side" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1.25fr); }
+  .stage { --side:known notes; --pad:20px; grid-template:"strip strip strip" auto "line line line" auto "talk dock tabs" auto "talk dock side" minmax(0, 1fr) "talk bar side" auto / minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .85fr); }
   .stage .dock { display:grid; grid-area:dock; border-right:1px solid var(--line); }
 }
 @container desk (width >= 1660px) and (height >= 770px) {
-  .stage { --side:none; grid-template:"strip strip strip" auto "line line line" auto "talk list known" minmax(150px, 1fr) "dock list known" auto "dock list notes" 178px / minmax(0, 1fr) minmax(0, 1.12fr) minmax(290px, .56fr); }
+  .stage { --side:none; grid-template:"strip strip strip" auto "line line line" auto "talk dock known" minmax(0, 1.25fr) "talk dock notes" minmax(0, 1fr) "talk bar notes" auto / minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .85fr); }
   .stage .tabs { display:none; }
-  .stage .pane { display:grid; border-right:0; }
-  .stage .dock { grid-area:dock; } .stage .rowspane { grid-area:list; border-inline:1px solid var(--line); } .stage .known { grid-area:known; } .stage .notes { grid-area:notes; }
+  .stage .pane { display:grid; border-right:1px solid var(--line); }
+  .stage .dock { grid-area:dock; } .stage .known { grid-area:known; border-right:0; } .stage .notes { grid-area:notes; border-right:0; }
 }
 @container desk (width >= 2300px) and (height >= 770px) {
-  .stage { --pad:24px; grid-template-columns:minmax(0, 1fr) minmax(0, 1.45fr) minmax(420px, .8fr); }
+  .stage { --pad:24px; }
 }
 
 /* ---- the strip: every deal keeps its place, the open one is the wide stand */
@@ -95,10 +96,15 @@ body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; } .d
 @container desk (width < 1660px) or (height < 770px) { .pane:not(.talkpane, .rowspane) > h2 { display:none; } .pane:not(.talkpane, .rowspane) { padding-top:12px; } }
 @container desk (width >= 900px) and (width < 1660px) and (height >= 860px) { .stage .dock > h2 { display:flex; } .stage .dock { padding-top:0; border-top:1px solid var(--line); } }
 @container desk (width >= 1660px) and (height < 770px) { .stage .dock > h2 { display:flex; } .stage .dock { padding-top:0; } }
-@container desk (width >= 1660px) and (height >= 770px) { .dock, .notes { border-top:1px solid var(--line); } }
+@container desk (width >= 1660px) and (height >= 770px) { .notes { border-top:1px solid var(--line); } }
+
+/* ---- the line that says the list is there, and the list across the whole window */
+.listbar { grid-area:bar; position:relative; display:flex; align-items:center; gap:8px; min-width:0; min-height:46px; padding:7px var(--pad); border-top:1px solid var(--line); background:var(--sheet); } .listbar p { flex:1; min-width:0; margin:0; } .listbar b { font:600 15px/1.3 var(--sign); font-stretch:92%; margin-right:4px; } .listbar a.b { color:var(--ink); }
+.listbar progress { position:absolute; inset:-1px 0 auto; width:100%; height:3px; border:0; } .listbar progress::-webkit-progress-bar { background:var(--line); } .listbar progress::-webkit-progress-value { background:var(--petrol); transition:inline-size .6s; }
+.listbox { --pad:22px; } .listbox:focus-visible { outline:none; } .listbox[open] { display:grid; grid-template-rows:minmax(0, 1fr); } .listbox > .rowspane { display:flex; flex-direction:column; grid-area:auto; min-height:0; } .listbox .rowspane > h2 input { max-width:420px; margin-right:auto; margin-left:14px; } .shutlist { margin-left:6px; }
 
 /* ---- the list: a live table where it is wide, two lines a company where it is not */
-.rowspane { container:rows / inline-size; background:var(--sheet); } .stage > .rowspane:not([hidden]) { display:flex; flex-direction:column; } .rowspane > .scroll { flex:1 1 0; min-height:0; } .rowspane > :not(.scroll) { flex:none; } .rowspane > h2 input { flex:1 1 60px; min-width:0; max-width:300px; margin-left:auto; padding-block:3px; font:400 13px/1.5 "Segoe UI", sans-serif; } .rowspane .b { font-family:"Segoe UI", sans-serif; font-weight:400; }
+.rowspane { container:rows / inline-size; background:var(--sheet); } .rowspane > .scroll { flex:1 1 0; min-height:0; } .rowspane > :not(.scroll) { flex:none; } .rowspane > h2 input { flex:1 1 60px; min-width:0; max-width:300px; margin-left:auto; padding-block:3px; font:400 13px/1.5 "Segoe UI", sans-serif; } .rowspane .b { font-family:"Segoe UI", sans-serif; font-weight:400; }
 .rowspane .scroll { padding-inline:0; } .rowspane .scroll.pad, .rowspane .note, .rowspane .again { padding-inline:var(--pad); } .rowspane .again { margin:14px 0 0; } .rowspane .foot { display:flex; align-items:center; gap:12px; padding:9px var(--pad); border-top:1px solid var(--line); }
 .rows { margin:0; padding:0; list-style:none; font-size:13px; line-height:1.42; }
 .co { display:grid; grid-template-columns:22px minmax(0, 1fr) minmax(0, 1fr); gap:2px 14px; padding:8px var(--pad); border-bottom:1px solid var(--line); content-visibility:auto; contain-intrinsic-size:auto 74px; } .co:hover { background:var(--floor); }
@@ -107,7 +113,6 @@ body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; } .d
 .co.cap { display:none; position:sticky; top:0; z-index:1; background:var(--cap); color:var(--ink); font-weight:600; font-size:12.5px; padding-block:6px; content-visibility:visible; }
 @container rows (width >= 580px) { .co { grid-template-columns:26px minmax(0, 1fr) minmax(0, 1.75fr) minmax(0, 1.12fr); } .co .why { grid-column:3; grid-row:1; } .co .who { grid-column:4; } .co.cap { display:grid; } }
 @container rows (width >= 940px) { .co { grid-template-columns:28px minmax(0, 1fr) minmax(0, 1.9fr) minmax(0, 1.15fr) minmax(0, .7fr); } .co .seen { display:block; } }
-@container desk (width < 1660px) or (height < 770px) { .rowspane > h2 .t { display:none; } .rowspane > h2 input { margin-left:0; max-width:none; } }
 @container rows (width < 470px) { .rowspane > h2 [data-peek] kbd { display:none; } .rowspane > h2 [data-peek] { margin-left:auto; } .rowspane > h2 { flex-wrap:wrap; } .rowspane > h2 input { order:9; flex:1 0 100%; } }
 .build { display:flex; gap:10px; align-items:end; margin-top:12px; } .build .f { flex:1; }
 

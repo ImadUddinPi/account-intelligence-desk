@@ -44,7 +44,7 @@ label.f { display:grid; gap:4px; font-size:12.5px; color:var(--mute); } label.f 
 .sheet { background:var(--sheet); border:1px solid var(--line); border-radius:8px; }
 .note { padding:8px 12px; border-radius:6px; background:var(--warn-soft); color:var(--warn); } .note .said { margin:6px 0; white-space:pre-line; color:var(--ink); max-height:180px; overflow:auto; } .note.bad { background:var(--bad-soft); color:var(--bad); } .note.good { background:var(--petrol-soft); color:var(--ok); }
 .empty { color:var(--mute); padding:28px 0; max-width:52ch; }
-.toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); display:flex; gap:14px; align-items:center; max-width:min(640px, calc(100vw - 32px)); padding:10px 16px; border-radius:8px; background:#17282c; color:#fff; box-shadow:0 8px 28px #0005; z-index:95; }
+.toast { position:fixed; inset:auto auto 22px 50%; margin:0; border:0; transform:translateX(-50%); display:flex; gap:14px; align-items:center; max-width:min(640px, calc(100vw - 32px)); padding:10px 16px; border-radius:8px; background:#17282c; color:#fff; box-shadow:0 8px 28px #0005; z-index:95; }
 .toast button { border:0; background:none; color:#8fd8dc; font-weight:600; cursor:pointer; padding:0; white-space:nowrap; }
 details > summary { cursor:pointer; color:var(--mute); } details > summary:hover { color:var(--ink); }
 .menu { position:relative; } .menu > summary { list-style:none; } .menu > summary::-webkit-details-marker { display:none; }

@@ -22,6 +22,8 @@ export function more(r) {
 }
 
 const GOT = [['people', 'person', 'people'], ['emails', 'email'], ['facts', 'company looked up', 'companies looked up'], ['reasons', 'reason'], ['answers', 'answer'], ['fit', 'company judged', 'companies judged'], ['lines', 'first line']];
+/** the same in a few words, for the line on the deal page */
+export const brief = (key, s) => (!s || s.state === 'back' ? '' : s.state === 'running' ? `${s.stage && s.stage !== 'starting' ? s.stage.toLowerCase() : 'starting'}${s.left ? `, about ${plural(s.left, 'minute')} left` : ''}` : sessionStorage.getItem(`enrich:${key}`) === s.started_at ? '' : s.state === 'failed' ? 'the enrichment stopped' : gotText(s.got) ? `new: ${gotText(s.got)}` : '');
 const gotText = (g = {}) => GOT.filter(([k]) => g[k]).map(([k, one, many]) => plural(g[k], one, many)).join(', ');
 export function strip(key, s) {
   if (!s || sessionStorage.getItem(`enrich:${key}`) === s.started_at) return '';

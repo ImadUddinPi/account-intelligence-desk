@@ -1,6 +1,6 @@
 # Enriching a list
 
-On a deal page the list to send has a button **Enrich** (key `e`). It opens a panel where the owner says for which companies, what to get, how deep to go and from where. The work runs in a process of its own (`scripts/enrich.js`); the list fills while it is looked at.
+On a deal page the line of the list to send has a button **Enrich** (key `e`). It opens a panel where the owner says for which companies, what to get, how deep to go and from where. The work runs in a process of its own (`scripts/enrich.js`); the list fills while it is looked at.
 
 | Part | File |
 | --- | --- |

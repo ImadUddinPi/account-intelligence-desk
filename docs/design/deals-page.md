@@ -12,11 +12,13 @@ One deal, everything about it, arranged by the room there is. `src/desk/deals.ht
 ## The layouts (`.stage` in deals.css)
 | Room of the page | What stands where |
 | --- | --- |
-| 1660 or wider, 770 or taller (24 inch monitor) | conversation over next message, the whole list, what is known over notes: all at once |
+| 1660 or wider, 770 or taller (24 inch monitor) | conversation, next message, what is known over notes: three columns, all at once |
 | 1660 or wider, shorter | conversation, next message, and the rest as tabs |
 | 900 to 1660, 860 or taller (half of the monitor) | conversation over next message, the rest as tabs |
-| 900 to 1660, shorter (14 inch laptop) | conversation, and next message, list, facts and notes as tabs |
+| 900 to 1660, shorter (14 inch laptop) | conversation, and next message, facts and notes as tabs |
 | under 900 | one column, everything as tabs |
+
+**The list is not on the page** (the owner, 29 December 2026: it did not fit there). A line under the next message says how many companies it has and how far an enrichment is, with Open, Enrich and Save. It opens across the whole window (`l`), where all its columns have room; Escape closes it.
 
 The layout says which parts are tabs through the `--side` property; `fit()` in deals.html reads it, so there is one place to change.
 
@@ -41,4 +43,4 @@ The layout says which parts are tabs through the `--side` property; `fit()` in d
 | Do not contact | D | Keep clear of me |
 
 ## Keys
-`c` copies the conversation, `v` opens the whole sheet, `/` finds in the list, `f` labels the last reply, `j` and `k` go to the next and the previous deal.
+`c` copies the conversation, `v` opens the whole sheet, `l` opens and closes the list, `/` opens it to find something, `f` labels the last reply, `j` and `k` go to the next and the previous deal.
