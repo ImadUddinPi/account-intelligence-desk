@@ -279,8 +279,8 @@ export function sheets(slug, { all = false } = {}) {
   const note = `${s.n} companies for ${s.show}, put together on ${nice(s.built_at)} from public pages. ${s.rivals.length ? `${seen < s.n ? `${seen} of them were seen` : 'Seen'} at ${s.rivals.join(', ').replace(/, ([^,]*)$/, ' and $1')}. ` : ''}${named.length && show.has('people') ? `The people and their jobs are as listed on ${nice(named[0].contact.seen_on)}. ` : ''}${show.has('emails') && has((r) => r.contact?.email) ? 'No email was tried out, so take each for what stands beside it. ' : ''}If any are already talking to you, skip them.`;
   const anySeen = seen ? [C.seen] : [];
   const out = [
-    make('Start here', note, [C.company, C.sells, C.why, C.source, ...anySeen, C.decides, ...person, ...facts, C.first], s.top),
     make('Everybody', null, [C.company, C.sells, ...on('reasons', [C.lately]), C.source, ...anySeen, ...person, ...on('people', [C.them], (r) => r.contact), ...facts, ...on('lines', [C.first], (r) => r.line)], rows),
+    make('Most Immediate', note, [C.company, C.sells, C.why, C.source, ...anySeen, C.decides, ...person, ...facts, C.first], s.top),
   ];
   if (all) {
     const everyone = rows.flatMap((r) => (r.people ?? (r.contact ? [r.contact] : [])).map((p) => ({ r, p })));

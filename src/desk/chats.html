@@ -58,6 +58,8 @@ function rail() {
 // ---------------------------------------------------------------- the open chat
 const CLIP = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3H12a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h1.5"/><rect x="5.5" y="1.5" width="5" height="3" rx=".8"/></svg>';
 const SEEN = 'Opens it on LinkedIn, so it counts as read there';
+/** the list can go along with everything but the very first message */
+const withFile = () => (d.kind === 'answer' || (d.kind === 'step' && d.step > 0) ? d.file : null);
 const busy = () => ['queued', 'running'].includes(d?.reading?.state);
 const message = () => (d.kind === 'answer' ? answerOf(d.message) : d.kind === 'step' && d.message ? { ...d.message, message_id: `m${d.message.id}`, template: `written:${d.message.pattern}:${d.step + 1}` } : null);
 function head() {
@@ -84,7 +86,7 @@ function write() {
   const talking = d.kind === 'answer';
   const next = talking ? (last?.by === 'them' ? (d.deal?.step === 'list_sent' ? 'offer_call' : 'answer') : d.deal?.step === 'list_sent' ? 'after_list' : 'nudge') : STEPS[d.step][0];
   const due = !talking && d.due_at && new Date(d.due_at) > new Date() ? `<p class="hint mu">${STEPS[d.step][1]}, planned for ${when(d.due_at)}. They have not answered yet.</p>` : '';
-  el.innerHTML = `${due}${paper(d.key, message(), { reply: talking, step: d.step + 1, kinds: (talking ? KINDS : [STEPS[d.step]]).map(([k, n]) => [k, n, k === next]), file: talking ? d.file : null })}${talking ? ifTheyAsk() : ''}`;
+  el.innerHTML = `${due}${paper(d.key, message(), { reply: talking, step: d.step + 1, kinds: (talking ? KINDS : [STEPS[d.step]]).map(([k, n]) => [k, n, k === next]), file: withFile() })}${talking ? ifTheyAsk() : ''}`;
 }
 async function side() {
   const el = $('#side');
@@ -163,7 +165,7 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.read !== undefined) return read();
   if (b.dataset.copytalk !== undefined) return copyTalk(b, d.conversation, d.name);
   const free = d.kind === 'free';
-  if (await onPaper(b, { key: free ? d.id : d.key, name: d.name, m: free ? null : message(), reply: d.kind !== 'step', file: d.kind === 'answer' ? d.file : null, draw: write, load: reload, act, chat: free ? { chat: d.id } : { next_step: d.step + 1, account: d.company_key ? { key: d.company_key } : null } })) return;
+  if (await onPaper(b, { key: free ? d.id : d.key, name: d.name, m: free ? null : message(), reply: d.kind !== 'step', file: withFile(), draw: write, load: reload, act, chat: free ? { chat: d.id } : { next_step: d.step + 1, account: d.company_key ? { key: d.company_key } : null } })) return;
   if (b.dataset.do) act(d.key, b.dataset.do);
 });
 document.addEventListener('input', (e) => {

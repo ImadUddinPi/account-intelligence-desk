@@ -61,9 +61,9 @@
     "everyMinutes": 60
   },
   "lint": {
-    "target": 320,
-    "max": 400,
-    "followUpMax": 400,
+    "target": 420,
+    "max": 450,
+    "followUpMax": 480,
     "deliveryMax": 600,
     "sentenceWords": 25,
     "brands": 2

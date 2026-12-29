@@ -720,8 +720,10 @@ const setStatus = (key, action) => STATUS_FOR[action] && db.prepare(`UPDATE peop
 const best_company = (key) => db.prepare('SELECT company_key FROM people_links WHERE person_key = ? LIMIT 1').get(key)?.company_key ?? null;
 /** the company this person is worked at: the one their invitation was for, else the first they are linked to */
 const at_company = (key) => db.prepare('SELECT company_key FROM connect_queue WHERE person_key = ? AND company_key IS NOT NULL').get(key)?.company_key ?? best_company(key);
-/** the company a person is written to for */
-export const companyFor = (key) => [...camp.openDeals().values()].find((d) => d.person_key === key)?.company_key ?? at_company(key);
+/** the company a person is written to for: their deal, else the one the last message to them is about (somebody may run several
+ *  shows, and the list that goes along must be the one the message speaks of), else the one they were invited for */
+const lastAbout = db.prepare(`SELECT company_key FROM messages WHERE person_key = ? AND company_key IS NOT NULL AND state IN ('ready', 'blocked', 'sent') ORDER BY id DESC LIMIT 1`);
+export const companyFor = (key) => [...camp.openDeals().values()].find((d) => d.person_key === key)?.company_key ?? lastAbout.get(key)?.company_key ?? at_company(key);
 const lastSent = (key, channel = 'linkedin') => db.prepare(`SELECT template, variant, step, message_id, fingerprint FROM outreach_events WHERE person_key = ? AND kind = 'sent' AND channel = ? ORDER BY at DESC, id DESC LIMIT 1`).get(key, channel) ?? {};
 
 /** the waiting draft these words came from: the same words, or the same beginning when it was changed before sending */

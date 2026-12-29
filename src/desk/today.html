@@ -73,7 +73,7 @@ function main() {
     return side(x);
   }
   if (x.quiet) { // we spoke last in a running talk
-    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<h2 style="margin-top:24px">Nothing back since you wrote ${when(x.answered_at)}</h2><p class="mu sm" style="margin:2px 0 0">One new thing, short. Or leave it for later.</p>${paper(x.key, message(at), { reply: true, lint: d.lint, kinds: [['nudge', 'Nudge with something new', true]] })}<div class="act"><button class="b" data-do="interested">Open a deal page</button><button class="b" data-do="notnow">Later, in 60 days</button><button class="b quiet" data-do="notinterested">Not interested</button></div>`;
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<h2 style="margin-top:24px">Nothing back since you wrote ${when(x.answered_at)}</h2><p class="mu sm" style="margin:2px 0 0">One new thing, short. Or leave it for later.</p>${paper(x.key, message(at), { reply: true, lint: d.lint, file: x.file, kinds: [['nudge', 'Nudge with something new', true]] })}<div class="act"><button class="b" data-do="interested">Open a deal page</button><button class="b" data-do="notnow">Later, in 60 days</button><button class="b quiet" data-do="notinterested">Not interested</button></div>`;
     return side(x);
   }
   if (g === 'reply' && x.answered_at) { // answered already: only the label is missing
@@ -87,7 +87,7 @@ function main() {
   const m = message(at);
   const what = { 1: 'First message', 2: 'Follow-up', 3: 'Last note' }[x.next_step] ?? 'Message';
   const due = x.q === 'later' ? `Today's number is reached. Planned for ${day(x.planned_for)}` : x.overdue ? `Due since ${when(x.due_at)}` : x.due_at ? `Due ${when(x.due_at)}` : '';
-  box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<div class="row" style="margin-top:22px"><h2>${what}</h2><span class="mu sm">${[due, x.send_after ? `outside their working hours until ${new Date(x.send_after).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : '', d.logins.length > 1 && x.login ? `goes from ${loginName(x.login)}` : ''].filter(Boolean).map(esc).join(', ')}</span></div>${paper(x.key, m, { step: x.next_step, lint: d.lint })}${x.draft?.older ? `<details style="margin-top:14px"><summary>An older wording is on file, for reference</summary><p class="mu">${esc(x.draft.text)}</p></details>` : ''}`;
+  box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<div class="row" style="margin-top:22px"><h2>${what}</h2><span class="mu sm">${[due, x.send_after ? `outside their working hours until ${new Date(x.send_after).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : '', d.logins.length > 1 && x.login ? `goes from ${loginName(x.login)}` : ''].filter(Boolean).map(esc).join(', ')}</span></div>${paper(x.key, m, { step: x.next_step, lint: d.lint, file: x.file })}${x.draft?.older ? `<details style="margin-top:14px"><summary>An older wording is on file, for reference</summary><p class="mu">${esc(x.draft.text)}</p></details>` : ''}`;
   side(x);
 }
 /** what is written for the one that is open: the message, or the answer to their reply */
