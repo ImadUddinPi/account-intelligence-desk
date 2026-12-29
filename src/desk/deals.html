@@ -9,6 +9,8 @@
 <style>
   .steps { display:flex; gap:7px; flex-wrap:wrap; margin-top:14px; } .steps .sp { width:14px; }
   .next { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:10px; align-items:end; margin-top:18px; padding:14px 16px; }
+  .copy { display:inline-flex; align-items:center; gap:7px; padding:4px 8px; color:var(--mute); } .copy:hover { color:var(--ink); } .copy.done { color:var(--ok); border-color:var(--ok); } .copy svg { display:block; }
+  kbd { font:600 11px/16px var(--sign); min-width:16px; padding:0 4px; text-align:center; border:1px solid var(--line); border-radius:4px; }
   .block { margin-top:28px; } #notes { min-height:110px; margin-top:8px; }
   .five { margin:12px 0; padding:0; list-style:none; display:grid; gap:10px; } .five li { background:var(--sheet); border:1px solid var(--line); border-radius:8px; padding:12px 14px; } .five p { margin:6px 0 0; } .five .line { padding-left:12px; border-left:3px solid var(--petrol); }
 </style>
@@ -20,7 +22,7 @@
   <aside class="side" id="side" aria-label="What is known"></aside>
 </div>
 <script type="module">
-import { $, esc, get, post, day, when, plural, inDays, toast, outside, company, forLogin } from '/desk/ui.js';
+import { $, esc, get, post, day, clock, when, plural, inDays, toast, outside, company, forLogin } from '/desk/ui.js';
 import { paper, onPaper, talk, aside, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk } from '/desk/parts.js';
 
 let all = null;
@@ -37,6 +39,18 @@ function rail() {
 }
 const message = () => { const last = p.conversation.at(-1); return p.answer && p.answer.written_at > (last?.at ?? '') ? (silent() ? { ...p.answer, message_id: `m${p.answer.id}`, template: `written:${p.answer.pattern}:${p.conversation.length + 1}` } : answerOf(p.answer)) : null; }; // what was written before their last words is no answer to them
 const KINDS = [['answer', 'Answer them'], ['accept', 'They want the list'], ['send_list', 'Send the list'], ['after_list', 'Ask about the list'], ['offer_call', 'Offer the next step'], ['nudge', 'Nudge'], ['revive', 'Start again after a break']];
+/** the whole conversation as plain text, to paste anywhere: who, when and the words. The hour only where it is known */
+const asText = () => p.conversation.filter((m) => m.text).map((m) => `${m.by === 'us' ? 'Me' : p.person?.name ?? 'They'}, ${day(m.at, { year: 'numeric' })}${m.timed ? `, ${clock(m.at)}` : ''}\n${m.text.trim()}`).join('\n\n');
+const icon = (paths) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const CLIP = icon('<path d="M10.5 3H12a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h1.5"/><rect x="5.5" y="1.5" width="5" height="3" rx=".8"/>');
+const copyButton = () => (p.conversation.some((m) => m.text) ? `<button class="b copy" data-copytalk title="Copy the whole conversation (C)" aria-label="Copy the whole conversation" aria-keyshortcuts="c">${CLIP}<kbd aria-hidden="true">C</kbd></button>` : '');
+async function copyTalk(b) {
+  try { await navigator.clipboard.writeText(asText()); } catch { return toast('Could not copy'); }
+  toast(`Conversation copied, ${plural(p.conversation.filter((m) => m.text).length, 'message')}`);
+  b.classList.add('done');
+  b.querySelector('svg').outerHTML = icon('<path d="M3 8.5l3.2 3.2L13 5"/>');
+  setTimeout(() => { b.classList.remove('done'); b.querySelector('svg').outerHTML = CLIP; }, 1500);
+}
 /** nobody there has answered yet: the next message of the sequence, not a talk */
 const silent = () => !p.conversation.some((m) => m.by === 'them');
 const STEPS = [['first', 'First message'], ['follow_up', 'Follow-up'], ['last_note', 'Last note']];
@@ -52,7 +66,7 @@ function main() {
     ${p.outcome ? `<p class="note ${p.outcome === 'lost' ? 'bad' : ''}" style="margin-top:14px">${esc({ won: 'Won', lost: 'Lost', later: 'Later' }[p.outcome])}${p.outcome_why ? `: ${esc(p.outcome_why)}` : ''}, ${day(p.outcome_at)}</p><div class="act"><button class="b" data-reopen>Open it again</button></div>`
       : `<div class="steps" role="group" aria-label="Step">${Object.entries(p.steps).map(([k, n]) => `<button class="b ${k === p.step ? 'pick' : ''}" data-step="${k}">${n}</button>`).join('')}<span class="sp"></span><button class="b" data-close="won">Won</button><button class="b" data-close="lost">Lost</button><button class="b" data-close="later">Later</button></div><div id="closing" class="act" hidden></div>
     <div class="sheet next"><label class="f">Next step${late ? ' <span class="warn">every open deal needs one</span>' : ''}<input type="text" id="next" value="${esc(p.next_text ?? '')}" placeholder="Send the list, ask what they thought, propose a call"></label><label class="f">On<input type="date" id="on" value="${esc(p.next_on ?? inDays(1))}"></label><button class="b main" data-next>Save</button></div>`}
-    <div class="block"><h2>The conversation</h2>${talk(p.conversation) || '<p class="mu">Nothing read yet. The desk reads your LinkedIn conversations every few hours.</p>'}</div>
+    <div class="block"><div class="row"><h2>The conversation</h2>${copyButton()}</div>${talk(p.conversation) || '<p class="mu">Nothing read yet. The desk reads your LinkedIn conversations every few hours.</p>'}</div>
     ${p.person && !p.outcome ? `<div class="block"><h2>Your next message</h2>${paper(p.person.person_key, message(), { reply: !silent(), step: p.conversation.length + 1, kinds: kinds().map(([k, n]) => [k, n, k === next()]) })}${ifTheyAsk()}</div>` : ''}
     ${p.outcome ? '' : toSend(c)}
     <div class="block"><h2>Notes</h2><textarea id="notes" placeholder="What they said on the call, who decides, what they want to pay for">${esc(p.notes ?? '')}</textarea><p class="mu sm" id="saved" style="margin:4px 0 0">Saved as you type.</p></div>
@@ -113,6 +127,7 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('.rail summary')) return setTimeout(rail, 0);
   if (!b || b.disabled) return;
   if (b.dataset.open) { id = Number(b.dataset.open); history.replaceState(null, '', forLogin(`/desk/deals?id=${id}`)); await load(); return void ($('#mid').scrollTop = 0); }
+  if (b.dataset.copytalk !== undefined) return copyTalk(b);
   if (b.dataset.step) return save({ step: b.dataset.step }, 'Step saved');
   if (b.dataset.next !== undefined) return save({ next_text: $('#next').value, next_on: $('#on').value }, 'Next step saved');
   if (b.dataset.build !== undefined) {
@@ -135,6 +150,10 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.really) return save({ action: 'close', outcome: b.dataset.really, until: $('#until')?.value ?? null, why: $('#why').value.trim() || null }, `Closed as ${b.dataset.really}`);
   if (p?.person && (await onPaper(b, { key: p.person.person_key, name: p.person.name, m: message(), reply: !silent(), draw, load, act, chat: { next_step: p.conversation.filter((x) => x.by === 'us').length + 1, account: { key: p.company_key, tier: p.company?.tier } } }))) return;
   if (b.dataset.do) act(p.person.person_key, b.dataset.do);
+});
+document.addEventListener('keydown', (e) => {
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.key.toLowerCase() === 'c') $('[data-copytalk]')?.click();
 });
 let timer = 0;
 document.addEventListener('input', (e) => {

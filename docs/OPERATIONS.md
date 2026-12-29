@@ -262,7 +262,7 @@ http://127.0.0.1:9340/desk/today. Design: `docs/design/campaign-system.md`. Code
 | --- | --- |
 | Today | Replies, first messages, follow-ups, deal steps due, and Decide. Keys: `j` and `k` move, `o` copies and opens the chat, `s` marks sent, `e` edits |
 | Campaigns | Audience, offer, steps, results, and the companies cold email also has |
-| Deals | One page per company after a positive reply |
+| Deals | One page per company after a positive reply. Key: `c` copies the whole conversation as text |
 | Companies | Every company with its one status, who is approached and in what order |
 | Signals | What happened lately, each with its source |
 | System | Logins, limits, logs, the morning preparation, and the switch between the new and the old pages |

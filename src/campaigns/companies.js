@@ -137,7 +137,7 @@ export async function dealPage(id) {
   const d = camp.deal(id);
   if (!d) return null;
   const c = await one(d.company_key);
-  const conv = d.person_key ? db.prepare(`SELECT id, kind, text, coalesce(occurred_at, at) at, suggested FROM outreach_events WHERE person_key = ? AND (kind IN ('sent', 'replied') OR (kind = 'answered' AND text IS NOT NULL)) ORDER BY id`).all(d.person_key).map((e) => ({ id: e.id, by: e.kind === 'replied' ? 'them' : 'us', text: e.text, at: e.at })) : [];
+  const conv = d.person_key ? db.prepare(`SELECT id, kind, text, coalesce(occurred_at, at) at, occurred_precision, suggested FROM outreach_events WHERE person_key = ? AND (kind IN ('sent', 'replied') OR (kind = 'answered' AND text IS NOT NULL)) ORDER BY id`).all(d.person_key).map((e) => ({ id: e.id, by: e.kind === 'replied' ? 'them' : 'us', text: e.text, at: e.at, timed: e.occurred_precision === 'time' })) : []; // timed: the hour is known, not only the day
   const last = conv.filter((e) => e.by === 'them').at(-1);
   const copy = readCopy(slugOf(d.company_key));
   const first = String(who(d.person_key)?.name ?? '').split(' ')[0];
