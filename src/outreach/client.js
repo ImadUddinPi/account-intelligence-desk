@@ -1,6 +1,7 @@
 // What a page does to send one message by hand: ask, copy, have it pasted into the chat, record. Shared by the Outreach,
-// Campaign and People pages (served at /outreach-client.js), so all follow the same steps. Nothing here sends, and nothing
-// here opens a chat: the login that holds the person does that in its own browser (src/outreach/paste.js).
+// Campaign and People pages (served at /outreach-client.js), so all follow the same steps. No page sends by itself, and nothing
+// here opens a chat: the login that holds the person does that in its own browser (src/outreach/paste.js), and the same
+// job sends when the owner presses Send on Today or a deal page (sendNow).
 
 /** the login chosen in the top bar (?login= in the address); null = all of them */
 export const viewLogin = () => new URLSearchParams(location.search).get('login') || null;
@@ -88,6 +89,22 @@ export async function openChat(c, text, { toast, reload, readerOffline = false }
     : d?.waiting ? `Copied. The paste is queued: ${d.reason}.`
     : d?.opened ? `Copied (${d.reason}). Press Ctrl+V in the chat and send it.${r.file ? ' The list is not attached yet.' : ''}` : `Not pasted: ${d?.reason ?? 'no answer'}`);
   reload();
+}
+/** send it: one press here, and that login's browser does the rest. seen: their newest message, when the owner was shown it.
+ *  queued(id) is called when it is on its way. -> { state: sent | already | not_sent | unclear, why, theirs, attached } */
+export async function sendNow(c, text, { seen = null, queued = () => {} } = {}) {
+  const left = [...new Set([...(text ?? '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
+  if (left.length) return { state: 'not_sent', why: `fill in ${left.join(', ')} first` };
+  let why = null;
+  const r = await queueFor({ key: c.key, text, send: true, seen, answer: !!c.answer, file: c.file ?? null, ...draftOf(c, text) }, { toast: (t) => (why = t.replace(/^Nothing was copied: /, '')), reload: () => {} });
+  if (!r) return why ? { state: 'not_sent', why } : null; // null: the owner said no to a question
+  queued(r.id);
+  for (let lost = 0; ; ) {
+    const d = await ended(r.id);
+    if (d?.state) return d;
+    if (!d && ++lost > 20) return { state: 'unclear', why: 'the desk does not answer' };
+    if (!d) await new Promise((ok) => setTimeout(ok, 3000));
+  }
 }
 /** only open their chat, to read it or answer by hand */
 export async function showChat(key, { toast, reload = () => {} }) {

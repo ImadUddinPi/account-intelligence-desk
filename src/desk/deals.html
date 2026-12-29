@@ -210,7 +210,7 @@ const SAID = { sent: 'Written down as sent', answered: 'Written down as answered
 async function act(key, action, extra = {}) {
   const r = await post('/api/outreach/act', { key, action, ...extra });
   toast(r.ok ? SAID[action] ?? 'Saved' : r.error, r.ok ? { undo: async () => { await post('/api/outreach/act', { key, action: 'undo' }); load(); } } : {});
-  edits.delete(key); editing.delete(key);
+  if (['sent', 'answered', 'wrongperson', 'skip', 'dnc'].includes(action)) { edits.delete(key); editing.delete(key); } // a label leaves the words being written alone
   load();
 }
 onLabel((action, extra) => act(p.person.person_key, action, extra));

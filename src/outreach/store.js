@@ -785,6 +785,8 @@ export function recordSent(key, b = {}, row = null) {
 }
 
 /** a reply that is written down already, by when they wrote it */
+/** everything they have written to us that the desk knows */
+export const theirWords = (key) => db.prepare(`SELECT text FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND text IS NOT NULL`).all(key).map((e) => e.text);
 export const hasReply = (key, at) => !!at && db.prepare(`SELECT occurred_at FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND occurred_at IS NOT NULL`).all(key).some((e) => new Date(e.occurred_at) - new Date(at) > -120000);
 /** what the owner wrote in a running conversation, read there: part of the thread. file: the name of what went with it. A
  *  spreadsheet, or a file whose name is not shown, sent to somebody we built a list for, is that list */

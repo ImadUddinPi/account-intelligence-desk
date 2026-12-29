@@ -128,7 +128,7 @@ async function act(key, action, extra = {}) {
   let r = await post('/api/outreach/act', { key, action, ...extra });
   if (r.held && !['other_login', 'contested'].includes(r.hold?.code) && action === 'sent' && confirm(`On hold: ${r.hold.text}.\n\nDid it already go out? OK writes it down anyway.`)) r = await post('/api/outreach/act', { key, action, ...extra, force: true });
   if (!r.ok) { toast(r.error ?? 'It was not saved'); return load(); }
-  edits.delete(key); editing.delete(key);
+  if (['sent', 'answered', 'wrongperson', 'skip', 'dnc'].includes(action)) { edits.delete(key); editing.delete(key); } // a label leaves the words being written alone
   const back = async () => { const u = await post('/api/outreach/act', { key, action: 'undo' }); toast(u.ok ? 'Taken back' : u.error); await load(); };
   toast(DONE[action] ?? 'Saved', { undo: back });
   if (action === 'interested' && r.deal) { sessionStorage.setItem('dealOpened', key); location.href = forLogin(`/desk/deals?id=${r.deal}`); return; }

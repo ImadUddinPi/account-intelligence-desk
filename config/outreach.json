@@ -151,7 +151,7 @@
     }
   },
   "replyLines": {
-    "_note": "What to send back, in the order a conversation usually goes. From docs/outreach/reply-playbook.md; the owner sends every one by hand.",
+    "_note": "What to send back, in the order a conversation usually goes. From docs/outreach/reply-playbook.md; none goes out without the owner's press on Send.",
     "interested": "Send the list the same day, with the delivery text on their row. If no list was offered, answer in one line, then: \"I can put together a free list of 50 companies that sponsor events like yours. Want it?\"",
     "proposal": "Glad it's useful. The list is the first step of what we do. We can also write to companies like these for you, and pass on the ones who want to talk. Would you like to hear how that would work?",
     "price": "There are two ways. A monthly fee, where we set up the outreach and run it for you. Or commission, where you pay a percentage of the deals we bring that close. Which would suit you better?",

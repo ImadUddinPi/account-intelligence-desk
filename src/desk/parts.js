@@ -1,14 +1,22 @@
 // Pieces that Today and the deal page share: the message with its sources and marks, the conversation (talk.js), and the
 // column with what is known about a company.
 import { $, $$, esc, get, post, day, when, plural, toast, outside, score, must, ours, writeFor, E, forLogin } from '/desk/ui.js';
-import { openChat } from '/outreach-client.js';
+import { openChat, sendNow } from '/outreach-client.js';
 import { checkText } from '/outreach-rules.js';
 import { fileCard } from '/desk/sheet.js';
 export { talk, onLabel, openLabel } from '/desk/talk.js';
 
-export const edits = new Map();   // person -> the text the owner changed
+/** person -> the text the owner changed or wrote. It outlives a reload of the page, not the tab */
+export const edits = new (class extends Map {
+  keep() { try { sessionStorage.setItem('desk:edits', JSON.stringify([...this])); } catch {} return this; }
+  set(k, v) { super.set(k, v); return this.keep(); }
+  delete(k) { const had = super.delete(k); this.keep(); return had; }
+})();
+try { for (const [k, v] of JSON.parse(sessionStorage.getItem('desk:edits') ?? '[]')) edits.set(k, v); } catch {}
 export const editing = new Set(); // whose message is open for editing
 export const busy = new Map();    // person -> Claude is writing
+const sending = new Map();        // person -> { id, name } while their message is on its way
+const ended = new Map();          // person -> how the last press of Send ended, when it did not go out
 const along = new Map();          // person -> does the list go with the message? the owner's tick
 
 /** the text with every sourced phrase underlined; the greeting rests on nothing */
@@ -26,22 +34,46 @@ export function paper(key, m, { reply = false, step = 1, lint = {}, off = false,
   const changed = edits.has(key) && edits.get(key) !== m?.text;
   const open = editing.has(key);
   if (busy.has(key)) return `<div class="sheet paper"><p class="mu" style="margin:0">Claude is writing three drafts, and a second reader marks them. This takes one to three minutes. You can go on with something else.</p></div>`;
+  if (sending.has(key)) return `<div class="sheet paper" data-for="${esc(key)}"><p style="margin:0" role="status"><b>Sending to ${esc(sending.get(key).name)}</b></p><div class="msg mu" style="margin-top:10px">${esc(text)}</div><div class="act"><button class="b" data-stop ${sending.get(key).id ? '' : 'disabled'}>Stop</button></div></div>`;
   const pick = kinds ? `<div class="act" style="margin-top:0">${kinds.map(([k, name, now]) => `<button class="b small ${now ? 'pick' : ''}" data-kind="${k}">${esc(name)}</button>`).join('')}</div>` : '';
-  if (!m && !open) return `<div class="sheet paper">${pick ? `<p style="margin:0 0 8px">What should it do?</p>${pick}` : '<p style="margin:0">Not written yet.</p>'}<div class="act">${pick ? '' : '<button class="b main" data-write>Write it now</button>'}<button class="b" data-edit>Write it myself</button></div></div>`;
+  if (!m && !open && !text) return `<div class="sheet paper">${pick ? `<p style="margin:0 0 8px">What should it do?</p>${pick}` : '<p style="margin:0">Not written yet.</p>'}<div class="act">${pick ? '' : '<button class="b main" data-write>Write it now</button>'}<button class="b" data-edit>Write it myself</button></div></div>`;
   const faults = checkText(text, { step: reply ? 2 : step, lint: { ...lint, ...(reply ? { deliveryMax: 700 } : {}) }, kind: reply ? 'delivery' : step === 1 ? 'message' : step === 2 ? 'follow_up' : 'close_out' }).filter((f) => !/\(aim|end with the question|^empty$/.test(f.msg));
   return `<div class="sheet paper" data-for="${esc(key)}">
     ${m?.state === 'blocked' && !changed ? `<p class="note" style="margin:0 0 12px">This did not pass, so it needs your words. ${esc(m.why ?? '')}</p>` : ''}
+    ${howItEnded(ended.get(key))}
     ${m?.reason || m?.why_this ? `<p class="mu sm" style="margin:0 0 10px">${esc(m.why_this ?? m.reason)}</p>` : ''}
     ${open ? `<textarea id="text" aria-label="The message">${esc(text)}</textarea>` : `<div class="msg">${sourced(text, m, changed)}</div>`}
-    <div class="meta">${changed ? '<span>Changed by you</span>' : m ? `<span>${score(m)}</span><span>${must(m)}</span>${ours(m) ? `<span>${ours(m)}</span>` : ''}` : ''}<span class="num" id="count">${text.length} characters</span></div>
+    <div class="meta">${!m ? '<span>Written by you</span>' : changed ? '<span>Changed by you</span>' : m ? `<span>${score(m)}</span><span>${must(m)}</span>${ours(m) ? `<span>${ours(m)}</span>` : ''}` : ''}<span class="num" id="count">${text.length} characters</span></div>
     ${faults.length ? `<p class="${faults.some((f) => f.level === 'bad') ? 'bad' : 'warn'} sm" style="margin:8px 0 0">${faults.map((f) => esc(f.msg)).join('. ')}</p>` : ''}
     ${file ? fileCard(file, { on: goes(key, text, m, file) }) : ''}
-    <div class="act"><button class="b main" data-send ${text && !off ? '' : 'disabled'}>Copy and open chat</button><button class="b" data-do="${reply ? 'answered' : 'sent'}" ${off ? 'disabled' : ''}>${reply ? 'I answered' : 'I sent it'}</button><button class="b" data-edit>${open ? 'Show sources' : 'Edit'}</button><button class="b" data-write>Write it again</button><span class="grow"></span>
+    <div class="act"><button class="b main" data-send ${text.trim() && !off ? '' : 'disabled'} ${off ? 'data-off' : ''} title="Sends it on LinkedIn">${ended.get(key)?.theirs ? 'Send anyway' : 'Send'}</button><button class="b" data-openchat ${text.trim() && !off ? '' : 'disabled'} ${off ? 'data-off' : ''} title="Puts it in their chat box on LinkedIn, and you send it there">Open in LinkedIn</button><button class="b" data-do="${reply ? 'answered' : 'sent'}" ${off ? 'disabled' : ''}>${reply ? 'I answered' : 'I sent it'}</button><button class="b" data-edit>${!open ? 'Edit' : m ? 'Show sources' : 'Done'}</button><button class="b" data-write>${m ? 'Write it again' : 'Let Claude write it'}</button><span class="grow"></span>
       ${reply ? '' : `<button class="b quiet" data-do="snooze">Not today</button><details class="menu"><summary class="b quiet">More</summary><div><button data-do="wrongperson">Wrong person<span>The next person there gets the turn</span></button><button data-do="skip">Skip them<span>Not a fit. The next person gets the turn</span></button><button data-do="dnc">Do not contact<span>Never again, and the company is closed</span></button></div></details>`}</div>
     ${m?.alts?.length && !changed && !open ? `<details class="alts"><summary>${plural(m.alts.length, 'other draft')} that would do</summary>${m.alts.map((a, i) => `<div><p class="msg">${sourced(a.text, a)}</p><div class="row"><span class="mu sm grow">${esc(a.reason ?? '')}</span><span class="sm">${score(a)}</span><button class="b small" data-other="${i}">Use this one</button></div></div>`).join('')}</details>` : ''}
     ${pick && m ? `<details style="margin-top:12px"><summary>Write something else</summary><div style="margin-top:8px">${pick}</div></details>` : ''}
     <div id="ask" hidden class="act"><input type="text" id="wish" class="grow" placeholder="What should be different? Optional" aria-label="What should be different"><button class="b main" data-go-write>Write</button></div>
   </div>`;
+}
+
+/** why it did not go out, on the message itself until the next try */
+const howItEnded = (r) => (!r ? '' : r.theirs ? `<div class="note" role="alert" style="margin:0 0 12px"><b>Not sent: they wrote again</b><p class="said">${esc(r.theirs)}</p>Your message is still here. Change it, or send it as it is.</div>`
+  : r.state === 'unclear' ? `<p class="note bad" role="alert" style="margin:0 0 12px"><b>It may have gone out.</b> Send was pressed, but ${esc(r.why)}. Look at their chat on LinkedIn before you send it again.</p>`
+  : `<p class="note bad" role="alert" style="margin:0 0 12px"><b>Not sent:</b> ${esc(r.why)}</p>`);
+/** one press: it goes out on LinkedIn, and the page says how that ended */
+async function sendIt({ key, name, m, reply, chat, file, draw, load }) {
+  const text = (edits.get(key) ?? m?.text ?? '').trim();
+  if (!text || sending.has(key)) return;
+  const seen = ended.get(key)?.theirs ?? null;
+  ended.delete(key);
+  sending.set(key, { id: null, name });
+  draw();
+  const r = await sendNow({ ...chat, key, draft: m, answer: reply, file: goes(key, text, m, file) ? file.key : null }, text, { seen, queued: (id) => { sending.set(key, { id, name }); draw(); } }).catch(() => ({ state: 'unclear', why: 'the page lost track of it' }));
+  sending.delete(key);
+  if (r?.state === 'sent' || r?.state === 'already') {
+    edits.delete(key); editing.delete(key); along.delete(key);
+    toast(r.state === 'sent' ? `Sent to ${name}${r.attached ? ', with the list' : ''}` : `It had already gone out to ${name}`);
+  } else if (r) ended.set(key, r);
+  draw();
+  load();
 }
 
 /** the clicks inside the message. ctx: { key, name, m, reply, chat: what openChat needs, draw, load, act } -> true when handled */
@@ -52,7 +84,9 @@ export async function onPaper(b, ctx) {
   if (b.dataset.goWrite !== undefined) return write(ctx, $('#wish').value.trim()), true;
   if (b.dataset.kind) return write({ ...ctx, kind: b.dataset.kind }, ''), true;
   if (b.dataset.other !== undefined) { const r = await post('/api/desk/other', { id: m.id, i: Number(b.dataset.other) }); toast(r.ok ? 'Taken instead' : r.error); ctx.load(); return true; }
-  if (b.dataset.send !== undefined) { const text = edits.get(key) ?? m?.text; await openChat({ ...ctx.chat, key, draft: m, answer: reply, file: goes(key, text ?? '', m, ctx.file) ? ctx.file.key : null }, text, { toast, reload: ctx.load, readerOffline: ctx.offline }); return true; }
+  if (b.dataset.send !== undefined) return void sendIt(ctx), true;
+  if (b.dataset.stop !== undefined) { b.disabled = true; await post('/api/outreach/stop', { id: sending.get(key)?.id }); return true; }
+  if (b.dataset.openchat !== undefined) { const text = edits.get(key) ?? m?.text; await openChat({ ...ctx.chat, key, draft: m, answer: reply, file: goes(key, text ?? '', m, ctx.file) ? ctx.file.key : null }, text, { toast, reload: ctx.load, readerOffline: ctx.offline }); return true; }
   if (b.dataset.do === 'answered') { await ctx.act(key, 'answered', { file: goes(key, edits.get(key) ?? m?.text ?? '', m, ctx.file) }); return true; }
   if (b.dataset.do === 'sent' && !reply) { const text = edits.get(key) ?? m?.text ?? null; await ctx.act(key, 'sent', { step: ctx.chat.next_step, text, template: m?.template, message_id: m?.message_id, fp: m?.fp, claims: m?.uses, opens_with: m?.opens_with, reason: m?.reason, edited: !!m && text !== m.text, drafted: m?.text }); return true; }
   return false;
@@ -60,14 +94,14 @@ export async function onPaper(b, ctx) {
 /** the tick on the file's card */
 document.addEventListener('change', (e) => { if (e.target.dataset?.attach !== undefined) along.set(e.target.closest('[data-for]').dataset.for, e.target.checked); });
 async function write({ key, name, kind = null, m, reply, draw, load }, note) {
-  along.delete(key);
+  along.delete(key); ended.delete(key);
   busy.set(key, true); edits.delete(key); editing.delete(key); draw();
   const r = await writeFor(key, { kind: kind ?? (reply ? m?.pattern ?? 'answer' : null), note });
   busy.delete(key);
   toast(r.error ? `Not written: ${r.error}` : r.message.state === 'ready' ? `Written for ${name}, ${r.message.score} of 100` : `Written for ${name}, but it did not pass`);
   load();
 }
-document.addEventListener('input', (e) => { if (e.target.id === 'text') { const c = $('#count'); if (c) c.textContent = `${e.target.value.length} characters`; } });
+document.addEventListener('input', (e) => { if (e.target.id === 'text') { const c = $('#count'); if (c) c.textContent = `${e.target.value.length} characters`; for (const b of $$('[data-send], [data-openchat]', e.target.closest('.paper'))) b.disabled = !e.target.value.trim() || b.dataset.off !== undefined; } });
 document.addEventListener('click', (e) => { if (!e.target.closest('.menu')) $$('.menu[open]').forEach((m) => (m.open = false)); });
 /** a drafted answer in the shape the chat needs */
 export const answerOf = (a) => a && { ...a, message_id: `m${a.id}`, template: 'written:reply' };
