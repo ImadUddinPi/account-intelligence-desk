@@ -64,8 +64,9 @@ export async function ask({ key, text = null, login = null, pass = null, answer 
   // somebody nobody holds yet: opening a chat to write is a claim like any other
   const c = ps.owner.ownerOf(key) ? { ok: true } : ps.owner.claim(key, as, 'plan');
   if (!c.ok) return { queued: false, held: true, hold: { code: c.code, text: c.text }, reason: c.text };
+  const now = text && [...Q.queued(as), Q.running(as)].find((w) => w?.dedupe === `send:${key}`);
+  if (now && !send) return { queued: false, reason: 'it is being sent right now' };
   if (send) {
-    const now = [...Q.queued(as), Q.running(as)].find((w) => w?.dedupe === `send:${key}`);
     if (now) return now.args.text === text ? { queued: true, id: now.id, login: as, label: logins.labelOf(as), file: along?.name ?? null } : { queued: false, reason: 'the message before this one is still on its way' };
   }
   // a newer text replaces one that still waits
@@ -90,7 +91,10 @@ function ending(w) {
 }
 export function stop(id) {
   const w = Q.get(id);
-  return { ok: w?.source === 'send' && Q.cancel(id) };
+  if (w?.source !== 'send') return { ok: false };
+  const ok = Q.cancel(id);
+  if (ok) Q.db.prepare('UPDATE work SET cancel = ? WHERE id = ?').run('stopped by you', id); // also when it is being started this very moment: the job looks here before it presses
+  return { ok };
 }
 
 export async function wait(id, seconds = null) {

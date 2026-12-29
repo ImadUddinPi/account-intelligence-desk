@@ -2,12 +2,13 @@
 //   send(tab, { text, name, member, file, knows, seen, stopped, pressing, log }) -> { state, why, theirs, attached }
 //     state     sent      the text stands in the conversation
 //               already   it stood there before, so nothing was pressed
-//               not_sent  nothing went out, and nothing of ours is left in the chat box; why says what stood in the way
+//               not_sent  nothing went out, and our text is out of the chat box again; why says what stood in the way
 //               unclear   Send was pressed, but the text was not seen in the conversation: the owner has to look
 //     knows(t)  is this message of theirs on the desk? One that is not stops the sending once, so the owner can read it first;
 //               seen is the one they were shown
 //     stopped() did the owner stop it? asked right before the press; pressing() is called then
 // It never presses twice and never tries again by itself.
+import path from 'node:path';
 import { attach, COMPOSER } from './attach.js';
 
 const SEND = 'button.msg-form__send-button, button[type="submit"]:has-text("Send")';
@@ -40,7 +41,10 @@ export const read = (tab) => tab.evaluate((COMPOSER) => {
     return { mine: !li.querySelector('[class*="event-listitem--other"]'), text: words(body) || (file ? `[${file}]` : ''), rest: words(li).replace(words(body), ' ').replace(/\s+/g, ' ') };
   }).filter((m) => m.text);
   const ids = [...new Set([...main.querySelectorAll('[class*="event-listitem--other"] a[href*="/in/ACo"]')].map((a) => a.href.match(/\/in\/(ACo[\w-]+)/)?.[1]).filter(Boolean))];
-  return { url: location.href, boxes: boxes.length, draft: words(boxes[0]), to: to.length ? to : title ? [title] : [], ids, messages, card: !!main.querySelector('[class*="msg-s-profile-card"]'), inmail: !!form?.querySelector('input[placeholder*="subject" i], input[name="subject"]'),
+  // a file waiting in the form: its name stands in some small part of it, as text or as a label, outside the text box
+  const FILE = /[^\n]{1,120}\.(?:xlsx?|csv|pdf|docx?|pptx?|zip|png|jpe?g|gif|mp4)\b/i;
+  const files = [...new Set([...(form?.querySelectorAll('*') ?? [])].filter((e) => !boxes[0].contains(e)).flatMap((e) => [e.childElementCount ? '' : e.textContent, e.getAttribute('title'), e.getAttribute('aria-label')]).map((x) => x?.match(FILE)?.[0].trim()).filter(Boolean))];
+  return { url: location.href, boxes: boxes.length, files, draft: words(boxes[0]), to: to.length ? to : title ? [title] : [], ids, messages, card: !!main.querySelector('[class*="msg-s-profile-card"]'), inmail: !!form?.querySelector('input[placeholder*="subject" i], input[name="subject"]'),
     says: [...document.querySelectorAll('[role="alert"], .artdeco-toast-item, .artdeco-inline-feedback--error')].filter(seen).map(words).filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 200) };
 }, COMPOSER);
 
@@ -72,18 +76,23 @@ export async function send(tab, { text, name, member, file = null, knows = () =>
   const theirLast = at.messages.findLastIndex((m) => !m.mine);
   if (at.messages.some((m, i) => m.mine && i > theirLast && plain(m.text) === want)) return log('it stood in the conversation already'), { state: 'already' };
   const since = at.messages.slice(at.messages.findLastIndex((m) => m.mine) + 1).filter((m) => !knows(m.text));
-  if (since.length && plain(since.at(-1).text) !== plain(seen)) return no('they wrote something you have not seen here yet', { theirs: since.at(-1).text });
+  const theirs = since.map((m) => m.text).join('\n\n');
+  if (since.length && plain(theirs) !== plain(seen)) return no('they wrote something you have not seen here yet', { theirs });
   const old = plain(at.draft);
   const ours = old && at.messages.some((m) => m.mine && plain(m.text) === old); // left over from a message that went out
   if (old && old !== want && !ours) return no(`another text is still in their chat box: "${at.draft.slice(0, 90)}${at.draft.length > 90 ? '...' : ''}"`);
 
+  const wanted = file ? path.basename(file, path.extname(file)).slice(0, 22).toLowerCase() : null;
+  const other = at.files.find((f) => !wanted || !f.toLowerCase().includes(wanted));
+  if (other) return no(`a file is still in their chat box: ${other.slice(0, 80)}. Take it out on LinkedIn first`);
+
+  let attached = false;
   const clear = async () => {
     await box.click({ timeout: 3000 }).catch(() => {});
     await tab.keyboard.press('Control+A');
     await tab.keyboard.press('Backspace');
     await sleep(300);
   };
-  let attached = false;
   if (file) {
     const a = await attach(tab, file, { log });
     if (!a.ok) return no(`the list could not be attached: ${a.why}`);
@@ -94,7 +103,13 @@ export async function send(tab, { text, name, member, file = null, knows = () =>
   if (old) await clear(); // also when it is this text: typed anew, LinkedIn knows that something stands there
   await tab.keyboard.insertText(text);
   await sleep(rand(1200, 2600)); // a look at it, as a person would
-  const giveUp = async (why) => { await clear(); return no(why); };
+  const giveUp = async (why) => {
+    await clear();
+    if (attached) await tab.locator('form:has(div[contenteditable="true"])').first().locator('button[aria-label*="remove" i], button[aria-label*="delete" i], button[aria-label*="cancel" i]').first().click({ timeout: 2500 }).catch(() => {});
+    if (attached) await sleep(500);
+    const left = attached ? (await read(tab).catch(() => null))?.files ?? [] : [];
+    return no(left.length ? `${why}. The list is still in their chat box: take it out on LinkedIn` : why); // the next try stops on it too
+  };
   const ready = await read(tab);
   if (plain(ready.draft) !== want) return giveUp('the text did not go into the chat box as it was written');
   if (ready.to.join() !== at.to.join()) return giveUp('the chat changed while the text went in');

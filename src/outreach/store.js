@@ -784,18 +784,26 @@ export function recordSent(key, b = {}, row = null) {
   });
 }
 
-/** a reply that is written down already, by when they wrote it */
+/** the same message? One of the two may be cut short, as the conversation list shows it */
+function same(a, b) {
+  const [x, y] = [same.plain(a), same.plain(b)];
+  return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 60 && (x.startsWith(y) || y.startsWith(x))));
+}
+same.plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
+/** is this text of ours written down for them already? */
+export const saidBefore = (key, text) => db.prepare(`SELECT text FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered')`).all(key).some((e) => same(e.text, text));
 /** everything they have written to us that the desk knows */
 export const theirWords = (key) => db.prepare(`SELECT text FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND text IS NOT NULL`).all(key).map((e) => e.text);
+/** a reply that is written down already, by when they wrote it */
 export const hasReply = (key, at) => !!at && db.prepare(`SELECT occurred_at FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND occurred_at IS NOT NULL`).all(key).some((e) => new Date(e.occurred_at) - new Date(at) > -120000);
 /** what the owner wrote in a running conversation, read there: part of the thread. file: the name of what went with it. A
  *  spreadsheet, or a file whose name is not shown, sent to somebody we built a list for, is that list */
-export function recordAnswer(key, { login = null, text = null, occurred_at = null, precision = 'time', file = null } = {}) {
+export function recordAnswer(key, { login = null, text = null, occurred_at = null, precision = 'time', file = null, message_id = null, source = 'detected' } = {}) {
   return tx(db, () => {
-    const plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase().slice(0, 60);
+    const plain = same.plain;
     const at = occurred_at ?? now();
-    if (db.prepare(`SELECT text, occurred_at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered')`).all(key).some((e) => (text && plain(e.text) === plain(text)) || (e.occurred_at && Math.abs(new Date(e.occurred_at) - new Date(at)) < 120000))) return { ok: true, already: true };
-    event(key, 'answered', { login, text, source: 'detected', occurred_at: at, occurred_precision: precision, confidence: 'read in the conversation' });
+    if (db.prepare(`SELECT text, occurred_at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered')`).all(key).some((e) => same(e.text, text) || ((!text || !e.text) && e.occurred_at && Math.abs(new Date(e.occurred_at) - new Date(at)) < 120000))) return { ok: true, already: true }; // without words the minute has to do
+    event(key, 'answered', { login, text, source, message_id, occurred_at: at, occurred_precision: precision, confidence: source === 'detected' ? 'read in the conversation' : null });
     const m = text ? ownDraft(key, text, "kind = 'reply'") : null;
     if (m) camp.usedMessage(m.id);
     camp.talkMoved(key, 'us', { at });

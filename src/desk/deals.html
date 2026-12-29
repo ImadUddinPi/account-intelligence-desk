@@ -26,7 +26,7 @@
 // script only fills the parts. How the parts fold: docs/design/deals-page.md
 import { $, $$, esc, get, post, day, clock, when, plural, inDays, toast, outside, company, forLogin, E } from '/desk/ui.js';
 import { fileCard, forgetSheet, peek } from '/desk/sheet.js';
-import { paper, onPaper, talk, onLabel, openLabel, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk, reasonText } from '/desk/parts.js';
+import { paper, onPaper, wentOut, talk, onLabel, openLabel, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk, reasonText } from '/desk/parts.js';
 import { flag } from '/desk/flags.js';
 
 let all = null;
@@ -191,6 +191,7 @@ async function load() {
   const s = n ? await get(`/api/desk/sample?key=${encodeURIComponent(n.company_key)}`).catch(() => null) : null;
   p = n;
   sm = s;
+  if (p?.person) wentOut(p.person.person_key, p.conversation);
   if (before === p?.id) draw();
   else {
     find = '';

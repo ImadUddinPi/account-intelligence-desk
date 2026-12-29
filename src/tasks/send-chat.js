@@ -8,7 +8,7 @@ import { root } from '../settings.js';
 import { fresh } from '../net-browse.js';
 
 const OUTBOX = path.join(root, 'data', 'outbox') + path.sep; // the only folder a file is taken from
-const TOO_OLD_MINUTES = 60;
+const TOO_OLD_MINUTES = 15; // whoever pressed Send expects it now, not an hour later
 
 export default async function run({ page, log, args }) {
   const { key, text, url, member, name, pass = null, answer = false, file = null, seen = null, draft = {}, asked_at, __login: login, __work: work } = args;
@@ -16,7 +16,7 @@ export default async function run({ page, log, args }) {
   const keep = (r) => Q.kvSet(`send:${key}`, { work, at: new Date().toISOString(), ...r });
   const end = (r) => { keep(r); return { summary: `${{ sent: 'sent', already: 'it had gone out already', unclear: 'pressed, but not seen in the conversation' }[r.state] ?? 'not sent'}${r.attached ? ', file attached' : ''}${r.why ? `: ${r.why}` : ''}`, ...r }; };
   const no = (why) => (log(`not sent: ${why}`), end({ state: 'not_sent', why }));
-  if (asked_at && Date.now() - new Date(asked_at) > TOO_OLD_MINUTES * 60000) return no('it waited for more than an hour, so press Send again');
+  if (asked_at && Date.now() - new Date(asked_at) > TOO_OLD_MINUTES * 60000) return no(`it had to wait longer than ${TOO_OLD_MINUTES} minutes, so press Send again`);
   if (file && !path.resolve(file).startsWith(OUTBOX)) return no('the file is not one of ours');
   // it may have waited behind other work: is it still allowed?
   const g = await store.gateFor(key, login, pass, { answer });
@@ -31,14 +31,18 @@ export default async function run({ page, log, args }) {
   const r = await send(page, {
     text, name, member, file, seen, log,
     knows: (t) => known.some((k) => k.includes(plain(t))),
-    stopped: () => !!Q.get(work)?.cancel,
+    stopped: () => { const w = Q.get(work); return !!w?.cancel || w?.state === 'cancelled'; },
     pressing: () => keep({ state: 'pressing' }),
   });
   const what = { ...draft, text, login, file: r.attached ? path.basename(file) : null };
   if (r.state === 'sent' || r.state === 'already') {
     const at = new Date().toISOString();
-    const s = store.recordSent(key, { ...what, source: 'desk', occurred_at: at }, g.row);
-    if (!s.ok || s.already) store.recordAnswer(key, { login, text, occurred_at: at, file: what.file }); // the step was written down before: the words are not
+    // an old text pressed again may stand there from an earlier step: it is on the desk already, and no new step went out
+    if (!(r.state === 'already' && store.saidBefore(key, text))) {
+      const talking = ['replied', 'meeting', 'client'].includes(g.row?.stage); // in a running talk it is an answer, no step of the campaign
+      const s = talking ? null : store.recordSent(key, { ...what, source: 'desk', occurred_at: at }, g.row);
+      if (!s?.ok || s.already) store.recordAnswer(key, { login, text, occurred_at: at, file: what.file, message_id: draft.message_id, source: 'desk' });
+    }
   }
   if (r.state === 'unclear') store.recordPaste(key, { ...what, pasted: true }); // the next read of the conversations settles it
   if (r.state === 'unclear' || r.theirs) Q.enqueue({ login, kind: 'network', task: 'src/tasks/read-conversations.js', args: { mode: 'read' }, priority: Q.PRIORITY.button, source: 'button', dedupe: 'conversations' });

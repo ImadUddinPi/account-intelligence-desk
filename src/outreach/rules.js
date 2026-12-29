@@ -32,6 +32,19 @@ export function fingerprint(s) {
   return a.toString(36) + b.toString(36);
 }
 
+const MONTH = 'january|february|march|april|may|june|july|august|september|october|november|december';
+const monday = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getTime(); };
+/** words that were true on the day the message was written and no longer are, such as "this month" one month later */
+export function outdated(text, written, now = new Date()) {
+  const w = new Date(written);
+  if (!written || isNaN(w)) return [];
+  const day = w.toDateString() !== now.toDateString();
+  const month = w.getMonth() !== now.getMonth() || w.getFullYear() !== now.getFullYear();
+  const year = w.getFullYear() !== now.getFullYear();
+  const gone = [[day, /\b(?:yesterday|today|tomorrow|tonight|this (?:morning|afternoon|evening))\b/gi], [monday(w) !== monday(now), /\b(?:this|next|last) week\b/gi], [month, /\b(?:this|next|last) month\b/gi], [year, new RegExp(`\\b(?:this|next|last) (?:year|spring|summer|autumn|fall|winter|${MONTH})\\b`, 'gi')]];
+  return [...new Set(gone.flatMap(([changed, re]) => (changed ? String(text ?? '').match(re) ?? [] : [])).map((x) => x.toLowerCase()))];
+}
+
 /** shape, length and wording. kind: message (default) · follow_up · close_out · delivery */
 export function checkText(text, { step = 1, lint = {}, kind = 'message' } = {}) {
   const L = { ...LIMITS, ...lint };

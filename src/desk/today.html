@@ -20,7 +20,7 @@
 </div>
 <script type="module">
 import { $, $$, esc, get, post, day, when, plural, inDays, toast, track, outside, company, forLogin } from '/desk/ui.js';
-import { paper, onPaper, talk, onLabel, aside, known, forget, answerOf, edits, editing, busy, readyAnswers, ifTheyAsk } from '/desk/parts.js';
+import { paper, onPaper, wentOut, talk, onLabel, aside, known, forget, answerOf, edits, editing, busy, readyAnswers, ifTheyAsk } from '/desk/parts.js';
 
 let d = null;
 let sel = sessionStorage.getItem('today') || null;
@@ -115,6 +115,7 @@ async function load({ keep = true } = {}) {
   const [n] = await Promise.all([get('/api/desk/today').catch(() => null), readyAnswers()]);
   if (!n) return toast('The desk does not answer. Is the system running?');
   d = n;
+  for (const g of ['reply', 'quiet', 'first', 'follow']) for (const x of d[g] ?? []) wentOut(x.key, x.thread);
   const list = items();
   if (!list.some((i) => i.id === sel)) sel = list[Math.min(Math.max(0, before), list.length - 1)]?.id ?? null; // what was here is done: the next one
   draw();
@@ -160,7 +161,7 @@ document.addEventListener('keydown', (e) => {
   const list = items(); const i = list.findIndex((x) => x.id === sel);
   if (e.key === 'j' && list[i + 1]) go(list[i + 1].id);
   if (e.key === 'k' && list[i - 1]) go(list[i - 1].id);
-  if (e.key === 'o') $('.paper [data-send]')?.click();
+  if (e.key === 'o') $('.paper [data-openchat]')?.click();
   if (e.key === 's') $('.paper [data-do="sent"], .paper [data-do="answered"]')?.click();
   if (e.key === 'e') { $('.paper [data-edit]')?.click(); e.preventDefault(); }
 });

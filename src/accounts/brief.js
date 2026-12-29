@@ -191,7 +191,7 @@ function lookalikeHtml(key) {
 }
 
 /** Message copy (data/copy/<slug>.json): the hook, the facts each line rests on, and the sequences per role.
- *  Written for a person to send by hand; the system never sends messages. */
+ *  Written for a person to send; none goes out without their press. */
 function copyHtml(key) {
   const f = path.join(root, 'data', 'copy', key.replace(/^company\//, '').replace(/[^a-z0-9]+/gi, '-') + '.json');
   if (!existsSync(f)) return '';
