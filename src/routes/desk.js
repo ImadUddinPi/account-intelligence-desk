@@ -63,6 +63,10 @@ export async function handle({ req, res, url, sendJson }) {
     start(['--only', b.key, ...(b.kind ? ['--kind', String(b.kind).replace(/[^a-z_]/g, '')] : []), ...(b.note ? ['--note', String(b.note).slice(0, 400)] : [])]);
     return sendJson(202, { ok: true, since: new Date().toISOString() });
   }
+  if (p === '/api/desk/suggestion' && req.method === 'POST') { // the owner minimizes, opens, removes one, or takes that back
+    const b = await readBody(req);
+    return say((await fresh('campaigns/store.js')).setSuggestion(b.id, String(b.what ?? '')));
+  }
   if (p === '/api/desk/other' && req.method === 'POST') { // one of the other drafts instead
     const b = await readBody(req);
     return say((await fresh('campaigns/store.js')).useOther(b.id, Number(b.i)));

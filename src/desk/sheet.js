@@ -72,13 +72,15 @@ export async function peek(key) {
 
 let timer = 0;
 let moved = 0;
-document.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) moved = performance.now(); }, { passive: true });
+let at = ''; // where the mouse was last seen
+document.addEventListener('pointermove', (e) => { at = `${e.clientX} ${e.clientY}`; if (e.movementX || e.movementY) moved = performance.now(); }, { passive: true });
 document.addEventListener('pointerover', (e) => {
   if (box?.open) return;
   const key = e.target.closest?.('[data-peek]')?.dataset.peek ?? null;
   clearTimeout(timer);
   if (!key) { shut = null; return; }
   if (key === shut || e.pointerType !== 'mouse' || e.buttons) return;
+  if (at === `${e.clientX} ${e.clientY}`) { shut = key; return; } // the page moved under a resting mouse, after a button was pressed
   sheets(key).catch(() => {}); // on its way while the mouse settles
   // only a mouse that came here by itself: not a card that was scrolled under it
   timer = setTimeout(() => performance.now() - moved < 1200 && peek(key), 280);

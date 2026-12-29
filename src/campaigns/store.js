@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY, person_key TEXT NOT NULL, company_key TEXT, cycle INTEGER DEFAULT 1, step INTEGER, kind TEXT, -- first · follow_up · last_note · reply
   pattern TEXT, text TEXT, uses TEXT, facts TEXT, ours TEXT, -- JSON: claim ids, the claims as they were, the parts that come from our system
   score INTEGER, points TEXT, must TEXT,                     -- JSON: the marks with the words behind each lost point; what must hold
-  state TEXT NOT NULL,                                       -- ready · blocked · sent · dropped
+  state TEXT NOT NULL,                                       -- ready · blocked · sent · dropped (written again) · removed (by the owner)
   why TEXT, tries INTEGER, model TEXT, written_at TEXT, used_at TEXT, for_event INTEGER
 );
 CREATE INDEX IF NOT EXISTS messages_person ON messages (person_key, step, state);
@@ -50,6 +50,7 @@ for (const sql of [
   `ALTER TABLE messages ADD COLUMN reason TEXT`, // why this, why now: one sentence for the owner
   `ALTER TABLE messages ADD COLUMN alts TEXT`,   // the other drafts that would do: [{ text, score, reason, pattern, points, facts, uses }]
   `ALTER TABLE messages ADD COLUMN way TEXT`,    // a first message either asks or offers the list: ask | offer. Null when only one was possible
+  `ALTER TABLE messages ADD COLUMN folded INTEGER`, // the owner minimized it (1) or opened it (0); null: as it comes
   `ALTER TABLE outreach_events ADD COLUMN suggested TEXT`, // the label the system suggests for a reply: { label, why, by }
 ]) {
   try { db.exec(sql); } catch { /* there already, or the message desk was never opened */ }
@@ -275,16 +276,46 @@ const msg = (m) => m && { ...m, uses: parse(m.uses, []), facts: parse(m.facts, [
 export const messageFor = (key, step, cycle = 1) => msg(db.prepare(`SELECT * FROM messages WHERE person_key = ? AND step = ? AND cycle = ? AND kind <> 'reply' AND state IN ('ready', 'blocked') ORDER BY id DESC LIMIT 1`).get(key, step, cycle));
 export const replyFor = (eventId) => msg(db.prepare(`SELECT * FROM messages WHERE for_event = ? AND kind = 'reply' AND state IN ('ready', 'blocked') ORDER BY id DESC LIMIT 1`).get(eventId));
 export const messagesOf = (key) => db.prepare('SELECT * FROM messages WHERE person_key = ? ORDER BY id DESC').all(key).map(msg);
+// ---- a suggestion is the owner's to use or to remove. It goes away in two ways only: it was sent, also with small changes, or
+// the owner removed it. When the talk goes on without it (they wrote their own words, or an answer came), it stays beside the chat
+const TALK = `SELECT kind FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied') AND coalesce(occurred_at, at) > ? ORDER BY id`;
+/** who wrote after this suggestion was made, without using it: us · them · null when it is still the next message */
+export const overtaken = (m) => { const l = db.prepare(TALK).all(m.person_key, m.written_at); return !l.length ? null : l.some((e) => e.kind === 'replied') ? 'them' : 'us'; };
+/** the suggestions for this person that were never sent, newest first, without the one that is the next message (its id) */
+export const left = (key, current = null) => db.prepare(`SELECT * FROM messages WHERE person_key = ? AND state = 'ready' AND id <> ? ORDER BY id DESC LIMIT 10`).all(key, current ?? 0).map(msg).map((m) => { const over = overtaken(m); return { ...m, over, folded: m.folded == null ? over === 'them' : !!m.folded }; });
+/** fold · unfold · remove · restore */
+export function setSuggestion(id, what) {
+  const m = db.prepare('SELECT id, state FROM messages WHERE id = ?').get(Number(id));
+  if (!m || !['ready', 'blocked', 'removed'].includes(m.state)) return { ok: false, error: 'this suggestion is not there any more' };
+  if (what === 'fold' || what === 'unfold') db.prepare('UPDATE messages SET folded = ? WHERE id = ?').run(what === 'fold' ? 1 : 0, m.id);
+  else if (what === 'remove') db.prepare(`UPDATE messages SET why = CASE WHEN state = 'blocked' THEN 'blocked: ' || coalesce(why, '') ELSE why END, state = 'removed' WHERE id = ? AND state <> 'removed'`).run(m.id);
+  else if (what === 'restore') db.prepare(`UPDATE messages SET state = CASE WHEN why LIKE 'blocked: %' THEN 'blocked' ELSE 'ready' END, why = CASE WHEN why LIKE 'blocked: %' THEN substr(why, 10) ELSE why END WHERE id = ? AND state = 'removed'`).run(m.id);
+  else return { ok: false, error: 'what should happen with it?' };
+  return { ok: true };
+}
+/** the owner removed the suggestion for this place in the talk: none is written there by itself again */
+export const removedFor = (key, { event = null, step = null, cycle = 1, after = '' }) => !!(event ? db.prepare(`SELECT 1 FROM messages WHERE person_key = ? AND state = 'removed' AND for_event = ? AND written_at > ?`).get(key, event, after) : db.prepare(`SELECT 1 FROM messages WHERE person_key = ? AND state = 'removed' AND step = ? AND cycle = ? AND kind <> 'reply'`).get(key, step, cycle));
+/** is this text that suggestion, also with small changes? More than half of the words of both are the same */
+export function madeFrom(text, suggestion) {
+  const w = (t) => new Set(String(t ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const [a, b] = [w(text), w(suggestion)];
+  return a.size > 0 && [...a].filter((x) => b.has(x)).length / new Set([...a, ...b]).size >= 0.55;
+}
+
 export function saveMessage(m) {
   return tx(db, () => {
-    db.prepare(`UPDATE messages SET state = 'dropped' WHERE person_key = ? AND state IN ('ready', 'blocked') AND ${m.for_event ? 'for_event = ?' : 'step = ? AND kind <> \'reply\''}`).run(m.person_key, m.for_event ?? m.step);
+    // the one it takes the place of is kept among the other drafts; one the talk has passed stays what it is
+    const before = db.prepare(`SELECT * FROM messages WHERE person_key = ? AND state IN ('ready', 'blocked') AND ${m.for_event ? 'for_event = ?' : 'step = ? AND kind <> \'reply\''} ORDER BY id DESC`).all(m.person_key, m.for_event ?? m.step).filter((x) => !overtaken(x)).map(msg);
+    for (const x of before) db.prepare(`UPDATE messages SET state = 'dropped' WHERE id = ?`).run(x.id);
+    const last = before.find((x) => x.state === 'ready' && x.text && x.text !== m.text);
+    if (last) m = { ...m, alts: [...(m.alts ?? []).slice(0, 3), { text: last.text, score: last.score, reason: `The one before. ${last.reason ?? ''}`.trim(), pattern: last.pattern, points: last.points, facts: last.facts, uses: last.uses }] };
     return Number(db.prepare(`INSERT INTO messages (person_key, company_key, cycle, step, kind, pattern, text, uses, facts, ours, score, points, must, state, why, tries, model, written_at, for_event, reason, alts, way) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       m.person_key, m.company_key ?? null, m.cycle ?? 1, m.step ?? null, m.kind, m.pattern ?? null, m.text ?? null, JSON.stringify(m.uses ?? []), JSON.stringify(m.facts ?? []), JSON.stringify(m.ours ?? []), m.score ?? null, JSON.stringify(m.points ?? []), JSON.stringify(m.must ?? []), m.state, m.why ?? null, m.tries ?? 1, m.model ?? null, now(), m.for_event ?? null, m.reason ?? null, JSON.stringify(m.alts ?? []), m.way ?? null).lastInsertRowid);
   });
 }
 /** the list for a company has a new length: a message that names the old one no longer fits the file and is written again */
 export function dropNaming(company_key, n) {
-  const old = db.prepare("SELECT id, text FROM messages WHERE company_key = ? AND state = 'ready'").all(company_key).filter((m) => new RegExp(`\\b${Number(n)}\\b`).test(m.text ?? ''));
+  const old = db.prepare("SELECT id, person_key, written_at, text FROM messages WHERE company_key = ? AND state = 'ready'").all(company_key).filter((m) => new RegExp(`\\b${Number(n)}\\b`).test(m.text ?? '') && !overtaken(m));
   for (const m of old) db.prepare("UPDATE messages SET state = 'dropped', why = 'the list has changed' WHERE id = ?").run(m.id);
   return old.length;
 }

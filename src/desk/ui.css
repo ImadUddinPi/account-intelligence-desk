@@ -85,6 +85,10 @@ kbd { font:600 11px/16px var(--sign); min-width:16px; padding:0 4px; text-align:
 .side { overflow:auto; background:var(--sheet); border-left:1px solid var(--line); padding:20px 18px 60px; font-size:13.5px; } .side section + section { margin-top:20px; } .side li { padding:6px 0; }
 .msg { font-size:16px; line-height:1.65; white-space:pre-wrap; }
 .paper { margin-top:18px; padding:16px 18px 14px; } .paper textarea { font-size:16px; line-height:1.6; min-height:130px; }
+.paper { position:relative; } .paper .tools { float:right; display:flex; gap:2px; margin:-6px -8px 0 12px; }
+/* suggestions that were not sent: quieter than the message itself */
+.hint { margin-top:12px; padding:10px 14px 12px; border-style:dashed; } .hint .bar { display:flex; align-items:center; gap:8px; } .hint .bar b { font-size:13px; white-space:nowrap; } .hint .bar .cut { flex:1; min-width:0; } .hint .msg { margin:8px 0 0; font-size:14.5px; line-height:1.55; } .hint.folded { padding-block:7px; } .hints details { margin-top:10px; }
+@media (max-width: 760px) { .hint .bar { flex-wrap:wrap; } .hint .bar .cut { flex-basis:100%; order:3; } }
 .meta { display:flex; gap:5px 18px; flex-wrap:wrap; margin-top:12px; font-size:13px; color:var(--mute); }
 .act { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; align-items:center; }
 /* the conversation. Beside a message there is a mast with its flag; where there is no room for one, a tag and a chip */

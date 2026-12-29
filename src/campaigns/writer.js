@@ -268,11 +268,11 @@ export async function todo({ desk = null } = {}) {
   eod.setHours(23, 59, 0, 0);
   // one that says "this month" is written again when the month is over
   const fits = (m) => !!m && !(m.state === 'ready' && outdated(m.text, m.written_at).length);
-  const none = (row, step) => !fits(camp.messageFor(row.key, step, row.cycle ?? 1));
+  const none = (row, step) => !fits(camp.messageFor(row.key, step, row.cycle ?? 1)) && !camp.removedFor(row.key, { step, cycle: row.cycle ?? 1 });
   const open = desk.contacts.filter((x) => x.audience !== 'network' && !x.gate && !x.lock && !x.snoozed && !x.pasted_at);
   const talking = desk.contacts.filter((x) => ['replied', 'meeting'].includes(x.stage) && x.audience !== 'network' && !x.lock && !x.pasted_at);
   const reply = (row) => row.history.filter((e) => e.kind === 'replied').at(-1);
-  const written = (row) => { const m = reply(row) && camp.replyFor(reply(row).id); return fits(m) && m.written_at > (lastWord(row)?.at ?? ''); };
+  const written = (row) => { const m = reply(row) && camp.replyFor(reply(row).id); return (fits(m) && m.written_at > (lastWord(row)?.at ?? '')) || (!!reply(row) && camp.removedFor(row.key, { event: reply(row).id, after: lastWord(row)?.at ?? '' })); };
   return {
     first: open.filter((x) => x.stage === 'to_message' && x.step === 0 && none(x, 1)),
     follow: open.filter((x) => x.step > 0 && KIND[x.step + 1] && (x.stage === 'to_message' || (x.stage === 'waiting' && x.next_due_at && x.next_due_at <= eod.toISOString())) && none(x, x.step + 1)),

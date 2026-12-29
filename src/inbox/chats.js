@@ -162,11 +162,12 @@ export async function one(id) {
   const theirs = conversation.filter((m) => m.by === 'them' && m.id != null).at(-1);
   const m = kind === 'answer' && theirs ? camp.replyFor(theirs.id) : kind === 'step' ? camp.messageFor(p.person_key, p.step + 1, p.cycle ?? 1) : null;
   const since = conversation.at(-1)?.at ?? '';
+  const next = m && m.written_at > since ? m : null;
   return {
     id: `${c.login}:${c.thread_key}`, login: c.login, name: c.name, key: p?.person_key ?? null, person: p && { name: p.name, headline: p.headline, profile: p.profile_url }, company_key: company, company: company ? (await fresh('company-store.js')).db.prepare('SELECT name FROM companies WHERE company_key = ?').get(company)?.name ?? null : null,
     stage: p?.stage ?? null, step: p?.step ?? 0, due_at: kind === 'step' ? p.next_due_at : null, deal: p ? db.prepare('SELECT id, step FROM deals WHERE person_key = ? AND outcome IS NULL ORDER BY id DESC').get(p.person_key) ?? null : null,
     conversation, unread: !!c.unread && c.last_by === 'them', whole: !!c.read_at, read_at: c.read_at ?? null, may_read: !!c.name, reading: reading(id),
-    url: c.thread_url ?? (p ? ps.messageUrl(p) : null), kind, stop, message: m && m.written_at > since ? m : null, // what was written before the last words is no answer to them
+    url: c.thread_url ?? (p ? ps.messageUrl(p) : null), kind, stop, message: next, left: p && !stop ? camp.left(p.person_key, next?.id) : [], // what was written before the last words is no answer to them: it stays among the suggestions
     file: facts.fileOf(company),
   };
 }
