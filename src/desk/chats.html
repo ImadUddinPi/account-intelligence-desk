@@ -70,7 +70,7 @@ function lines(toEnd = false) {
   const stay = el.scrollTop;
   const low = el.scrollHeight - el.clientHeight - stay < 40;
   const r = d.reading;
-  const says = busy() ? `<p class="note good" role="status">${r.state === 'running' ? 'Reading the whole chat on LinkedIn. It takes about half a minute.' : `Waiting to read the chat on LinkedIn${r.why ? `: ${esc(r.why)}` : ''}.`}</p>`
+  const says = busy() ? `<p class="note good" role="status">${r.state === 'running' ? 'Reading the whole chat on LinkedIn. It takes up to a minute.' : `Waiting to read the chat on LinkedIn${r.why ? `: ${esc(r.why)}` : ''}.`}</p>`
     : r?.state === 'failed' ? `<p class="note bad" role="alert"><span>It could not be read: ${esc(r.why)}</span></p>`
       : !d.whole && d.kind === 'free' ? `<p class="note"><span>Only the last message is here${d.unread ? '. When the rest is read, LinkedIn marks the chat as read' : ''}.</span><button class="b small" data-read>Read the whole chat</button></p>` : '';
   el.innerHTML = `${says}${talk(d.conversation) || (busy() ? '' : '<p class="empty">Nothing of this chat is saved yet. Read it on LinkedIn with the button above.</p>')}`;
