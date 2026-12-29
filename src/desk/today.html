@@ -7,7 +7,6 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/desk/ui.css">
 <style>
-  .labels { display:flex; gap:7px; flex-wrap:wrap; margin-top:9px; }
   .q { margin-top:12px; padding:14px 16px; display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:6px 18px; align-items:start; } .q p { margin:3px 0 0; } .q .act { margin:0; justify-content:flex-end; }
   .top { display:flex; gap:12px; justify-content:space-between; padding:14px 14px 0; font-size:12.5px; color:var(--mute); }
   kbd { font:11.5px Consolas, monospace; border:1px solid var(--line); border-radius:4px; padding:0 4px; }
@@ -21,8 +20,7 @@
 </div>
 <script type="module">
 import { $, $$, esc, get, post, day, when, plural, inDays, toast, track, outside, company, forLogin } from '/desk/ui.js';
-import { LABELS, labelOf } from '/campaign-labels.js';
-import { paper, onPaper, talk, aside, known, forget, answerOf, edits, editing, busy, readyAnswers, ifTheyAsk } from '/desk/parts.js';
+import { paper, onPaper, talk, onLabel, aside, known, forget, answerOf, edits, editing, busy, readyAnswers, ifTheyAsk } from '/desk/parts.js';
 
 let d = null;
 let sel = sessionStorage.getItem('today') || null;
@@ -64,12 +62,6 @@ function rail() {
 
 const head = (x) => `<h1>${x.profile ? outside(x.profile, x.name) : esc(x.name)}</h1><p class="mu" style="margin:3px 0 0">${esc(x.title)}</p><p style="margin:3px 0 0">${company(x.company_key, x.company)}</p>${track(x.where)}`;
 const slip = (x) => [x.lock ? `<p class="note bad" style="margin-top:14px">${esc(x.lock.text)}</p>` : '', x.flags?.length ? `<p class="note" style="margin-top:14px">${x.flags.map(esc).join('. ')}</p>` : '', x.email ? `<p class="note" style="margin-top:14px">Cold email also has this company${x.email.first_on ? `, from ${day(x.email.first_on)}` : ''}. ${x.email.side === 'linkedin' ? 'LinkedIn keeps it: take it out of the email upload.' : 'Email keeps it.'}</p>` : ''].join('');
-function labels(x) {
-  const s = x.reply?.suggested;
-  const pick = labelOf(s?.label)?.id;
-  return `<h2 style="margin-top:22px">What kind of reply is this?</h2>${s ? `<p class="mu" style="margin:4px 0 0">Looks like <b>${esc(labelOf(s.label)?.name)}</b>${s.sure === false ? ', but not surely' : ''}. ${esc(s.why ?? '')}</p>` : ''}
-    <div class="labels">${LABELS.map((l) => `<button class="b ${l.id === pick ? 'pick' : ''}" data-label="${l.id}" title="${esc(l.does)}">${l.name}</button>`).join('')}</div><div id="more" class="act" hidden></div>`;
-}
 function main() {
   const at = items().find((i) => i.id === sel);
   const box = $('#mid');
@@ -85,11 +77,11 @@ function main() {
     return side(x);
   }
   if (g === 'reply' && x.answered_at) { // answered already: only the label is missing
-    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}${labels(x)}<p class="mu" style="margin-top:18px">You answered ${when(x.answered_at)}, so there is nothing to write until they do. If it stays quiet, a short nudge is ready here after three working days.</p>`;
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<p class="mu" style="margin-top:18px">You answered ${when(x.answered_at)}, so there is nothing to write until they do. Label their message with the tag beside it, and it leaves this list. If it stays quiet, a short nudge is ready here after three working days.</p>`;
     return side(x);
   }
   if (g === 'reply') {
-    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}${x.unlabelled ? labels(x) : ''}<h2 style="margin-top:24px">Your answer</h2>${!x.answered_at && waited(x) >= 24 ? '<p class="mu sm" style="margin:2px 0 0">They have waited more than a day. Answers within a day lead to far more meetings.</p>' : ''}${paper(x.key, x.answer, { reply: true, lint: d.lint, file: x.file })}${ifTheyAsk()}`;
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<h2 style="margin-top:24px">Your answer</h2>${!x.answered_at && waited(x) >= 24 ? '<p class="mu sm" style="margin:2px 0 0">They have waited more than a day. Answers within a day lead to far more meetings.</p>' : ''}${paper(x.key, x.answer, { reply: true, lint: d.lint, file: x.file })}${ifTheyAsk()}`;
     return side(x);
   }
   const m = message(at);
@@ -130,7 +122,7 @@ async function load({ keep = true } = {}) {
 }
 const go = (id) => { sel = id; sessionStorage.setItem('today', id); draw(); $('#mid').scrollTop = 0; };
 const current = () => items().find((i) => i.id === sel);
-const DONE = { sent: 'Written down as sent', answered: 'Written down as answered', snooze: 'Back in three working days', wrongperson: 'The next person there gets the turn', skip: 'Skipped. The next person there gets the turn', dnc: 'Never contacted again', unpaste: 'Back in the list', interested: 'Deal page opened', question: 'Stays here until you have answered', notnow: 'Comes back later', ooo: 'Waits until they are back', notinterested: 'Closed as Lost', referral: 'Their colleague is in Decide' };
+const DONE = { label: 'Marked', sent: 'Written down as sent', answered: 'Written down as answered', snooze: 'Back in three working days', wrongperson: 'The next person there gets the turn', skip: 'Skipped. The next person there gets the turn', dnc: 'Never contacted again', unpaste: 'Back in the list', interested: 'Deal page opened', question: 'Stays here until you have answered', notnow: 'Comes back later', ooo: 'Waits until they are back', notinterested: 'Closed as Lost', referral: 'Their colleague is in Decide' };
 
 async function act(key, action, extra = {}) {
   let r = await post('/api/outreach/act', { key, action, ...extra });
@@ -142,9 +134,10 @@ async function act(key, action, extra = {}) {
   if (action === 'interested' && r.deal) { sessionStorage.setItem('dealOpened', key); location.href = forLogin(`/desk/deals?id=${r.deal}`); return; }
   load();
 }
+onLabel((action, extra) => act(current().x.key, action, extra));
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
-  if (!b || b.disabled) return;
+  if (!b || b.disabled || b.closest('.talk, .tags')) return; // the conversation minds its own (talk.js)
   const at = current();
   const x = at?.x;
   if (b.dataset.go) return go(b.dataset.go);
@@ -155,21 +148,6 @@ document.addEventListener('click', async (e) => {
     const r = await post('/api/desk/decide', { id, answer: b.dataset.answer });
     toast(r.ok ? 'Decided' : r.error ?? 'It was not saved', r.ok && /^(works|company):/.test(id) ? { undo: async () => { const u = await post('/api/desk/decide', { id, answer: 'undo' }); toast(u.ok ? 'Taken back' : u.error); load(); } } : {});
     return load();
-  }
-  if (b.dataset.label) {
-    const l = labelOf(b.dataset.label);
-    const s = x.reply?.suggested;
-    if (!l.asks) return act(x.key, l.act);
-    const box = $('#more');
-    box.hidden = false;
-    box.innerHTML = l.asks === 'name' ? `<input type="text" id="val" placeholder="Who did they name? Leave empty if nobody" value="${esc(s?.name ?? '')}" class="grow"><button class="b main" data-ok="${l.id}">Save</button>` : `<label class="f">${l.asks === 'back' ? 'When are they back?' : 'Write to them again on'}<input type="date" id="val" min="${inDays(1)}" value="${esc(s?.date ?? (l.asks === 'back' ? '' : inDays(60)))}"></label><button class="b main" data-ok="${l.id}" style="align-self:end">Save</button>`;
-    return $('#val').focus();
-  }
-  if (b.dataset.ok) {
-    const l = labelOf(b.dataset.ok);
-    const v = $('#val').value.trim();
-    if (l.asks === 'back' && !v) return toast('Pick the day they are back');
-    return l.asks === 'name' ? act(x.key, v ? 'referral' : l.act, v ? { name: v } : {}) : act(x.key, l.act, { until: v });
   }
   const key = b.dataset.key ?? x?.key;
   if (x && !b.dataset.key && at.g !== 'deals' && (await onPaper(b, { key, name: x.name, m: message(at), reply: at.g === 'reply' || !!at.x.quiet, file: x.file ?? null, offline: d.reader?.offline, draw, load, act, chat: { next_step: at.g === 'reply' || x.quiet ? (x.step ?? 0) + 1 : x.next_step, why: x.why, account: x.account, role: x.role } }))) return;

@@ -9,6 +9,7 @@ const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + 
 const camp = await fresh('campaigns/store.js');
 const { STATUS } = await fresh('campaigns/status.js');
 const { listOf, sampleOf } = await fresh('campaigns/facts.js');
+const { thread } = await fresh('campaigns/thread.js');
 const { readCopy, slugOf } = await fresh('outreach/copyfile.js');
 const db = camp.db;
 const ladder = async () => (await fresh('accounts/ladder.js')).compute({ include: 'all' });
@@ -137,7 +138,7 @@ export async function dealPage(id) {
   const d = camp.deal(id);
   if (!d) return null;
   const c = await one(d.company_key);
-  const conv = d.person_key ? db.prepare(`SELECT id, kind, text, coalesce(occurred_at, at) at, occurred_precision, suggested FROM outreach_events WHERE person_key = ? AND (kind IN ('sent', 'replied') OR (kind = 'answered' AND text IS NOT NULL)) ORDER BY id`).all(d.person_key).map((e) => ({ id: e.id, by: e.kind === 'replied' ? 'them' : 'us', text: e.text, at: e.at, timed: e.occurred_precision === 'time' })) : []; // timed: the hour is known, not only the day
+  const conv = d.person_key ? thread(db.prepare(`SELECT id, kind, text, at, occurred_at, occurred_precision, reply_class, suggested FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'replied', 'answered') ORDER BY id`).all(d.person_key)) : []; // timed: the hour is known, not only the day
   const last = conv.filter((e) => e.by === 'them').at(-1);
   const copy = readCopy(slugOf(d.company_key));
   const first = String(who(d.person_key)?.name ?? '').split(' ')[0];

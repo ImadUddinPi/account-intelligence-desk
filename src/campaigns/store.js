@@ -151,8 +151,9 @@ function quietBy(at) {
 }
 /** somebody wrote in a conversation that has a deal: its next step follows, unless the owner planned one. on: when to look again */
 export function talkMoved(person_key, by, { at = now(), on = null } = {}) {
-  const d = db.prepare('SELECT id, next_text FROM deals WHERE person_key = ? AND outcome IS NULL').get(person_key);
+  const d = db.prepare('SELECT id, step, next_text FROM deals WHERE person_key = ? AND outcome IS NULL').get(person_key);
   if (!d || (d.next_text && !Object.values(STEP).includes(d.next_text))) return;
+  if (by === 'us' && d.step === 'list_sent' && d.next_text === STEP.list) return; // they have the list: asking about it stays the next step
   const day = by === 'them' ? new Date() : on ? new Date(on) : quietBy(at);
   db.prepare('UPDATE deals SET next_text = ?, next_on = ? WHERE id = ?').run(by === 'them' ? STEP.answer : STEP.nudge, day.toLocaleDateString('sv-SE'), d.id);
 }

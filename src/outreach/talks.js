@@ -154,13 +154,18 @@ export function settle(key, item, { messages = null, baseline = false } = {}) {
     // they answered something the owner wrote by hand: that message comes first
     const mine = fresh.find((m) => m.by === 'me');
     if (mine && !p && o.step === 0) manual(mine, 'read in the conversation');
-    const theirs = fresh.filter((m) => m.by === 'them').map((m) => m.text).filter(Boolean);
+    // only what is new: they may have written more than once since our last words
+    const all = fresh.filter((m) => m.by === 'them' && m.text);
+    const unread = all.filter((m) => m.precision !== 'time' || !store.hasReply(key, m.at));
+    const theirs = (unread.length ? unread : all).map((m) => m.text);
     store.recordReply(key, { login, text: (theirs.length ? theirs.slice(-6).join('\n') : item.snippet) || null, occurred_at: at, precision: item.precision, source: 'detected', confidence: messages ? 'read in the conversation' : 'preview line only' });
     return done('reply');
   }
   // the owner wrote last
   if (p && (sameText(item.snippet, p.text) || messages?.some((m) => m.by === 'me' && sameText(m.text.slice(0, 60), p.text)))) {
-    store.recordSent(key, { ...p, login, source: 'detected', occurred_at: new Date(at) < new Date(p.at) ? p.at : at, precision: item.precision });
+    // when it stands in the conversation with its hour, that is when it went out: it may have been sent by hand before this paste
+    const own = messages?.findLast((m) => m.by === 'me' && m.precision === 'time' && m.at && sameText(m.text.slice(0, 60), p.text));
+    store.recordSent(key, { ...p, login, source: 'detected', occurred_at: own?.at ?? (new Date(at) < new Date(p.at) ? p.at : at), precision: own ? 'time' : item.precision });
     return done('sent');
   }
   if (!messages && recordedByOwner(key, item)) return done('already recorded');

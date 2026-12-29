@@ -316,6 +316,8 @@ function syncBody(cfg) {
     WHERE o.stage IN ('replied', 'meeting', 'client') AND c.last_by = 'me' AND coalesce(c.snippet, '') <> ''`).all()) {
     const had = db.prepare(`SELECT text, kind, at, occurred_at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied')`).all(r.person_key);
     const plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase().slice(0, 60);
+    // "You sent an attachment" is LinkedIn's line about a file. When we wrote around then, the file went with those words
+    if (/^you (?:sent|shared) (?:an?|\d+) /i.test(r.snippet) && r.last_at && had.some((e) => e.kind !== 'replied' && Math.abs(new Date(e.occurred_at ?? e.at) - new Date(r.last_at)) < 3600000)) continue;
     if (had.some((e) => e.kind !== 'replied' && (plain(e.text) === plain(r.snippet) || (e.kind === 'answered' && r.last_at && e.occurred_at && Math.abs(new Date(e.occurred_at) - new Date(r.last_at)) < 120000))) || !had.some((e) => e.kind === 'replied' && e.at <= r.seen_at)) continue;
     event(r.person_key, 'answered', { login: r.login, step: r.step, text: r.snippet, source: 'detected', occurred_at: r.last_at ?? r.seen_at, occurred_precision: r.precision, observed_at: r.seen_at });
     const m = ownDraft(r.person_key, r.snippet, "kind = 'reply'");
@@ -889,8 +891,8 @@ function shiftBusinessDays(iso, n) {
 }
 
 /** how things stood before the owner's last click on this person, so that one click can be taken back */
-function remember(key, o) {
-  const e = db.prepare(`SELECT id, reply_class FROM outreach_events WHERE person_key = ? AND kind = 'replied' ORDER BY id DESC LIMIT 1`).get(key);
+function remember(key, o, event = null) {
+  const e = db.prepare(`SELECT id, reply_class FROM outreach_events WHERE person_key = ? AND kind = 'replied' ORDER BY id = ? DESC, id DESC LIMIT 1`).get(key, event ?? -1);
   setSetting(`undo:${key}`, { at: now(), row: o, reply: e ?? null, status: db.prepare('SELECT status FROM people WHERE person_key = ?').get(key)?.status ?? null, works: noteOf(key, 'works_here') });
 }
 /** the last click on this person never happened: their row, the label, the message, the company's end and the deal it opened */
@@ -949,7 +951,9 @@ export async function act(key, action, b = {}) {
   const locked = lock({ ...facts, as: b.login || facts.holder?.login });
   if (locked && (action === 'sent' || locked.code === 'other_login') && action !== 'draft_deleted') return { ok: false, held: true, hold: locked, error: locked.text };
   if (action === 'undo') return undo(key);
-  if (!['note', 'redraft'].includes(action)) remember(key, o);
+  if (!['note', 'redraft'].includes(action)) remember(key, o, action === 'label' ? Number(b.event) : null);
+  // a label picked again for the last reply: what stood there makes room, and the new one does what it does
+  if (b.event && action !== 'label') db.prepare(`UPDATE outreach_events SET reply_class = NULL WHERE id = ? AND person_key = ? AND kind = 'replied' AND id = (SELECT max(id) FROM outreach_events WHERE person_key = ? AND kind = 'replied')`).run(Number(b.event), key, key);
   const cfg = config();
   const set = (sql, ...args) => db.prepare(`UPDATE outreach SET ${sql} WHERE person_key = ?`).run(...args, key);
   switch (action) {
@@ -982,6 +986,11 @@ export async function act(key, action, b = {}) {
       const d = camp.openDeal(at_company(key), key, { from: b.from ?? 'Interested', login: facts.holder?.login ?? null });
       if (d.ok) return { ok: true, deal: d.id };
       break;
+    }
+    case 'label': { // an earlier reply: only its mark changes
+      const cls = ['interested', 'question', 'not_now', 'wrong_person', 'referral', 'out_of_office', 'not_interested', 'do_not_contact'].includes(b.cls) ? b.cls : null;
+      const r = cls && db.prepare(`UPDATE outreach_events SET reply_class = ? WHERE id = ? AND person_key = ? AND kind = 'replied'`).run(cls, Number(b.event), key);
+      return r?.changes ? { ok: true } : { ok: false, error: 'there is no such message' };
     }
     case 'question': // stays with the owner until they have answered
       classify(key, o, 'question');

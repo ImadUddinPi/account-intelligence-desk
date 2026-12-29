@@ -24,7 +24,7 @@
 <script type="module">
 import { $, esc, get, post, day, clock, when, plural, inDays, toast, outside, company, forLogin } from '/desk/ui.js';
 import { fileCard, forgetSheet, peek } from '/desk/sheet.js';
-import { paper, onPaper, talk, aside, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk } from '/desk/parts.js';
+import { paper, onPaper, talk, onLabel, aside, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk } from '/desk/parts.js';
 
 let all = null;
 let p = null; // the open deal page
@@ -122,14 +122,15 @@ async function save(body, said) {
 }
 async function act(key, action, extra = {}) {
   const r = await post('/api/outreach/act', { key, action, ...extra });
-  toast(r.ok ? ({ sent: 'Written down as sent', answered: 'Written down as answered', snooze: 'Not today' }[action] ?? 'Saved') : r.error, r.ok ? { undo: async () => { await post('/api/outreach/act', { key, action: 'undo' }); load(); } } : {});
+  toast(r.ok ? ({ sent: 'Written down as sent', answered: 'Written down as answered', snooze: 'Not today', label: 'Marked', interested: 'Labelled Interested', question: 'Labelled Question', notnow: 'Closed until then', notinterested: 'Closed as Lost', wrongperson: 'The next person there gets the turn', referral: 'Their colleague is in Decide', ooo: 'Waits until they are back', dnc: 'Never contacted again' }[action] ?? 'Saved') : r.error, r.ok ? { undo: async () => { await post('/api/outreach/act', { key, action: 'undo' }); load(); } } : {});
   edits.delete(key); editing.delete(key);
   load();
 }
+onLabel((action, extra) => act(p.person.person_key, action, extra));
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (e.target.closest('.rail summary')) return setTimeout(rail, 0);
-  if (!b || b.disabled) return;
+  if (!b || b.disabled || b.closest('.talk, .tags')) return; // the conversation minds its own (talk.js)
   if (b.dataset.open) { id = Number(b.dataset.open); history.replaceState(null, '', forLogin(`/desk/deals?id=${id}`)); await load(); return void ($('#mid').scrollTop = 0); }
   if (b.dataset.copytalk !== undefined) return copyTalk(b);
   if (b.dataset.step) return save({ step: b.dataset.step }, 'Step saved');

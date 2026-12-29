@@ -1,9 +1,10 @@
-// Pieces that Today and the deal page share: the message with its sources and marks, the conversation, and the column with
-// what is known about a company.
+// Pieces that Today and the deal page share: the message with its sources and marks, the conversation (talk.js), and the
+// column with what is known about a company.
 import { $, $$, esc, get, post, day, when, plural, toast, outside, score, must, ours, writeFor, E, forLogin } from '/desk/ui.js';
 import { openChat } from '/outreach-client.js';
 import { checkText } from '/outreach-rules.js';
 import { fileCard } from '/desk/sheet.js';
+export { talk, onLabel } from '/desk/talk.js';
 
 export const edits = new Map();   // person -> the text the owner changed
 export const editing = new Set(); // whose message is open for editing
@@ -16,7 +17,6 @@ const sourced = (text, m, changed = false) => {
   const html = E.html(text.slice(hi.length), { claims: m?.facts ?? m?.claims ?? [], list: m?.list ?? null });
   return esc(hi) + (changed ? html.split('<div class="evrest">')[0] : html); // what a changed text no longer says is not listed under it
 };
-export const talk = (t) => (t.length ? `<div class="talk">${t.map((m) => (m.text ? `<div class="${m.by}">${esc(m.text)}<small>${m.by === 'us' ? 'You' : 'They'}, ${when(m.at)}</small></div>` : '')).join('')}</div>` : '');
 
 /** does the list go with this message? the owner's tick, else what the message says of itself */
 const goes = (key, text, m, file) => !!file && (along.get(key) ?? (m?.pattern === 'send_list' || /\battached\b|\bhere(?:'s| is| are| it is)\b[^.?!]{0,60}(?:list|companies|names)|\bhere it is\b/i.test(text)));

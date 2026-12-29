@@ -262,7 +262,7 @@ http://127.0.0.1:9340/desk/today. Design: `docs/design/campaign-system.md`. Code
 | --- | --- |
 | Today | Replies, first messages, follow-ups, deal steps due, and Decide. Keys: `j` and `k` move, `o` copies and opens the chat, `s` marks sent, `e` edits |
 | Campaigns | Audience, offer, steps, results, and the companies cold email also has |
-| Deals | One page per company after a positive reply. Rest the mouse on the spreadsheet's card to look inside it across the whole window, Escape closes it. Keys: `c` copies the whole conversation as text, `v` looks inside the spreadsheet |
+| Deals | One page per company after a positive reply. Rest the mouse on the spreadsheet's card to look inside it across the whole window, Escape closes it. Keys: `c` copies the whole conversation as text, `v` looks inside the spreadsheet. The label of a reply is the small tag beside it, here and on Today: rest the mouse on it or click it for the menu; what was picked stays on the message and can be changed there. An earlier message is only marked. Messages over five lines are cut short until Show more |
 | Companies | Every company with its one status, who is approached and in what order |
 | Signals | What happened lately, each with its source |
 | System | Logins, limits, logs, the morning preparation, and the switch between the new and the old pages |
