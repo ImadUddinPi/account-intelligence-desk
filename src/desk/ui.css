@@ -56,6 +56,19 @@ table { border-collapse:collapse; width:100%; } th { text-align:left; font-weigh
 .wrap { max-width:1180px; margin:0 auto; padding:22px 20px 60px; }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
 
+/* a file that goes to them: its card, and the look inside it across the whole window */
+.file { margin-top:12px; border:1px solid var(--line); border-radius:8px; background:var(--sheet); }
+.file .look { display:flex; align-items:center; gap:11px; width:100%; padding:10px 13px; border:0; border-radius:8px; background:none; text-align:left; cursor:pointer; } .file .look:hover { background:var(--petrol-soft); } .file .look svg { flex:none; color:#3f7a0c; } .file .look span span, .file .look b { display:block; } .file .look span span span { display:inline; }
+.file .along { display:flex; align-items:center; gap:8px; padding:8px 13px; border-top:1px solid var(--line); cursor:pointer; } .file .along input { width:16px; height:16px; margin:0; accent-color:#0b5d66; }
+kbd { font:600 11px/16px var(--sign); min-width:16px; padding:0 4px; text-align:center; border:1px solid var(--line); border-radius:4px; }
+.inside { width:calc(100vw - 16px); max-width:none; height:calc(100vh - 16px); max-height:none; margin:auto; padding:0; border:1px solid var(--line); border-radius:10px; background:var(--sheet); color:var(--ink); overflow:hidden; } .inside::backdrop { background:#0b1a1dc0; }
+.inside[open] { display:grid; grid-template-rows:auto minmax(0, 1fr); }
+.inside header { display:flex; align-items:center; gap:14px; padding:9px 14px; border-bottom:1px solid var(--line); } .inside header [role=tablist] { display:flex; gap:7px; }
+.inside .grid { overflow:auto; padding:0 14px 20px; } .inside .grid:focus-visible { outline:none; } .inside .grid > p { margin:12px 0; max-width:none; }
+.inside table { table-layout:fixed; font-size:12.5px; line-height:1.45; } .inside th { position:sticky; top:0; z-index:1; background:#eef9d2; color:#17282c; border-bottom-color:#cfdba9; } .inside td, .inside th { padding:6px 9px; overflow-wrap:break-word; } .inside td a { color:#3f7a0c; text-decoration:underline; } .inside .no { color:var(--mute); text-align:right; font-family:var(--sign); font-variant-numeric:tabular-nums; }
+.inside tbody tr:hover { background:var(--floor); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.inside td a, .file .look svg) { color:#a5d46a; } } :root[data-theme="dark"] :is(.inside td a, .file .look svg) { color:#a5d46a; }
+
 /* list, work, what is known: the three columns of Today, Deals and Companies */
 .app { display:grid; grid-template-columns:310px minmax(0, 1fr) 330px; height:calc(100vh - 41px); }
 .rail { overflow:auto; background:var(--sheet); border-right:1px solid var(--line); padding-bottom:30px; }

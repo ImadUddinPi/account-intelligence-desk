@@ -45,11 +45,12 @@ export function parseStamp(s, now = new Date()) {
   return { at: null, precision: null };
 }
 
-/** "You: hi" · "Jane: hi" · "hi" · "You reacted 👍 to ..." */
+/** "You: hi" · "Jane: hi" · "hi" · "You reacted 👍 to ..." · "You sent an attachment", which LinkedIn writes without the colon */
 function whoWrote(preview) {
   const t = String(preview ?? '').replace(/\s+/g, ' ').trim();
   if (/^(you|[^:]{2,40}) reacted\b/i.test(t)) return { by: 'note', snippet: t };
   if (/^you:\s*/i.test(t)) return { by: 'me', snippet: t.replace(/^you:\s*/i, '') };
+  if (/^you (?:sent|shared) (?:an?|\d+) [a-z ]{3,40}\.?$/i.test(t)) return { by: 'me', snippet: t };
   return { by: 'them', snippet: t };
 }
 
@@ -90,7 +91,9 @@ const readThread = (page) => page.evaluate(() => {
     if (n) sender = n;
     time = li.querySelector('[class*="message-group__timestamp"]')?.innerText?.replace(/[•·]/g, '').trim() ?? time;
     const body = li.querySelector('[class*="event-listitem__body"]')?.innerText?.trim();
-    if (body) out.push({ sender, day, time, text: body, other: !!li.querySelector('[class*="event-listitem--other"]') || /event-listitem--other/.test(li.className) });
+    // a file that went with it: its name, where the page shows one
+    const file = [...li.querySelectorAll('[class*="attachment"], a[download], [class*="file-name"]')].map((e) => (e.innerText || e.getAttribute('download') || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()).find((x) => /\.[a-z0-9]{3,4}\b|\b(?:KB|MB)\b/i.test(x))?.slice(0, 160) ?? null;
+    if (body || file) out.push({ sender, day, time, file, text: body || `[${file}]`, other: !!li.querySelector('[class*="event-listitem--other"]') || /event-listitem--other/.test(li.className) });
   }
   return { link, draft: box?.innerText?.trim() ?? null, messages: out };
 });
@@ -244,7 +247,7 @@ export default async ({ page, h, log, args = {} }) => {
       const d = parseStamp(m.day);
       const c = parseStamp(m.time);
       const at = d.at && c.at && c.precision === 'time' ? new Date(new Date(d.at).setHours(new Date(c.at).getHours(), new Date(c.at).getMinutes(), 0, 0)).toISOString() : d.at;
-      return { by: m.other || firstLine(m.sender) === theirs ? 'them' : 'me', text: m.text, at, precision: at && c.precision === 'time' ? 'time' : 'day' };
+      return { by: m.other || firstLine(m.sender) === theirs ? 'them' : 'me', text: m.text, file: m.file ?? null, at, precision: at && c.precision === 'time' ? 'time' : 'day' };
     });
   }
 

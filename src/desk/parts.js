@@ -3,10 +3,12 @@
 import { $, $$, esc, get, post, day, when, plural, toast, outside, score, must, ours, writeFor, E, forLogin } from '/desk/ui.js';
 import { openChat } from '/outreach-client.js';
 import { checkText } from '/outreach-rules.js';
+import { fileCard } from '/desk/sheet.js';
 
 export const edits = new Map();   // person -> the text the owner changed
 export const editing = new Set(); // whose message is open for editing
 export const busy = new Map();    // person -> Claude is writing
+const along = new Map();          // person -> does the list go with the message? the owner's tick
 
 /** the text with every sourced phrase underlined; the greeting rests on nothing */
 const sourced = (text, m, changed = false) => {
@@ -16,10 +18,10 @@ const sourced = (text, m, changed = false) => {
 };
 export const talk = (t) => (t.length ? `<div class="talk">${t.map((m) => (m.text ? `<div class="${m.by}">${esc(m.text)}<small>${m.by === 'us' ? 'You' : 'They'}, ${when(m.at)}</small></div>` : '')).join('')}</div>` : '');
 
-/** a message that says the list comes with it needs the file next to it */
-const withList = (text, m) => (/\battached\b|\bhere(?:'s| is| are| it is)\b[^.?!]{0,60}(?:list|companies|names)|\bhere it is\b/i.test(text) && m?.company_key && (m.facts ?? []).some((f) => /^(?:sample|t\d+)$/.test(f.id)) ? `<p class="note" style="margin:10px 0 0">This message says the list comes with it. <a href="/desk/sample.xlsx?key=${encodeURIComponent(m.company_key)}" download>Save the spreadsheet</a> and attach it in the chat.</p>` : '');
+/** does the list go with this message? the owner's tick, else what the message says of itself */
+const goes = (key, text, m, file) => !!file && (along.get(key) ?? (m?.pattern === 'send_list' || /\battached\b|\bhere(?:'s| is| are| it is)\b[^.?!]{0,60}(?:list|companies|names)|\bhere it is\b/i.test(text)));
 /** the message: read with its sources, or changed by hand, and what can be done with it. m: null when nothing is written */
-export function paper(key, m, { reply = false, step = 1, lint = {}, off = false, kinds = null } = {}) {
+export function paper(key, m, { reply = false, step = 1, lint = {}, off = false, kinds = null, file = null } = {}) {
   const text = edits.get(key) ?? m?.text ?? '';
   const changed = edits.has(key) && edits.get(key) !== m?.text;
   const open = editing.has(key);
@@ -27,13 +29,13 @@ export function paper(key, m, { reply = false, step = 1, lint = {}, off = false,
   const pick = kinds ? `<div class="act" style="margin-top:0">${kinds.map(([k, name, now]) => `<button class="b small ${now ? 'pick' : ''}" data-kind="${k}">${esc(name)}</button>`).join('')}</div>` : '';
   if (!m && !open) return `<div class="sheet paper">${pick ? `<p style="margin:0 0 8px">What should it do?</p>${pick}` : '<p style="margin:0">Not written yet.</p>'}<div class="act">${pick ? '' : '<button class="b main" data-write>Write it now</button>'}<button class="b" data-edit>Write it myself</button></div></div>`;
   const faults = checkText(text, { step: reply ? 2 : step, lint: { ...lint, ...(reply ? { deliveryMax: 700 } : {}) }, kind: reply ? 'delivery' : step === 1 ? 'message' : step === 2 ? 'follow_up' : 'close_out' }).filter((f) => !/\(aim|end with the question|^empty$/.test(f.msg));
-  return `<div class="sheet paper">
+  return `<div class="sheet paper" data-for="${esc(key)}">
     ${m?.state === 'blocked' && !changed ? `<p class="note" style="margin:0 0 12px">This did not pass, so it needs your words. ${esc(m.why ?? '')}</p>` : ''}
     ${m?.reason || m?.why_this ? `<p class="mu sm" style="margin:0 0 10px">${esc(m.why_this ?? m.reason)}</p>` : ''}
     ${open ? `<textarea id="text" aria-label="The message">${esc(text)}</textarea>` : `<div class="msg">${sourced(text, m, changed)}</div>`}
     <div class="meta">${changed ? '<span>Changed by you</span>' : m ? `<span>${score(m)}</span><span>${must(m)}</span>${ours(m) ? `<span>${ours(m)}</span>` : ''}` : ''}<span class="num" id="count">${text.length} characters</span></div>
     ${faults.length ? `<p class="${faults.some((f) => f.level === 'bad') ? 'bad' : 'warn'} sm" style="margin:8px 0 0">${faults.map((f) => esc(f.msg)).join('. ')}</p>` : ''}
-    ${withList(text, m)}
+    ${file ? fileCard(file, { on: goes(key, text, m, file) }) : ''}
     <div class="act"><button class="b main" data-send ${text && !off ? '' : 'disabled'}>Copy and open chat</button><button class="b" data-do="${reply ? 'answered' : 'sent'}" ${off ? 'disabled' : ''}>${reply ? 'I answered' : 'I sent it'}</button><button class="b" data-edit>${open ? 'Show sources' : 'Edit'}</button><button class="b" data-write>Write it again</button><span class="grow"></span>
       ${reply ? '' : `<button class="b quiet" data-do="snooze">Not today</button><details class="menu"><summary class="b quiet">More</summary><div><button data-do="wrongperson">Wrong person<span>The next person there gets the turn</span></button><button data-do="skip">Skip them<span>Not a fit. The next person gets the turn</span></button><button data-do="dnc">Do not contact<span>Never again, and the company is closed</span></button></div></details>`}</div>
     ${m?.alts?.length && !changed && !open ? `<details class="alts"><summary>${plural(m.alts.length, 'other draft')} that would do</summary>${m.alts.map((a, i) => `<div><p class="msg">${sourced(a.text, a)}</p><div class="row"><span class="mu sm grow">${esc(a.reason ?? '')}</span><span class="sm">${score(a)}</span><button class="b small" data-other="${i}">Use this one</button></div></div>`).join('')}</details>` : ''}
@@ -50,11 +52,15 @@ export async function onPaper(b, ctx) {
   if (b.dataset.goWrite !== undefined) return write(ctx, $('#wish').value.trim()), true;
   if (b.dataset.kind) return write({ ...ctx, kind: b.dataset.kind }, ''), true;
   if (b.dataset.other !== undefined) { const r = await post('/api/desk/other', { id: m.id, i: Number(b.dataset.other) }); toast(r.ok ? 'Taken instead' : r.error); ctx.load(); return true; }
-  if (b.dataset.send !== undefined) { await openChat({ ...ctx.chat, key, draft: m }, edits.get(key) ?? m?.text, { toast, reload: ctx.load, readerOffline: ctx.offline }); return true; }
+  if (b.dataset.send !== undefined) { const text = edits.get(key) ?? m?.text; await openChat({ ...ctx.chat, key, draft: m, answer: reply, file: goes(key, text ?? '', m, ctx.file) ? ctx.file.key : null }, text, { toast, reload: ctx.load, readerOffline: ctx.offline }); return true; }
+  if (b.dataset.do === 'answered') { await ctx.act(key, 'answered', { file: goes(key, edits.get(key) ?? m?.text ?? '', m, ctx.file) }); return true; }
   if (b.dataset.do === 'sent' && !reply) { const text = edits.get(key) ?? m?.text ?? null; await ctx.act(key, 'sent', { step: ctx.chat.next_step, text, template: m?.template, message_id: m?.message_id, fp: m?.fp, claims: m?.uses, opens_with: m?.opens_with, reason: m?.reason, edited: !!m && text !== m.text, drafted: m?.text }); return true; }
   return false;
 }
+/** the tick on the file's card */
+document.addEventListener('change', (e) => { if (e.target.dataset?.attach !== undefined) along.set(e.target.closest('[data-for]').dataset.for, e.target.checked); });
 async function write({ key, name, kind = null, m, reply, draw, load }, note) {
+  along.delete(key);
   busy.set(key, true); edits.delete(key); editing.delete(key); draw();
   const r = await writeFor(key, { kind: kind ?? (reply ? m?.pattern ?? 'answer' : null), note });
   busy.delete(key);

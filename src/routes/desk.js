@@ -146,14 +146,22 @@ export async function handle({ req, res, url, sendJson }) {
   if (p === '/api/desk/sample') {
     const m = await fresh('campaigns/sample.js');
     const key = String(url.searchParams.get('key') ?? '');
-    return sendJson(200, { sample: m.sampleOf(key), state: m.stateOf(key) });
+    return sendJson(200, { sample: m.sampleOf(key), state: m.stateOf(key), file: (await fresh('campaigns/facts.js')).fileOf(key) });
+  }
+  // the same sheets as in the file, for the look inside it
+  if (p === '/api/desk/sheet') {
+    const key = String(url.searchParams.get('key') ?? '');
+    const f = (await fresh('campaigns/facts.js')).fileOf(key);
+    if (!f) return sendJson(404, { error: 'no list is built for this company' });
+    return sendJson(200, { ...f, sheets: (await fresh('campaigns/sample.js')).sheets((await fresh('outreach/copyfile.js')).slugOf(key)) });
   }
   if (p === '/desk/sample.xlsx') {
     const key = url.searchParams.get('key');
     const slug = key ? (await fresh('outreach/copyfile.js')).slugOf(key) : String(url.searchParams.get('slug') ?? '').replace(/[^a-z0-9-]+/gi, '');
     if (!existsSync(path.join(root, 'data', 'assets', `${slug}.sample.json`))) return sendJson(404, { error: 'no sample is built for this company' });
     const file = (await fresh('campaigns/sample.js')).sheet(slug);
-    res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="companies-for-${slug}.xlsx"`, 'cache-control': 'no-store' });
+    const name = (key && (await fresh('campaigns/facts.js')).fileOf(key)?.name) || `companies-for-${slug}.xlsx`;
+    res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="companies-for-${slug}.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`, 'cache-control': 'no-store' });
     res.end(file);
     return true;
   }

@@ -167,10 +167,14 @@ export function settle(key, item, { messages = null, baseline = false } = {}) {
   if (!messages) return done('not settled: the conversation has not been read', false);
   const theirs = fresh.filter((m) => m.by === 'them').map((m) => m.text).filter(Boolean);
   if (theirs.length) {
-    if (p) store.recordSent(key, { ...p, login, source: 'inferred', confidence: 'they replied after it was pasted', occurred_at: p.at, precision: 'day' });
-    const r = store.recordReply(key, { login, text: theirs.slice(-6).join('\n'), occurred_at: fresh.filter((m) => m.by === 'them').at(-1).at ?? at, precision: 'day', source: 'detected', confidence: 'the owner has answered it already' });
+    const theirLast = fresh.filter((m) => m.by === 'them').at(-1);
+    if (p && theirLast.at && new Date(p.at) < new Date(theirLast.at)) store.recordSent(key, { ...p, login, source: 'inferred', confidence: 'they replied after it was pasted', occurred_at: p.at, precision: 'day' });
+    // the same reply read once more, perhaps with a file named that was not seen before, is no new one
+    const r = store.hasReply(key, theirLast.at) ? { already: true } : store.recordReply(key, { login, text: theirs.slice(-6).join('\n'), occurred_at: theirLast.at ?? at, precision: 'day', source: 'detected', confidence: 'the owner has answered it already' });
+    const last = fresh.at(-1);
+    const a = last?.by === 'me' ? store.recordAnswer(key, { login, text: last.text, occurred_at: last.at ?? at, precision: last.precision ?? item.precision, file: last.file ?? (/attachment/i.test(item.snippet) ? 'a file' : null) }) : { already: true };
     if (!r.already) return done('reply, already answered by you');
-    return done('nothing new');
+    return done(a.already ? 'nothing new' : 'answered by you');
   }
   const mine = fresh.filter((m) => m.by === 'me').at(-1);
   if (p && mine) { // the pasted text, changed before it was sent

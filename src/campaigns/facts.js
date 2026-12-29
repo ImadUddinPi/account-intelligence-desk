@@ -30,6 +30,11 @@ export function sampleOf(key) {
   const s = key ? readJson(path.join(root, 'data', 'assets', `${slugOf(key)}.sample.json`)) : null;
   return s && { ...s, old: Date.now() - new Date(s.built_at).getTime() > FRESH_DAYS * DAY };
 }
+/** the spreadsheet for a company as a person should see it: { key, name, n, old }, or null */
+export function fileOf(key) {
+  const s = sampleOf(key);
+  return s && { key, n: s.n, old: s.old, name: `${s.n} companies for ${s.show}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) + '.xlsx' };
+}
 /** the finished list for a company, or null */
 export function listOf(key) {
   const g = key ? readJson(path.join(root, 'data', 'assets', `${slugOf(key)}.gap.json`)) : null;

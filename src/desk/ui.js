@@ -22,14 +22,15 @@ export const inDays = (n) => { const d = new Date(Date.now() + n * DAY); while (
 
 let bar = null;
 let timer = 0;
-export function toast(text, { undo = null } = {}) {
+/** stay: until the next one, for something that takes a while */
+export function toast(text, { undo = null, stay = false } = {}) {
   bar ??= document.body.appendChild(Object.assign(document.createElement('div'), { className: 'toast', hidden: true }));
   bar.setAttribute('role', 'status');
   bar.innerHTML = `<span>${esc(text)}</span>${undo ? '<button type="button">Undo</button>' : ''}`;
   bar.hidden = false;
   if (undo) bar.querySelector('button').onclick = () => { bar.hidden = true; undo(); };
   clearTimeout(timer);
-  timer = setTimeout(() => (bar.hidden = true), undo ? 9000 : 5000);
+  timer = setTimeout(() => (bar.hidden = true), stay ? 100000 : undo || text.length > 90 ? 9000 : 5000);
 }
 
 const STOPS = ['not_started', 'invited', 'accepted', 'messaged', 'replied', 'deal'];

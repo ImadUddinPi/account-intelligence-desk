@@ -12,6 +12,7 @@ const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + 
 const camp = await fresh('campaigns/store.js');
 const { readCopy, copyPath, writeJson, slugOf } = await fresh('outreach/copyfile.js');
 const { STATUS } = await fresh('campaigns/status.js');
+const { fileOf } = await fresh('campaigns/facts.js');
 const db = camp.db;
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
@@ -110,7 +111,7 @@ export async function data({ login = null } = {}) {
     const done = answered(c);
     const open = !!c.reply_open;
     if (!open && c.account?.deal) continue; // the deal page has it now
-    const x = { ...shape(c), reply: last && { id: last.id, text: last.text, at: last.occurred_at ?? last.at, label: last.reply_class ?? null, suggested: parse(last.suggested) }, answered_at: done, unlabelled: open, answer: last ? camp.replyFor(last.id) : null, list: c.list ?? null };
+    const x = { ...shape(c), reply: last && { id: last.id, text: last.text, at: last.occurred_at ?? last.at, label: last.reply_class ?? null, suggested: parse(last.suggested) }, answered_at: done, unlabelled: open, answer: last ? camp.replyFor(last.id) : null, list: c.list ?? null, file: fileOf(c.account?.key ?? c.person.company_key ?? null) };
     if (!done || open) reply.push(x);
     if (done && camp.workingDays(done) >= w.config().quietDays) quiet.push(x);
   }

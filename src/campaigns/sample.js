@@ -6,9 +6,10 @@
 //   prepare(key, { show })   -> the same, with its state written down for the page. A list that was made longer by hand (`grown`)
 //                                is checked again company by company and never cut back to what a new build would find
 //   sampleOf(key)             -> the saved sample, or null
-//   sheet(slug)               -> the spreadsheet that is sent, as a Buffer
+//   sheet(slug)               -> the spreadsheet that is sent, as a Buffer; sheets(slug) the same as columns and rows, for the page
+//   outbox(key)               -> { path, name } of the file on disk, written fresh, to go along with a message
 // Only names of companies and shows leave this laptop.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
@@ -22,7 +23,7 @@ import { workbook } from '../xlsx.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const { readCopy, slugOf } = await fresh('outreach/copyfile.js');
-const { listOf, sampleOf } = await fresh('campaigns/facts.js');
+const { listOf, sampleOf, fileOf } = await fresh('campaigns/facts.js');
 export { sampleOf };
 const { unsaid } = await fresh('campaigns/writer.js');
 const S = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -30,7 +31,7 @@ const L = (items) => ({ type: 'array', items });
 const T = { type: 'string' };
 const web = (u) => /^https?:\/\/[^\s]+$/.test(u ?? '') && !/linkedin\.com|10times|vendelux|tradefest/i.test(u);
 const isDate = (d) => /^\d{4}-\d\d-\d\d$/.test(d ?? '');
-const fileOf = (key) => path.join(root, 'data', 'assets', `${slugOf(key)}.sample.json`);
+const savedAt = (key) => path.join(root, 'data', 'assets', `${slugOf(key)}.sample.json`);
 const stateFile = (key) => path.join(root, 'data', 'assets', `${slugOf(key)}.sample.state.json`);
 /** { state: building | failed | ready, at, why, show } of the last build, or null */
 export function stateOf(key) {
@@ -175,7 +176,7 @@ async function finish(key, { show, facts, rows, gap, say }) {
   const name = show.length > 45 ? show.split(/,| \(/)[0].trim() : show;
   const out = { company_key: key, slug: slugOf(key), show: name, asked: show, built_at: new Date().toISOString(), rivals: gap?.rivals ?? [], own_read: gap?.own_read ?? false, top, rest, n: top.length + rest.length, ...(gap?.grown ? { grown: gap.grown } : {}) };
   const before = sampleOf(key)?.n;
-  writeFileSync(fileOf(key), JSON.stringify(out, null, 2) + '\n');
+  writeFileSync(savedAt(key), JSON.stringify(out, null, 2) + '\n');
   if (before && before !== out.n && (await fresh('campaigns/store.js')).dropNaming(key, before)) say(`${show}: a message that named ${before} companies is written again`);
   say(`${show}: the sample is ready, ${out.n} companies, ${top.length} to start with`);
   return { ok: true, n: out.n, top: top.length };
@@ -230,7 +231,16 @@ export async function choose(show, facts, good, say = () => {}) {
 
 const nice = (d) => (d ? new Date(d.length === 7 ? `${d}-15` : d).toLocaleDateString('en-GB', { ...(d.length === 7 ? {} : { day: 'numeric' }), month: 'short', year: 'numeric' }) : '');
 /** the file that is sent: the five to start with, then everybody */
-export function sheet(slug) {
+export const sheet = (slug) => workbook(sheets(slug));
+export function outbox(key) {
+  const f = fileOf(key);
+  if (!f) return null;
+  const dir = path.join(root, 'data', 'outbox', slugOf(key));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, f.name), sheet(slugOf(key)));
+  return { path: path.join(dir, f.name), name: f.name };
+}
+export function sheets(slug) {
   const s = JSON.parse(readFileSync(path.join(root, 'data', 'assets', `${slug}.sample.json`), 'utf8'));
   const where = (r) => r.seen_at.map((x) => x.at).join(', ');
   const from = (r) => (r.reason ? { text: r.reason.on ? nice(r.reason.on) : 'open', url: r.reason.url } : r.seen_at[0] ? { text: 'open', url: r.seen_at[0].url } : r.website ? { text: 'open', url: r.website } : '');
@@ -240,10 +250,10 @@ export function sheet(slug) {
   const named = [...s.top, ...s.rest].filter((r) => r.contact);
   const who = (r) => (r.contact ? (r.contact.url ? { text: r.contact.name, url: r.contact.url } : r.contact.name) : '');
   const note = `${s.n} companies for ${s.show}, put together on ${nice(s.built_at)} from public pages. ${s.rivals.length ? `${seen < s.n ? `${seen} of them were seen` : 'Seen'} at ${s.rivals.join(', ').replace(/, ([^,]*)$/, ' and $1')}. ` : ''}${named.length ? `The people and their jobs are as listed on ${nice(named[0].contact.seen_on)}. ` : ''}If any are already talking to you, skip them.`;
-  return workbook([
+  return [
     { name: 'Start here', note, columns: [['Company', 24], ['What they sell', 28], ['Why now', 46], ['Source', 14], ...(anySeen ? [['Seen at', 26]] : []), ['Who usually decides', 24], ...(named.length ? [['Who to write to', 26], ['Their job', 34]] : []), ["The first line we'd send", 62]],
       rows: s.top.map((r) => [r.site ? { text: r.name, url: r.site } : r.name, r.sells, r.why, from(r), ...(anySeen ? [where(r)] : []), r.ask_for, ...(named.length ? [who(r), r.contact?.role ?? ''] : []), r.first_line]) },
     { name: 'Everybody', columns: [['Company', 30], ['What they sell', 34], ['What happened lately', 60], ['Source', 14], ...(anySeen ? [['Seen at', 36]] : []), ...(named.length ? [['Who to write to', 26], ['Their job', 34], ['Why them', 44]] : [])],
       rows: [...s.top, ...s.rest].map((r) => [r.site ? { text: r.name, url: r.site } : r.name, r.sells ?? '', r.reason?.says ?? '', from(r), ...(anySeen ? [where(r)] : []), ...(named.length ? [who(r), r.contact?.role ?? '', r.contact?.why ?? ''] : [])]) },
-  ]);
+  ];
 }

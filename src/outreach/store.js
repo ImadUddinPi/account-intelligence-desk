@@ -314,13 +314,16 @@ function syncBody(cfg) {
   // the reason nothing is drafted while the last word is theirs
   for (const r of db.prepare(`SELECT o.person_key, o.step, c.login, c.snippet, c.last_at, c.precision, c.seen_at FROM outreach o JOIN login_conversations c USING (person_key)
     WHERE o.stage IN ('replied', 'meeting', 'client') AND c.last_by = 'me' AND coalesce(c.snippet, '') <> ''`).all()) {
-    const had = db.prepare(`SELECT text, kind, at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied')`).all(r.person_key);
+    const had = db.prepare(`SELECT text, kind, at, occurred_at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied')`).all(r.person_key);
     const plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase().slice(0, 60);
-    if (had.some((e) => e.kind !== 'replied' && plain(e.text) === plain(r.snippet)) || !had.some((e) => e.kind === 'replied' && e.at <= r.seen_at)) continue;
+    if (had.some((e) => e.kind !== 'replied' && (plain(e.text) === plain(r.snippet) || (e.kind === 'answered' && r.last_at && e.occurred_at && Math.abs(new Date(e.occurred_at) - new Date(r.last_at)) < 120000))) || !had.some((e) => e.kind === 'replied' && e.at <= r.seen_at)) continue;
     event(r.person_key, 'answered', { login: r.login, step: r.step, text: r.snippet, source: 'detected', occurred_at: r.last_at ?? r.seen_at, occurred_precision: r.precision, observed_at: r.seen_at });
     const m = ownDraft(r.person_key, r.snippet, "kind = 'reply'");
     if (m) camp.usedMessage(m.id);
     camp.talkMoved(r.person_key, 'us', { at: r.last_at ?? r.seen_at });
+    const paste = pasteOf(r.person_key); // it left the chat box, and the file with it
+    if (paste?.file) camp.listWent(r.person_key, r.last_at ?? r.seen_at);
+    if (paste) clearPaste(r.person_key);
   }
   mirrorChannels();
   return { added, due, closed };
@@ -715,6 +718,8 @@ const setStatus = (key, action) => STATUS_FOR[action] && db.prepare(`UPDATE peop
 const best_company = (key) => db.prepare('SELECT company_key FROM people_links WHERE person_key = ? LIMIT 1').get(key)?.company_key ?? null;
 /** the company this person is worked at: the one their invitation was for, else the first they are linked to */
 const at_company = (key) => db.prepare('SELECT company_key FROM connect_queue WHERE person_key = ? AND company_key IS NOT NULL').get(key)?.company_key ?? best_company(key);
+/** the company a person is written to for */
+export const companyFor = (key) => [...camp.openDeals().values()].find((d) => d.person_key === key)?.company_key ?? at_company(key);
 const lastSent = (key, channel = 'linkedin') => db.prepare(`SELECT template, variant, step, message_id, fingerprint FROM outreach_events WHERE person_key = ? AND kind = 'sent' AND channel = ? ORDER BY at DESC, id DESC LIMIT 1`).get(key, channel) ?? {};
 
 /** the waiting draft these words came from: the same words, or the same beginning when it was changed before sending */
@@ -769,9 +774,30 @@ export function recordSent(key, b = {}, row = null) {
     });
     if (/^m\d+$/.test(b.message_id ?? '')) camp.usedMessage(b.message_id.slice(1));
     camp.talkMoved(key, 'us', { at, on: answered ? null : addBusinessDays(new Date(at), gap) });
+    if (b.file) camp.listWent(key, at);
     clearPaste(key);
     mirrorChannels();
     setStatus(key, 'sent');
+    return { ok: true };
+  });
+}
+
+/** a reply that is written down already, by when they wrote it */
+export const hasReply = (key, at) => !!at && db.prepare(`SELECT occurred_at FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND occurred_at IS NOT NULL`).all(key).some((e) => new Date(e.occurred_at) - new Date(at) > -120000);
+/** what the owner wrote in a running conversation, read there: part of the thread. file: the name of what went with it. A
+ *  spreadsheet, or a file whose name is not shown, sent to somebody we built a list for, is that list */
+export function recordAnswer(key, { login = null, text = null, occurred_at = null, precision = 'time', file = null } = {}) {
+  return tx(db, () => {
+    const plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase().slice(0, 60);
+    const at = occurred_at ?? now();
+    if (db.prepare(`SELECT text, occurred_at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered')`).all(key).some((e) => (text && plain(e.text) === plain(text)) || (e.occurred_at && Math.abs(new Date(e.occurred_at) - new Date(at)) < 120000))) return { ok: true, already: true };
+    event(key, 'answered', { login, text, source: 'detected', occurred_at: at, occurred_precision: precision, confidence: 'read in the conversation' });
+    const m = text ? ownDraft(key, text, "kind = 'reply'") : null;
+    if (m) camp.usedMessage(m.id);
+    camp.talkMoved(key, 'us', { at });
+    if (file && (/\.xlsx?\b/i.test(file) || !/\.[a-z0-9]{3,4}\b/i.test(file))) camp.listWent(key, at);
+    const p = pasteOf(key);
+    if (p && (plain(p.text) === plain(text) || new Date(p.at) <= new Date(at))) clearPaste(key);
     return { ok: true };
   });
 }
@@ -781,10 +807,10 @@ export function recordPaste(key, b = {}) {
   const o = db.prepare('SELECT * FROM outreach WHERE person_key = ?').get(key);
   if (!o) return { ok: false, error: 'not on the desk' };
   mirrorChannels();
-  const { text, step, template, variant, message_id, fp, opens_with, claims, drafted, edited, reason, signal_type, signal_ref, account_key, tier, role } = b;
+  const { text, step, template, variant, message_id, fp, opens_with, claims, drafted, edited, reason, signal_type, signal_ref, account_key, tier, role, file } = b;
   const login = actor(key, b.login);
   db.prepare(`UPDATE outreach_channel SET state = 'pasted', pasted_at = ?, login = ?, draft_ref = ? WHERE person_key = ? AND channel = 'linkedin'`).run(
-    now(), login, JSON.stringify({ text, step: step ?? o.step + 1, template, variant, message_id, fp, opens_with, claims, drafted, edited, reason, signal_type, signal_ref, account_key, tier, role }), key);
+    now(), login, JSON.stringify({ text, step: step ?? o.step + 1, template, variant, message_id, fp, opens_with, claims, drafted, edited, reason, signal_type, signal_ref, account_key, tier, role, file }), key);
   event(key, 'pasted', { login, step: step ?? o.step + 1, template, variant, message_id, fingerprint: fp, text, confidence: b.pasted === false ? 'copied' : 'pasted' });
   return { ok: true };
 }
@@ -894,9 +920,10 @@ function undo(key) {
 
 /** may `login` write to this person right now? The same answer the queue was built with, asked again.
  *  { hold } a no, { confirm } a yes the owner has to say themselves (pass: the code they said yes to) */
-export async function gateFor(key, login = null, pass = null) {
+/** answer: the text answers what they wrote. A missing label holds back anything new, but never the answer itself */
+export async function gateFor(key, login = null, pass = null, { answer = false } = {}) {
   const row = (await list({ login })).contacts.find((r) => r.key === key);
-  return { row, confirm: row?.confirm && row.confirm.code !== pass ? row.confirm : null, hold: !row ? { code: 'not_on_desk', text: 'not on the desk' } : row.lock ? row.lock : ['to_message', 'waiting'].includes(row.stage) ? row.gate : ['replied', 'meeting', 'client'].includes(row.stage) && !row.reply_open && !suppressed(key) ? null : { code: row.stage, text: row.reply_open ? 'they replied: say what kind of reply it is first' : `${row.stage}: nothing to send here` } };
+  return { row, confirm: row?.confirm && row.confirm.code !== pass ? row.confirm : null, hold: !row ? { code: 'not_on_desk', text: 'not on the desk' } : row.lock ? row.lock : ['to_message', 'waiting'].includes(row.stage) ? row.gate : ['replied', 'meeting', 'client'].includes(row.stage) && (!row.reply_open || answer) && !suppressed(key) ? null : suppressed(key) ? { code: 'do_not_contact', text: 'do not contact this person' } : { code: row.stage, text: row.reply_open ? 'they replied: say what kind of reply it is first' : `${row.stage}: nothing to send here` } };
   // (a labelled reply is answered from Today or the deal page: only the lock between logins and "do not contact" stand in the way)
 }
 
@@ -963,6 +990,8 @@ export async function act(key, action, b = {}) {
     case 'answered': // the owner wrote back; the next read of the conversations would show it too
       event(key, 'answered');
       camp.talkMoved(key, 'us');
+      if (b.file) camp.listWent(key);
+      clearPaste(key);
       return { ok: true };
     case 'notinterested':
       classify(key, o, 'not_interested');

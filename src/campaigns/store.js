@@ -142,7 +142,7 @@ export const deal = (id) => withLog(db.prepare('SELECT * FROM deals WHERE id = ?
 export const deals = () => db.prepare('SELECT * FROM deals ORDER BY outcome IS NOT NULL, coalesce(next_on, \'9\'), id DESC').all();
 export const logDeal = (id, kind, text = null, ref = null) => db.prepare('INSERT INTO deal_log (deal_id, at, kind, text, ref) VALUES (?,?,?,?,?)').run(id, now(), kind, text, ref);
 /** the steps the system plans itself; a step the owner typed is never changed */
-const STEP = { nudge: 'Nudge them if it is still quiet', answer: 'Answer them', write: 'Write to them, or send the list' };
+const STEP = { nudge: 'Nudge them if it is still quiet', answer: 'Answer them', write: 'Write to them, or send the list', list: 'Ask what they thought of the list' };
 /** three working days after we wrote, or today when that has passed */
 function quietBy(at) {
   const on = new Date(at);
@@ -155,6 +155,15 @@ export function talkMoved(person_key, by, { at = now(), on = null } = {}) {
   if (!d || (d.next_text && !Object.values(STEP).includes(d.next_text))) return;
   const day = by === 'them' ? new Date() : on ? new Date(on) : quietBy(at);
   db.prepare('UPDATE deals SET next_text = ?, next_on = ? WHERE id = ?').run(by === 'them' ? STEP.answer : STEP.nudge, day.toLocaleDateString('sv-SE'), d.id);
+}
+/** the spreadsheet went out with a message: the deal stands at "List sent", and four working days later we ask what they thought */
+export function listWent(person_key, at = now()) {
+  const d = db.prepare('SELECT id, step FROM deals WHERE person_key = ? AND outcome IS NULL').get(person_key);
+  if (!d || d.step !== 'talking') return false;
+  const on = new Date(at);
+  for (let left = 4; left > 0;) { on.setDate(on.getDate() + 1); if (on.getDay() % 6) left--; }
+  saveDeal(d.id, { step: 'list_sent', next_text: STEP.list, next_on: on.toLocaleDateString('sv-SE') });
+  return true;
 }
 /** one open deal per company: asked again, it is the same one */
 export function openDeal(company_key, person_key, { from = null, login = null, campaign_id = null } = {}) {

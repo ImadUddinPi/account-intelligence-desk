@@ -77,15 +77,16 @@ export async function openChat(c, text, { toast, reload, readerOffline = false }
   if (!text) return toast('Nothing to copy: the message is empty');
   const left = [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
   // the page may be hours old: the answer is worked out again before anything is copied or opened
-  const r = await queueFor({ key: c.key, ...(left.length ? {} : { text, ...draftOf(c, text) }) }, { toast, reload });
+  const r = await queueFor({ key: c.key, ...(left.length ? {} : { text, answer: !!c.answer, file: c.file ?? null, ...draftOf(c, text) }) }, { toast, reload });
   if (!r) return;
   const copied = await copy(text);
-  toast(!copied ? 'Could not copy: select the text and press Ctrl+C' : left.length ? `Copied, but fill in ${left.join(', ')} before you send it` : 'Copied. Pasting it into the chat for you...');
+  toast(!copied ? 'Could not copy: select the text and press Ctrl+C' : left.length ? `Copied, but fill in ${left.join(', ')} before you send it` : r.file ? 'Copied. Opening the chat, attaching the list, then the text goes in...' : 'Copied. Pasting it into the chat for you...', r.file ? { stay: true } : {});
   if (left.length) return;
   const d = await ended(r.id);
-  toast(d?.pasted ? `Pasted into the chat. Check it and send it.${readerOffline ? ' Then click Mark sent.' : ' The desk will see that it went out.'}`
+  toast(d?.pasted && r.file ? (d.attached ? 'The list is attached and the text is in the chat. Check both and press Send.' : `The text is in the chat, but the list is not attached: ${d.no_file ?? 'no answer'}. Save the spreadsheet and drag it into the chat.`)
+    : d?.pasted ? `Pasted into the chat. Check it and send it.${readerOffline ? ' Then click Mark sent.' : ' The desk will see that it went out.'}`
     : d?.waiting ? `Copied. The paste is queued: ${d.reason}.`
-    : d?.opened ? `Copied (${d.reason}). Press Ctrl+V in the chat and send it.` : `Not pasted: ${d?.reason ?? 'no answer'}`);
+    : d?.opened ? `Copied (${d.reason}). Press Ctrl+V in the chat and send it.${r.file ? ' The list is not attached yet.' : ''}` : `Not pasted: ${d?.reason ?? 'no answer'}`);
   reload();
 }
 /** only open their chat, to read it or answer by hand */

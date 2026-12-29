@@ -262,7 +262,7 @@ http://127.0.0.1:9340/desk/today. Design: `docs/design/campaign-system.md`. Code
 | --- | --- |
 | Today | Replies, first messages, follow-ups, deal steps due, and Decide. Keys: `j` and `k` move, `o` copies and opens the chat, `s` marks sent, `e` edits |
 | Campaigns | Audience, offer, steps, results, and the companies cold email also has |
-| Deals | One page per company after a positive reply. Key: `c` copies the whole conversation as text |
+| Deals | One page per company after a positive reply. Rest the mouse on the spreadsheet's card to look inside it across the whole window, Escape closes it. Keys: `c` copies the whole conversation as text, `v` looks inside the spreadsheet |
 | Companies | Every company with its one status, who is approached and in what order |
 | Signals | What happened lately, each with its source |
 | System | Logins, limits, logs, the morning preparation, and the switch between the new and the old pages |
@@ -284,6 +284,8 @@ http://127.0.0.1:9340/outreach (design: `docs/design/outreach-desk.md`, settings
 
 - **The day's queue**, top to bottom: replies to answer, accounts paused by a colleague's reply, overdue first messages, first messages, follow-ups, posts worth a comment. At most `queue.perDay` (12) messages a day; replies are never limited.
 - **Copy & open chat** asks the gate once more, then queues the paste for the login that holds the person: that login's browser opens the chat in a new tab and the text goes into its box. The text is copied only when that browser can take it. While a batch runs the paste waits for its next safe step. You press Send. **Open chat** does the same without a text. The contact then waits under "In a chat box" until the conversation reader sees it went out, or you click Mark sent; after 3 working days unseen it is due again.
+- **The list goes along (2026-12-29):** where a spreadsheet exists for their company, its card stands under the message with a tick, set by itself when the message says the list comes with it. Then the browser presses LinkedIn's own Attach button, hands it the file, waits until LinkedIn has taken it, and only then puts the text in, so the words are never there without the file. LinkedIn takes XLSX up to 20 MB. If it does not work the page says so and the text is there anyway. Nothing is sent. Once the message is seen in the conversation, the deal moves to List sent. Code: `src/outreach/attach.js`; the file is written to `data/outbox/`, the only folder a file is taken from.
+- **An answer is never held for its label:** what kind of reply it was can be said later. Do not contact, a closed company and the lock between logins still hold.
 - **Replies** stop everything to that person until you say what kind it is: Interested, Not now (with a date if they gave one), Away (with their return date), Talk to someone else (with the name), Wrong person, Do not contact. Colleagues at the account wait until you release them.
 - **Write from `/campaign`:** pick an account, read the message, hover an underlined phrase to see its source, approve, then Copy and open chat. You press Send in LinkedIn.
 - **Held for an unknown employer:** open their profile, then click "They work here" or "They don't". Organisers with another name go in `allocator.organisers` in `config/accounts.json`.

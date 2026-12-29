@@ -89,7 +89,7 @@ function main() {
     return side(x);
   }
   if (g === 'reply') {
-    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}${x.unlabelled ? labels(x) : ''}<h2 style="margin-top:24px">Your answer</h2>${!x.answered_at && waited(x) >= 24 ? '<p class="mu sm" style="margin:2px 0 0">They have waited more than a day. Answers within a day lead to far more meetings.</p>' : ''}${x.unlabelled ? '<p class="mu sm" style="margin:2px 0 0">Say first what kind of reply it is. Then the chat opens for the answer.</p>' : ''}${paper(x.key, x.answer, { reply: true, lint: d.lint, off: x.unlabelled })}${ifTheyAsk()}`;
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}${x.unlabelled ? labels(x) : ''}<h2 style="margin-top:24px">Your answer</h2>${!x.answered_at && waited(x) >= 24 ? '<p class="mu sm" style="margin:2px 0 0">They have waited more than a day. Answers within a day lead to far more meetings.</p>' : ''}${paper(x.key, x.answer, { reply: true, lint: d.lint, file: x.file })}${ifTheyAsk()}`;
     return side(x);
   }
   const m = message(at);
@@ -172,7 +172,7 @@ document.addEventListener('click', async (e) => {
     return l.asks === 'name' ? act(x.key, v ? 'referral' : l.act, v ? { name: v } : {}) : act(x.key, l.act, { until: v });
   }
   const key = b.dataset.key ?? x?.key;
-  if (x && !b.dataset.key && at.g !== 'deals' && (await onPaper(b, { key, name: x.name, m: message(at), reply: at.g === 'reply' || !!at.x.quiet, offline: d.reader?.offline, draw, load, act, chat: { next_step: at.g === 'reply' || x.quiet ? (x.step ?? 0) + 1 : x.next_step, why: x.why, account: x.account, role: x.role } }))) return;
+  if (x && !b.dataset.key && at.g !== 'deals' && (await onPaper(b, { key, name: x.name, m: message(at), reply: at.g === 'reply' || !!at.x.quiet, file: x.file ?? null, offline: d.reader?.offline, draw, load, act, chat: { next_step: at.g === 'reply' || x.quiet ? (x.step ?? 0) + 1 : x.next_step, why: x.why, account: x.account, role: x.role } }))) return;
   if (b.dataset.do) return act(key, b.dataset.do);
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'text') edits.set(current().x.key, e.target.value); });
