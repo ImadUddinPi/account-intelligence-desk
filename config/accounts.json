@@ -391,7 +391,11 @@
     "toHour": 20,
     "maxOpen": 8,
     "maxRounds": 25,
-    "firstReadRounds": 90
+    "firstReadRounds": 90,
+    "_wholeInbox": "The logins whose whole inbox is on the Chats page (docs/design/chats.md), also people the desk does not know. For any other login only the people it holds are shown.",
+    "wholeInbox": ["L1"],
+    "_lookout": "Replies within seconds (docs/design/lookout.md): a second tab parked on the inbox list, from .. to in this computer's time. Outside it, while paused or resting the tab is closed. reloadMinutes: the page is loaded anew after a random time between these two. The reading every everyMinutes goes on as a safety net.",
+    "lookout": { "enabled": true, "from": "08:00", "to": "24:00", "reloadMinutes": [45, 75] }
   },
   "personSignals": {
     "_about": "What people did lately, from stored posts and profiles (src/accounts/personsignals.js): postDays for a post, jobDays for a new job. Feeds the desk's 'why now', the order of invitations and the posts to comment on.",

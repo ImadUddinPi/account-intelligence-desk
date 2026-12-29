@@ -12,11 +12,13 @@ const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + 
 const camp = await fresh('campaigns/store.js');
 const { readCopy, copyPath, writeJson, slugOf } = await fresh('outreach/copyfile.js');
 const { STATUS } = await fresh('campaigns/status.js');
+const { fileOf } = await fresh('campaigns/facts.js');
+const { thread: read } = await fresh('campaigns/thread.js');
 const db = camp.db;
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
 /** the conversation with one person, as far as it was read */
-const thread = (row) => row.history.filter((e) => ['sent', 'replied', 'answered'].includes(e.kind)).map((e) => ({ by: e.kind === 'replied' ? 'them' : 'us', text: e.text, at: e.occurred_at ?? e.at })).filter((m) => m.text);
+const thread = (row) => read(row.history);
 /** when somebody answered their last words: by a click, or read in the conversation list. null: the last word is theirs */
 function answered(row) {
   const i = row.history.findLastIndex((e) => e.kind === 'replied');
@@ -110,7 +112,7 @@ export async function data({ login = null } = {}) {
     const done = answered(c);
     const open = !!c.reply_open;
     if (!open && c.account?.deal) continue; // the deal page has it now
-    const x = { ...shape(c), reply: last && { id: last.id, text: last.text, at: last.occurred_at ?? last.at, label: last.reply_class ?? null, suggested: parse(last.suggested) }, answered_at: done, unlabelled: open, answer: last ? camp.replyFor(last.id) : null, list: c.list ?? null };
+    const x = { ...shape(c), reply: last && { id: last.id, text: last.text, at: last.occurred_at ?? last.at, label: last.reply_class ?? null, suggested: parse(last.suggested) }, answered_at: done, unlabelled: open, answer: last ? camp.replyFor(last.id) : null, list: c.list ?? null, file: fileOf(c.account?.key ?? c.person.company_key ?? null) };
     if (!done || open) reply.push(x);
     if (done && camp.workingDays(done) >= w.config().quietDays) quiet.push(x);
   }

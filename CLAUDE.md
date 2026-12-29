@@ -24,7 +24,7 @@ Both would drive the same LinkedIn account and double the invitations and page v
 - No security or testing workstreams: no audits, hardening, test suites, QA phases. Fix obvious errors met in normal work, nothing more. Do not keep mentioning security or testing.
 - If something needs a restart or refresh, finish all preparation first, then stop and ask the user to do it.
 - Use unused ports, and reserve them in order.
-- LinkedIn: Edge stable, Default profile, over CDP, human-like pacing; never click Apply/Save/Follow/Dismiss/react/comment/join; never send messages (the user sends); no notes on invitations; never withdraw invitations automatically; NA/EU/AU only; do not bypass login, authenticator or CAPTCHA steps.
+- LinkedIn: Edge stable, Default profile, over CDP, human-like pacing; never click Apply/Save/Follow/Dismiss/react/comment/join; a message goes out only when the user presses Send for that one message on the desk, or asks for that one message in so many words (since 2026-12-29; nothing, no schedule and no batch, sends by itself); no notes on invitations; never withdraw invitations automatically; NA/EU/AU only; do not bypass login, authenticator or CAPTCHA steps.
 - Posts search and jobs search are off (`config/work.json`). Message wording is deferred until the user asks.
 - Facts, not assumptions: every claim needs a source or an "unverified" label.
 - Only public company and event names go to external services (Brave, Exa); never private data.

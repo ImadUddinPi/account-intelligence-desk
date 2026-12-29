@@ -9,6 +9,7 @@ const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + 
 const camp = await fresh('campaigns/store.js');
 const { STATUS } = await fresh('campaigns/status.js');
 const { listOf, sampleOf } = await fresh('campaigns/facts.js');
+const { thread } = await fresh('campaigns/thread.js');
 const { readCopy, slugOf } = await fresh('outreach/copyfile.js');
 const db = camp.db;
 const ladder = async () => (await fresh('accounts/ladder.js')).compute({ include: 'all' });
@@ -123,21 +124,22 @@ export async function campaigns() {
   }
   const L = await fresh('logins.js');
   // the owner's tripwires (docs/design/campaign-system.md "Goal")
-  const people = { written: wrote.size, answered: said.size, lists: db.prepare(`SELECT count(DISTINCT deal_id) n FROM deal_log WHERE kind = 'step' AND text = 'List sent'`).get().n };
+  const people = { written: wrote.size, answered: said.size, lists: db.prepare(`SELECT count(*) n FROM deals WHERE step IN ('list_sent', 'offer_made')`).get().n };
   return { campaigns: [...by.values()], uncovered: none.length, people, ways: { ...camp.ways(), enough: camp.ENOUGH, winner: camp.winner() }, status: STATUS, logins: L.all().map((l) => ({ id: l.id, label: l.label })) };
 }
 
 const who = (key) => key && db.prepare('SELECT person_key, name, headline, profile_url, location FROM people WHERE person_key = ?').get(key);
 export async function deals() {
   const names = new Map((await ladder()).accounts.map((a) => [a.company_key, a]));
-  return { steps: camp.DEAL_STEPS, outcomes: camp.OUTCOMES, deals: camp.deals().map((d) => ({ ...d, company: names.get(d.company_key)?.name ?? d.company_key, person: who(d.person_key)?.name ?? null, event: names.get(d.company_key)?.next_event ?? null, last: db.prepare('SELECT at, kind, text FROM deal_log WHERE deal_id = ? ORDER BY id DESC LIMIT 1').get(d.id) ?? null })) };
+  const said = db.prepare(`SELECT reply_class label, COALESCE(occurred_at, at) at FROM outreach_events WHERE person_key = ? AND kind = 'replied' ORDER BY id DESC LIMIT 1`); // the flag of their last reply
+  return { steps: camp.DEAL_STEPS, outcomes: camp.OUTCOMES, deals: camp.deals().map((d) => ({ ...d, company: names.get(d.company_key)?.name ?? d.company_key, person: who(d.person_key)?.name ?? null, said: (d.person_key && said.get(d.person_key)) || null, event: names.get(d.company_key)?.next_event ?? null, last: db.prepare('SELECT at, kind, text FROM deal_log WHERE deal_id = ? ORDER BY id DESC LIMIT 1').get(d.id) ?? null })) };
 }
 /** one deal with everything needed to go deep: the conversation, the company, what was sent, the drafted answer */
 export async function dealPage(id) {
   const d = camp.deal(id);
   if (!d) return null;
   const c = await one(d.company_key);
-  const conv = d.person_key ? db.prepare(`SELECT id, kind, text, coalesce(occurred_at, at) at, suggested FROM outreach_events WHERE person_key = ? AND (kind IN ('sent', 'replied') OR (kind = 'answered' AND text IS NOT NULL)) ORDER BY id`).all(d.person_key).map((e) => ({ id: e.id, by: e.kind === 'replied' ? 'them' : 'us', text: e.text, at: e.at })) : [];
+  const conv = d.person_key ? thread(db.prepare(`SELECT id, kind, text, at, occurred_at, occurred_precision, reply_class, suggested FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'replied', 'answered') ORDER BY id`).all(d.person_key)) : []; // timed: the hour is known, not only the day
   const last = conv.filter((e) => e.by === 'them').at(-1);
   const copy = readCopy(slugOf(d.company_key));
   const first = String(who(d.person_key)?.name ?? '').split(' ')[0];

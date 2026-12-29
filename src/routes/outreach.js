@@ -35,12 +35,14 @@ export async function handle({ req, res, url, sendJson }) {
     const d = await (await fresh('outreach/store.js')).list({ login: view });
     return sendJson(200, { ...d, contacts: d.contacts.filter((c) => !c.elsewhere) });
   }
-  // "Copy & open chat" and "Open chat": queued for the login that holds the person (src/outreach/paste.js; never sends)
+  // "Copy & open chat" and "Open chat": queued for the login that holds the person (src/outreach/paste.js). With `send` it is
+  // sent: only the Send button of Today and the deal page asks for that, one message at a time
   if (url.pathname === '/api/outreach/fill' && req.method === 'POST') {
     const b = await readBody(req);
     return sendJson(200, await (await fresh('outreach/paste.js')).ask({ ...b, key: String(b.key ?? ''), text: b.text ? String(b.text) : null, login: b.login || null }).catch((e) => ({ queued: false, reason: e.message })));
   }
   if (url.pathname === '/api/outreach/paste') return sendJson(200, await (await fresh('outreach/paste.js')).wait(Number(url.searchParams.get('id'))));
+  if (url.pathname === '/api/outreach/stop' && req.method === 'POST') return sendJson(200, (await fresh('outreach/paste.js')).stop(Number((await readBody(req)).id)));
   // may this person be written to now, by this login?
   if (url.pathname === '/api/outreach/gate') {
     const { hold, confirm } = await (await fresh('outreach/store.js')).gateFor(url.searchParams.get('key') ?? '', view);

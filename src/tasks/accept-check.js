@@ -111,6 +111,7 @@ export default async ({ page, h, log, args = {} }) => {
 
   // verdicts
   const now = new Date().toISOString();
+  const neverOut = (key) => { const q = ps.db.prepare('SELECT error, last_on_sent FROM connect_queue WHERE person_key = ?').get(key); return !q?.last_on_sent && ps.inv.UNSEEN.test(q?.error ?? ''); };
   const tally = { accepted: 0, pending: 0, not_accepted: 0, not_sent: 0, unknown: 0 };
   for (const r of due) {
     if (!keys.has(r.person_key)) continue;
@@ -125,6 +126,10 @@ export default async ({ page, h, log, args = {} }) => {
       ps.db.prepare(`UPDATE connect_queue SET state = 'sent' WHERE person_key = ?`).run(r.person_key);
       ps.inv.logSent(ps.db, r.person_key);
       st = 'sent';
+    } else if (pv === 'not_accepted' && neverOut(r.person_key)) { // nobody saw it go out and Connect is still there: they were never asked
+      ps.db.prepare(`UPDATE connect_queue SET state = 'failed', error = 'never went out: Connect is still offered on their profile' WHERE person_key = ?`).run(r.person_key);
+      ps.inv.voidSent(ps.db, login, r.person_key, 'Connect is still offered on their profile');
+      st = 'queued';
     } else if (pv === 'not_accepted') {
       ps.db.prepare(`UPDATE connect_queue SET state = 'closed', closed_at = coalesce(closed_at, ?) WHERE person_key = ?`).run(now, r.person_key);
       ps.inv.logSent(ps.db, r.person_key);

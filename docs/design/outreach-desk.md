@@ -21,8 +21,9 @@ same contact record.
 
 ## Principles
 
-- **A person sends every message.** The desk drafts, you edit, it copies the text and opens the LinkedIn chat, you
-  press Send. The system never types into LinkedIn messaging.
+- **A person sends every message.** The desk drafts, you edit, you press Send. Since 2026-12-29 that one press on Today
+  or a deal page is enough: the browser of the login that holds the person sends it (`src/outreach/send.js`). No message
+  goes out without that press.
 - **One record per contact, many channels.** `outreach` holds the contact's stage, and `outreach_events` is an
   append-only log of what happened (drafted, sent, replied, ...), with channel, step and variant. Email later adds
   events with `channel = 'email'`. Nothing else changes.

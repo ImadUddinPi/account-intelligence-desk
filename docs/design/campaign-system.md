@@ -91,6 +91,7 @@ The system suggests one and the owner confirms with a click.
 | Page | What it is for |
 | --- | --- |
 | Today | Replies, first messages, follow-ups due, deal steps due, and Decide |
+| Chats | Every LinkedIn chat, on the desk or not, with the answer under it ([chats.md](chats.md)) |
 | Campaigns | Audience, offer, steps and results |
 | Deals | Companies in real conversation |
 | Companies | Replaces Accounts, Companies and People |

@@ -124,7 +124,7 @@ Pause or resume everything from the dashboard, or `node scripts/pause.js on|off`
 
 ## Principles
 
-1. **A person sends every message.** The system prepares; it never writes to a contact.
+1. **A person sends every message.** The system prepares it, and it goes out only when a person presses Send for that one message. Nothing is ever sent by a schedule or in a batch.
 2. **Respect the platform and the people on it.** Human pacing, hard caps, no notes in invitations, nothing withdrawn automatically, authentication and CAPTCHAs are never bypassed.
 3. **Show the evidence.** Source or *unverified*; never a guess dressed as a fact.
 4. **Spend deliberately.** Credits and allowances are counted, paced and reported before and after.

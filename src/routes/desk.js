@@ -1,4 +1,4 @@
-// Routes: the six pages of the campaign system (docs/design/campaign-system.md): /desk/today, campaigns, deals, companies,
+// Routes: the pages of the campaign system (docs/design/campaign-system.md): /desk/today, chats, campaigns, deals, companies,
 // signals and system, with their data under /api/desk/. The pages are in src/desk/. Nothing here sends a message.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { root } from '../settings.js';
 import { fresh, readBody } from './util.js';
 import { unchanged } from './etag.js';
 
-const PAGES = ['today', 'campaigns', 'deals', 'companies', 'signals'];
+const PAGES = ['today', 'chats', 'campaigns', 'deals', 'companies', 'signals'];
 const TYPES = { css: 'text/css', js: 'text/javascript', html: 'text/html' };
 /** have the new pages taken over? (data/desk.json { "on": true }; the old ones stay reachable at their addresses for a while) */
 export const switched = () => { try { return !!JSON.parse(readFileSync(path.join(root, 'data', 'desk.json'), 'utf8')).on; } catch { return false; } };
@@ -49,6 +49,7 @@ export async function handle({ req, res, url, sendJson }) {
 
   // ---- today
   if (p === '/api/desk/today') return sendJson(200, await (await fresh('campaigns/today.js')).data({ login: view }));
+  if (p === '/api/desk/pulse') return sendJson(200, (await fresh('inbox/pulse.js')).since(url.searchParams.get('since'), view));
   if (p === '/api/desk/count') return sendJson(200, await (await fresh('campaigns/today.js')).count({ login: view }));
   if (p === '/api/desk/decide' && req.method === 'POST') return say(await (await fresh('campaigns/today.js')).decide({ ...(await readBody(req)), login: view }));
   if (p === '/api/desk/again' && req.method === 'POST') { // a question that was set aside is asked again
@@ -82,6 +83,15 @@ export async function handle({ req, res, url, sendJson }) {
   if (p === '/api/desk/morning' && req.method === 'POST') { start([]); return sendJson(202, { ok: true }); }
   if (p === '/api/desk/morning') return sendJson(200, { last: (await fresh('campaigns/today.js')).lastRun(), runs: (await fresh('ai.js')).runs(7), config: (await fresh('campaigns/writer.js')).config(), on: switched() });
 
+  // ---- chats: every one in the inbox, one of them, and reading it (or the list) on LinkedIn
+  if (p === '/api/desk/chats') return sendJson(200, await (await fresh('inbox/chats.js')).list({ login: view }));
+  if (p === '/api/desk/chat') {
+    const m = await fresh('inbox/chats.js');
+    if (req.method === 'POST') { const b = await readBody(req); return say(b.all ? await m.all(view) : await m.read(String(b.id ?? ''))); }
+    const key = url.searchParams.get('key');
+    const c = await m.one(key ? m.idFor(key) : url.searchParams.get('id'));
+    return c ? sendJson(200, c) : sendJson(404, { error: 'no such chat' });
+  }
   // ---- companies
   if (p === '/api/desk/companies') {
     if (await unchanged(req, res, url)) return true;
@@ -146,14 +156,32 @@ export async function handle({ req, res, url, sendJson }) {
   if (p === '/api/desk/sample') {
     const m = await fresh('campaigns/sample.js');
     const key = String(url.searchParams.get('key') ?? '');
-    return sendJson(200, { sample: m.sampleOf(key), state: m.stateOf(key) });
+    return sendJson(200, { sample: m.sampleOf(key), state: m.stateOf(key), enrich: (await fresh('enrich/run.js')).status(key), file: (await fresh('campaigns/facts.js')).fileOf(key) });
+  }
+  // the same sheets as in the file, for the look inside it
+  if (p === '/api/desk/sheet') {
+    const key = String(url.searchParams.get('key') ?? '');
+    const f = (await fresh('campaigns/facts.js')).fileOf(key);
+    if (!f) return sendJson(404, { error: 'no list is built for this company' });
+    return sendJson(200, { ...f, sheets: (await fresh('campaigns/sample.js')).sheets((await fresh('outreach/copyfile.js')).slugOf(key)) });
+  }
+  // ---- enriching that list: how far it is and what it can use, start, stop, take back, what their file shows, the Blitz key
+  if (p === '/api/desk/enrich') {
+    const m = await fresh('enrich/run.js');
+    if (req.method !== 'POST') { const key = String(url.searchParams.get('key') ?? ''); return sendJson(200, { state: m.status(key), about: m.about(key), ...(url.searchParams.get('only') === 'state' ? {} : { sources: await m.sources() }) }); }
+    const b = await readBody(req);
+    if (!/^company\/[\w&.%-]+$/.test(b.key ?? '')) return sendJson(400, { ok: false, error: 'which company is it for?' });
+    if (b.blitz !== undefined) return say(await (await fresh('enrich/blitz.js')).setKey(b.blitz));
+    return say(b.stop ? m.stop(b.key) : b.back ? m.takeBack(b.key) : b.theirs ? m.shows(b.key, b.theirs) : await m.start(b.key, b.options));
   }
   if (p === '/desk/sample.xlsx') {
     const key = url.searchParams.get('key');
     const slug = key ? (await fresh('outreach/copyfile.js')).slugOf(key) : String(url.searchParams.get('slug') ?? '').replace(/[^a-z0-9-]+/gi, '');
     if (!existsSync(path.join(root, 'data', 'assets', `${slug}.sample.json`))) return sendJson(404, { error: 'no sample is built for this company' });
-    const file = (await fresh('campaigns/sample.js')).sheet(slug);
-    res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="companies-for-${slug}.xlsx"`, 'cache-control': 'no-store' });
+    const all = url.searchParams.get('all') === '1'; // the owner's own copy, with everything that was found
+    const file = (await fresh('campaigns/sample.js')).sheet(slug, { all });
+    const name = `${all ? 'Everything, ' : ''}${(key && (await fresh('campaigns/facts.js')).fileOf(key)?.name) || `companies-for-${slug}.xlsx`}`;
+    res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="${all ? 'everything' : 'companies'}-for-${slug}.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`, 'cache-control': 'no-store' });
     res.end(file);
     return true;
   }

@@ -22,14 +22,42 @@ export const inDays = (n) => { const d = new Date(Date.now() + n * DAY); while (
 
 let bar = null;
 let timer = 0;
-export function toast(text, { undo = null } = {}) {
+/** stay: until the next one, for something that takes a while */
+export function toast(text, { undo = null, stay = false, go = null } = {}) {
   bar ??= document.body.appendChild(Object.assign(document.createElement('div'), { className: 'toast', hidden: true }));
   bar.setAttribute('role', 'status');
-  bar.innerHTML = `<span>${esc(text)}</span>${undo ? '<button type="button">Undo</button>' : ''}`;
+  bar.innerHTML = `<span>${esc(text)}</span>${undo ? '<button type="button">Undo</button>' : ''}${go ? `<a href="${esc(go.url)}">${esc(go.text)}</a>` : ''}`;
   bar.hidden = false;
+  try { bar.popover = 'manual'; bar.hidePopover(); } catch {} // shown anew, it stands above an open dialog too
+  try { bar.showPopover(); } catch {}
   if (undo) bar.querySelector('button').onclick = () => { bar.hidden = true; undo(); };
   clearTimeout(timer);
-  timer = setTimeout(() => (bar.hidden = true), undo ? 9000 : 5000);
+  timer = setTimeout(() => (bar.hidden = true), stay ? 100000 : undo || text.length > 90 ? 9000 : 5000);
+}
+
+// ---- a new reply shows on every open desk page within seconds (src/inbox/lookout.js writes it down, src/inbox/pulse.js tells it)
+let pulse = null; // the last thing this page knows of
+let inbox = null; // and how the chats stood
+export const live = { ok: false, text: '' };
+async function beat() {
+  const r = await fetch(forLogin(`/api/desk/pulse${pulse == null ? '' : `?since=${pulse}`}`), { cache: 'no-store' }).then((x) => x.json()).catch(() => null);
+  if (!r?.last && r?.last !== 0) return;
+  const first = pulse == null;
+  pulse = r.last;
+  Object.assign(live, r.watch);
+  for (const el of document.querySelectorAll('[data-live]')) showLive(el);
+  if (!first && inbox !== r.chats) dispatchEvent(new Event('desk:chats'));
+  inbox = r.chats;
+  if (first || !r.news.length) return;
+  const n = r.news.at(-1);
+  toast(`${n.name} wrote: ${n.text.replace(/\s+/g, ' ').slice(0, 140)}${n.text.length > 140 ? '...' : ''}`, { stay: true, go: { text: 'Open', url: forLogin(n.deal ? `/desk/deals?id=${n.deal}` : `/desk/chats?key=${encodeURIComponent(n.key)}`) } });
+  dispatchEvent(new CustomEvent('desk:news', { detail: r.news }));
+}
+export const showLive = (el) => { el.className = `live ${live.ok ? 'on' : ''}`; el.textContent = live.ok ? 'Live' : live.text ? 'Not live' : ''; el.title = live.text; };
+if (location.pathname.startsWith('/desk/')) {
+  beat();
+  setInterval(() => !document.hidden && beat(), 4000);
+  document.addEventListener('visibilitychange', () => !document.hidden && beat());
 }
 
 const STOPS = ['not_started', 'invited', 'accepted', 'messaged', 'replied', 'deal'];

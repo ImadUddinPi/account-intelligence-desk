@@ -68,3 +68,18 @@ Clay steps drive a tab in the same browser. For anything that clicks (the write 
 - **Spend:** the user asked for Clay credits for the whole workflow. Qualifier 1 on 100 rows: `ccb run nbe --rows 100 --engine clay --yes` (note `--engine clay`: the generated campaign file says `engine = gateway`, and `ccb run` waits only about 25 s, so poll the table afterwards). Qualifier 2 ran through `step_run_records.py` on field `f_0tpb13ppJMksdu72A9e`. Credits 183 before, 164 after (about 19 for 200 cell runs, roughly 0.1 per row; the "credits spent" printed by the run is a reservation and over-reports).
 - **Result:** Q1 81 yes, 16 unknown, 3 not run; Q2 5 yes, 92 unknown, 3 not run; people at the 5 companies. The sample is 67 of 81 IT or software and has no bank, lender, insurer or law firm; one search per NBE category is the better design.
 - **Ledger oddity:** `ccb ledger` also shows Clay-credit runs on 2026-11-28 for a "loomhire" campaign that were not ours.
+
+## Clay's upgraded search, read through the broker (2026-12-29)
+Some workspaces answer the old create-table call (`sources/create-cpj-table`) with 403, "Legacy search is no longer available". The search page there uses a query language instead, and one call gives up to 250 companies without making a table, at 0 credits:
+
+- `POST /v3/workspaces/<ws>/search-preview {"provider":"clay","entityType":"companies"}` makes a draft search and gives its id (`sscp_...`).
+- `POST /v3/workspaces/<ws>/search-dsl/query {"query":"...","selectMode":"preview","userQueryHasLimit":false,"searchSourceConfigurationPreviewId":"sscp_..."}` answers `rows`: name, description, industry, size, type, location, country, linkedin_url. No website.
+- The query: `select from companies where locations.count(is_headquarters = true and country_name in ("Nigeria")) >= 1 and industry in ("Telecommunications") and company_size in ("51-200") and description contains ("mobile money", "payments") limit 250`. `= 0` instead of `>= 1` leaves countries out. A wrong field or country is answered with the list of right ones.
+- A job sees only the system's own tab (`src/broker.js`), so it goes to app.clay.com in that tab, calls the API from the page, and leaves the tab on `about:blank`: no LinkedIn page is opened for it, and every LinkedIn task opens its own first page.
+- Delete: `DELETE /v3/workspaces/<ws>/resources/ {"tableIds":[],"workbookIds":[],"folderIds":["f_..."],"workflowIds":[],"isPermanentDelete":false}` moves to the trash for 30 days; the same call with the workbook's id and `true` removes it. Only ids we made and wrote down.
+
+### People, the same way (2026-12-29)
+- `{"provider":"clay","entityType":"people"}` for the draft, then `select from people where experiences.count(is_current = true and job_title contains ("Marketing") and company.domain in ("example.com")) >= 1 and location_country in ("Nigeria") limit 40`. `company_name contains ("Example")` finds companies whose address Clay holds differently; check the employer that comes back. Rows: name, title, employer, start, place, LinkedIn page, followers. 0 credits.
+- One question is cut off at its limit, most followed first, so a big company needs several narrow ones: marketing or events with the region in the title, leaders in the region, anybody deciding in the country.
+- Then: scored in code (role, region, seniority, current job), the best ten per company read by a model, and all choices read by eye. The eye found ten better ones, mostly group heads who live outside the region.
+- On a list the person goes into `contact` (`name`, `role`, `why`, `url`, `place`, `since`, `seen_on`); the spreadsheet and the deal page show it.

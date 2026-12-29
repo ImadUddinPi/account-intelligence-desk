@@ -15,6 +15,7 @@ import * as logins from '../logins.js';
 
 const store = await import(pathToFileURL(path.join(root, 'src', 'outreach', 'store.js')).href + `?t=${codeStamp()}`);
 const { db, inv, owner, threadKey } = await import(pathToFileURL(path.join(root, 'src', 'people-store.js')).href + `?t=${codeStamp()}`);
+const chats = await import(pathToFileURL(path.join(root, 'src', 'inbox', 'chats.js')).href + `?t=${codeStamp()}`);
 const DAY = 86400000;
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const row = (key) => db.prepare('SELECT * FROM outreach WHERE person_key = ?').get(key);
@@ -96,6 +97,39 @@ const recordedByOwner = (key, item) => {
   return sameText(item.snippet, s.text) || (s.source === 'click' && item.at && Math.abs(new Date(item.at) - new Date(s.occurred_at ?? s.at)) < DAY);
 };
 
+/** what was saved of a conversation, by the name in the list; `same` when the list still says the same */
+export function saved(login, item) {
+  const r = db.prepare('SELECT * FROM login_conversations WHERE login = ? AND thread_key = ?').get(login, threadKey(item.name));
+  return { row: r ?? null, same: !!r && r.last_by === item.by && (r.snippet != null ? r.snippet === item.snippet : !!item.at && r.last_at?.slice(0, 10) === item.at.slice(0, 10)) };
+}
+/** their messages the desk knows since our last word */
+const sinceUs = (key) => { const l = db.prepare(`SELECT kind FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied') ORDER BY id DESC LIMIT 40`).all(key); const n = l.findIndex((e) => e.kind !== 'replied'); return n < 0 ? l.length : n; };
+/** One row of the inbox list that says something new, seen by the lookout (src/inbox/lookout.js). The list holds the whole last
+ *  message, so it is written down from there and the conversation stays unopened and unread. watched: it changed under our
+ *  eyes, so no message in between was missed. Returns { what, reply? } or { open: true } when the list cannot tell all of it. */
+export function live(key, item, { watched = false } = {}) {
+  const o = row(key);
+  if (!o) return { what: 'not on the desk' };
+  if (!keeps(key, item.login)) return note(item, key), { what: 'held by another login' };
+  if (item.by === 'note') return note(item, key, 'name', true), { what: 'a reaction, not a message' };
+  const talking = ['replied', 'meeting', 'client'].includes(o.stage);
+  if (item.by === 'me') {
+    if (needsOpening(key, item) === 'preview') return { what: settle(key, item) };
+    if (/^you (?:sent|shared) /i.test(item.snippet)) return { open: true }; // a file: its name stands only in the conversation
+    if (talking && !paste(key)) {
+      const r = store.recordAnswer(key, { login: item.login, text: item.snippet, occurred_at: item.at, precision: item.precision });
+      return note(item, key, 'name', true), { what: r.already ? 'already recorded' : 'answered by you' };
+    }
+    return { what: settle(key, item, { messages: [{ by: 'me', text: item.snippet, at: item.at, precision: item.precision }] }) };
+  }
+  // more unread ones than the desk knows: those before the last are read in the conversation, all together and in their order
+  const known_ = sinceUs(key);
+  if (item.count != null ? item.count > known_ + 1 : !watched) return { open: true };
+  const r = store.recordReply(key, { login: item.login, text: item.snippet, occurred_at: item.at, precision: item.precision, source: 'detected', confidence: 'read in the inbox list' });
+  note(item, key, 'name', true);
+  return r.ok && !r.already ? { what: 'reply', reply: { key, name: item.name, text: item.snippet } } : { what: 'already recorded' };
+}
+
 /** nothing new · settled from the preview · or the conversation must be opened */
 export function needsOpening(key, item, { baseline = false } = {}) {
   if (unchanged(known(key, item.login), item) || item.by === 'note') return 'nothing';
@@ -108,16 +142,19 @@ export function needsOpening(key, item, { baseline = false } = {}) {
   return 'open'; // the owner wrote something we know nothing about: did they answer a reply, or write by hand?
 }
 
-/** keep what the list shows of one conversation. The preview text only for a person this login holds. */
+/** keep what the list shows of one conversation. The preview text only for a person this login holds, or where the owner wants the
+ *  whole inbox on the desk (config/accounts.json conversations.wholeInbox) */
 export function note(item, key, matched = key ? 'name' : null, settled = false) {
   const login = logins.must(item.login, 'a conversation');
   const now = new Date().toISOString();
   const mine = item.by === 'me' ? 1 : 0;
   const theirs = item.by === 'them' ? 1 : 0;
+  const shown = chats.whole(login) || (key && holder(key) === login);
+  if (shown) chats.heard(item);
   db.prepare(`INSERT INTO login_conversations (login, thread_key, person_key, name, last_by, last_at, precision, snippet, unread, seen_at, settled, wrote, they_wrote, matched) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(login, thread_key) DO UPDATE SET person_key = coalesce(excluded.person_key, person_key), name = excluded.name, last_by = excluded.last_by, last_at = excluded.last_at, precision = excluded.precision, snippet = excluded.snippet, unread = excluded.unread, seen_at = excluded.seen_at,
       settled = excluded.settled, wrote = max(coalesce(wrote, 0), excluded.wrote), they_wrote = max(coalesce(they_wrote, 0), excluded.they_wrote), matched = CASE WHEN matched = 'person' OR excluded.matched IS NULL THEN matched ELSE excluded.matched END`).run(
-    login, threadKey(item.name), key, item.name, item.by, item.at, item.precision, key && holder(key) === login ? item.snippet : null, item.unread ? 1 : 0, now, settled ? 1 : 0, mine, theirs, matched);
+    login, threadKey(item.name), key, item.name, item.by, item.at, item.precision, shown ? item.snippet : null, item.unread ? 1 : 0, now, settled ? 1 : 0, mine, theirs, matched);
   if (key) db.prepare(`INSERT INTO person_login (login, person_key, talk_by, talk_at, wrote, they_wrote) VALUES (?,?,?,?,?,?)
     ON CONFLICT(login, person_key) DO UPDATE SET talk_by = excluded.talk_by, talk_at = excluded.talk_at, wrote = max(wrote, excluded.wrote), they_wrote = max(they_wrote, excluded.they_wrote)`).run(login, key, item.by, item.at ?? now, mine, theirs);
   touched.add(key);
@@ -154,23 +191,32 @@ export function settle(key, item, { messages = null, baseline = false } = {}) {
     // they answered something the owner wrote by hand: that message comes first
     const mine = fresh.find((m) => m.by === 'me');
     if (mine && !p && o.step === 0) manual(mine, 'read in the conversation');
-    const theirs = fresh.filter((m) => m.by === 'them').map((m) => m.text).filter(Boolean);
+    // only what is new: they may have written more than once since our last words
+    const all = fresh.filter((m) => m.by === 'them' && m.text);
+    const unread = all.filter((m) => m.precision !== 'time' || !store.hasReply(key, m.at));
+    const theirs = (unread.length ? unread : all).map((m) => m.text);
     store.recordReply(key, { login, text: (theirs.length ? theirs.slice(-6).join('\n') : item.snippet) || null, occurred_at: at, precision: item.precision, source: 'detected', confidence: messages ? 'read in the conversation' : 'preview line only' });
     return done('reply');
   }
   // the owner wrote last
   if (p && (sameText(item.snippet, p.text) || messages?.some((m) => m.by === 'me' && sameText(m.text.slice(0, 60), p.text)))) {
-    store.recordSent(key, { ...p, login, source: 'detected', occurred_at: new Date(at) < new Date(p.at) ? p.at : at, precision: item.precision });
+    // when it stands in the conversation with its hour, that is when it went out: it may have been sent by hand before this paste
+    const own = messages?.findLast((m) => m.by === 'me' && m.precision === 'time' && m.at && sameText(m.text.slice(0, 60), p.text));
+    store.recordSent(key, { ...p, login, source: 'detected', occurred_at: own?.at ?? (new Date(at) < new Date(p.at) ? p.at : at), precision: own ? 'time' : item.precision });
     return done('sent');
   }
   if (!messages && recordedByOwner(key, item)) return done('already recorded');
   if (!messages) return done('not settled: the conversation has not been read', false);
   const theirs = fresh.filter((m) => m.by === 'them').map((m) => m.text).filter(Boolean);
   if (theirs.length) {
-    if (p) store.recordSent(key, { ...p, login, source: 'inferred', confidence: 'they replied after it was pasted', occurred_at: p.at, precision: 'day' });
-    const r = store.recordReply(key, { login, text: theirs.slice(-6).join('\n'), occurred_at: fresh.filter((m) => m.by === 'them').at(-1).at ?? at, precision: 'day', source: 'detected', confidence: 'the owner has answered it already' });
+    const theirLast = fresh.filter((m) => m.by === 'them').at(-1);
+    if (p && theirLast.at && new Date(p.at) < new Date(theirLast.at)) store.recordSent(key, { ...p, login, source: 'inferred', confidence: 'they replied after it was pasted', occurred_at: p.at, precision: 'day' });
+    // the same reply read once more, perhaps with a file named that was not seen before, is no new one
+    const r = store.hasReply(key, theirLast.at) ? { already: true } : store.recordReply(key, { login, text: theirs.slice(-6).join('\n'), occurred_at: theirLast.at ?? at, precision: 'day', source: 'detected', confidence: 'the owner has answered it already' });
+    const last = fresh.at(-1);
+    const a = last?.by === 'me' ? store.recordAnswer(key, { login, text: last.text, occurred_at: last.at ?? at, precision: last.precision ?? item.precision, file: last.file ?? (/attachment/i.test(item.snippet) ? 'a file' : null) }) : { already: true };
     if (!r.already) return done('reply, already answered by you');
-    return done('nothing new');
+    return done(a.already ? 'nothing new' : 'answered by you');
   }
   const mine = fresh.filter((m) => m.by === 'me').at(-1);
   if (p && mine) { // the pasted text, changed before it was sent
