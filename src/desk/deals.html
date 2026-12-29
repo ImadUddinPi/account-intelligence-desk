@@ -75,6 +75,8 @@ function main() {
 }
 /** the list we promised: what is in it, ready to save, or a button that builds it */
 let sm = null; // { sample, state } of the open deal
+/** the person to write to at a company on the list */
+const person = (r) => (r.contact ? `. Write to: ${r.contact.url ? `<a href="${esc(r.contact.url)}" target="_blank" rel="noopener">${esc(r.contact.name)}</a>` : esc(r.contact.name)}, ${esc(r.contact.role)}` : '');
 function toSend(c) {
   const { sample: s, state } = sm ?? {};
   const busy = state?.state === 'building';
@@ -82,8 +84,8 @@ function toSend(c) {
   const why = state?.state === 'failed' ? `<p class="note bad">It could not be built: ${esc(state.why ?? '')}</p>` : '';
   if (!s) return `<div class="block"><h2>The list to send</h2><p class="mu" style="margin:4px 0 0;max-width:70ch">Companies that fit their show, each with a reason it has now, who usually decides and the first line we'd send.${c?.list ? ` So far there is a plain list: <a href="/outreach/list?slug=${esc(c.list.slug)}" target="_blank" rel="noopener">${plural(c.list.n, 'company', 'companies')} seen at ${esc(c.list.rivals.join(' and '))}</a>.` : ''}</p>${why}${again}</div>`;
   return `<div class="block"><h2>The list to send</h2><p style="margin:4px 0 0">${plural(s.n, 'company', 'companies')} for ${esc(s.show)}, built ${when(s.built_at)}${s.old ? '. <span class="warn">The reasons are more than 45 days old: build it again before you send it</span>' : ''}</p>${why}
-    <ol class="five">${s.top.map((r) => `<li><b>${esc(r.name)}</b> <span class="mu">${esc(r.sells)}</span><p>${esc(r.why)} ${outside(r.reason.url)}</p><p class="line">${esc(r.first_line)}</p><p class="mu sm">Usually decides: ${esc(r.ask_for)}</p></li>`).join('')}</ol>
-    ${s.rest.length ? `<details><summary>The other ${s.rest.length}</summary><ul class="list">${s.rest.map((r) => `<li>${esc(r.name)}${r.sells ? ` <span class="mu">${esc(r.sells)}</span>` : ''}${r.reason ? `<div class="sm">${esc(r.reason.says)} ${outside(r.reason.url)}</div>` : ''}</li>`).join('')}</ul></details>` : ''}
+    <ol class="five">${s.top.map((r) => `<li><b>${esc(r.name)}</b> <span class="mu">${esc(r.sells)}</span><p>${esc(r.why)} ${outside(r.reason.url)}</p><p class="line">${esc(r.first_line)}</p><p class="mu sm">Usually decides: ${esc(r.ask_for)}${person(r)}</p></li>`).join('')}</ol>
+    ${s.rest.length ? `<details><summary>The other ${s.rest.length}</summary><ul class="list">${s.rest.map((r) => `<li>${esc(r.name)}${r.sells ? ` <span class="mu">${esc(r.sells)}</span>` : ''}${r.reason ? `<div class="sm">${esc(r.reason.says)} ${outside(r.reason.url)}</div>` : ''}${r.contact ? `<div class="sm">${person(r).replace(/^\. /, '')}</div>` : ''}</li>`).join('')}</ul></details>` : ''}
     <div class="act" style="margin-top:12px"><a class="b main" href="/desk/sample.xlsx?slug=${esc(s.slug)}" download>Save as a spreadsheet</a><button class="b" data-listsent>I sent the list</button></div>${again}</div>`;
 }
 let poll = 0;

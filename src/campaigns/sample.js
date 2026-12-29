@@ -236,11 +236,14 @@ export function sheet(slug) {
   const from = (r) => (r.reason ? { text: r.reason.on ? nice(r.reason.on) : 'open', url: r.reason.url } : r.seen_at[0] ? { text: 'open', url: r.seen_at[0].url } : r.website ? { text: 'open', url: r.website } : '');
   const seen = [...s.top, ...s.rest].filter((r) => r.seen_at.length).length;
   const anySeen = seen > 0;
-  const note = `${s.n} companies for ${s.show}, put together on ${nice(s.built_at)} from public pages. ${s.rivals.length ? `${seen < s.n ? `${seen} of them were seen` : 'Seen'} at ${s.rivals.join(', ').replace(/, ([^,]*)$/, ' and $1')}. ` : ''}If any are already talking to you, skip them.`;
+  // a named person per company (`contact`: name, role, why, url), where one was looked for
+  const named = [...s.top, ...s.rest].filter((r) => r.contact);
+  const who = (r) => (r.contact ? (r.contact.url ? { text: r.contact.name, url: r.contact.url } : r.contact.name) : '');
+  const note = `${s.n} companies for ${s.show}, put together on ${nice(s.built_at)} from public pages. ${s.rivals.length ? `${seen < s.n ? `${seen} of them were seen` : 'Seen'} at ${s.rivals.join(', ').replace(/, ([^,]*)$/, ' and $1')}. ` : ''}${named.length ? `The people and their jobs are as listed on ${nice(named[0].contact.seen_on)}. ` : ''}If any are already talking to you, skip them.`;
   return workbook([
-    { name: 'Start here', note, columns: [['Company', 24], ['What they sell', 28], ['Why now', 46], ['Source', 14], ...(anySeen ? [['Seen at', 26]] : []), ['Who usually decides', 24], ["The first line we'd send", 62]],
-      rows: s.top.map((r) => [r.site ? { text: r.name, url: r.site } : r.name, r.sells, r.why, from(r), ...(anySeen ? [where(r)] : []), r.ask_for, r.first_line]) },
-    { name: 'Everybody', columns: [['Company', 30], ['What they sell', 34], ['What happened lately', 60], ['Source', 14], ...(anySeen ? [['Seen at', 36]] : [])],
-      rows: [...s.top, ...s.rest].map((r) => [r.site ? { text: r.name, url: r.site } : r.name, r.sells ?? '', r.reason?.says ?? '', from(r), ...(anySeen ? [where(r)] : [])]) },
+    { name: 'Start here', note, columns: [['Company', 24], ['What they sell', 28], ['Why now', 46], ['Source', 14], ...(anySeen ? [['Seen at', 26]] : []), ['Who usually decides', 24], ...(named.length ? [['Who to write to', 26], ['Their job', 34]] : []), ["The first line we'd send", 62]],
+      rows: s.top.map((r) => [r.site ? { text: r.name, url: r.site } : r.name, r.sells, r.why, from(r), ...(anySeen ? [where(r)] : []), r.ask_for, ...(named.length ? [who(r), r.contact?.role ?? ''] : []), r.first_line]) },
+    { name: 'Everybody', columns: [['Company', 30], ['What they sell', 34], ['What happened lately', 60], ['Source', 14], ...(anySeen ? [['Seen at', 36]] : []), ...(named.length ? [['Who to write to', 26], ['Their job', 34], ['Why them', 44]] : [])],
+      rows: [...s.top, ...s.rest].map((r) => [r.site ? { text: r.name, url: r.site } : r.name, r.sells ?? '', r.reason?.says ?? '', from(r), ...(anySeen ? [where(r)] : []), ...(named.length ? [who(r), r.contact?.role ?? '', r.contact?.why ?? ''] : [])]) },
   ]);
 }

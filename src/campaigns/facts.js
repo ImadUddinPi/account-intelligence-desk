@@ -62,10 +62,11 @@ export async function factsFor(row, { db, rs = null } = {}) {
     if (list.n && !(sample && !sample.old)) add({ id: 'list', kind: 'list', says: `We have built a list of ${list.n} companies seen at ${list.rivals.join(' and ')}, each with the page it was seen on`, evidence: null, source: list.companies[0].seen_at[0].url, verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) });
   }
   if (sample && !sample.old) {
+    const named = [...sample.top, ...sample.rest].filter((c) => c.contact).length;
     const told = new Set(db.prepare(`SELECT facts FROM messages WHERE company_key = ? AND state = 'sent'`).all(key).flatMap((m) => JSON.parse(m.facts ?? '[]').map((f) => f.says)));
     [...sample.top, ...sample.rest.filter((c) => c.reason)].map((c) => ({ kind: 'reason_now', says: `${c.name}${c.sells ? ` (${c.sells})` : ''}: ${c.reason.says}${c.seen_at[0] ? ` It is listed at ${c.seen_at[0].at}.` : ''}`, evidence: c.reason.evidence, source: c.reason.url, verified_at: day(sample.built_at), expires_on: plus(sample.built_at, FRESH_DAYS) }))
       .filter((f) => !told.has(f.says)).slice(0, 8).forEach((f, i) => add({ id: `t${i + 1}`, ...f }));
-    add({ id: 'sample', kind: 'list', says: `The list for ${sample.show} is ready: ${sample.n} companies, the first ${sample.top.length} with the reason to ring them now, who usually decides and the first line to send. Those are ${sample.top.map((c) => c.name).join(', ')}`, evidence: null, source: sample.top[0]?.reason.url ?? null, verified_at: day(sample.built_at), expires_on: plus(sample.built_at, FRESH_DAYS) });
+    add({ id: 'sample', kind: 'list', says: `The list for ${sample.show} is ready: ${sample.n} companies, the first ${sample.top.length} with the reason to ring them now, who usually decides and the first line to send. Those are ${sample.top.map((c) => c.name).join(', ')}${named ? `. ${named === sample.n ? 'Every company' : `${named} of them`} has the person to write to, with their job and LinkedIn page` : ''}`, evidence: null, source: sample.top[0]?.reason.url ?? null, verified_at: day(sample.built_at), expires_on: plus(sample.built_at, FRESH_DAYS) });
   }
   const page = row.person.company_url ?? null;
   let n = 0;
