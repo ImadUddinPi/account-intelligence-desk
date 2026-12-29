@@ -32,7 +32,7 @@ export function questions(row, domains, o, i) {
 export const tiers = (o) => { const { words } = whereOf(o.region); const c = ROLES.filter((r) => o.roles.includes(r.id)); return [...(words.length ? [{ include_title: c.slice(0, 3).flatMap((r) => r.titles.slice(0, 4)).flatMap((t) => words.slice(0, 3).map((w) => `${t} ${w}`)).slice(0, 50) }] : []), ...c.map((r) => ({ include_title: r.titles.map((t) => `"${t}"`) }))].slice(0, 10); };
 
 const NEVER = /\b(intern|internship|student|trainee|volunteer|ambassador|former|ex[- ]|retired|freelance|recruit|human resources?|hr |talent|payroll|accountant|audit|legal|counsel|engineer|developer|technician|procurement|warehouse|security officer|teacher|lecturer|graduate|cashier|receptionist|personal assistant|executive assistant|secretary|non[- ]executive|board member|investor|shareholder|advis[eo]r|telemarket)/i;
-const JOB = { events: [/sponsorship|\bevents?\b|exhibition|trade ?show|field marketing/i, 10], marketing: [/marketing|brand|\bcmo\b|communicat|public relations|corporate affairs/i, 8.5], region: [/country (manager|director|head|lead)|managing director|general manager|regional (director|head|manager|vice)|area (manager|director)|head of [\p{L} ]*(africa|europe|asia|emea|mea|americas)/iu, 7.5], partners: [/partnership|alliances/i, 6.5], sales: [/commercial|business development|head of sales|sales director|\bcco\b|growth/i, 5.5], chief: [/\b(ceo|chief executive|founder|president)\b/i, 4] };
+const JOB = { events: [/sponsorship|\bevents?\b|exhibition|trade ?show|field marketing/i, 10], marketing: [/marketing|brand|\bcmo\b|communicat|public relations|corporate affairs/i, 8.5], region: [/country (manager|director|head|lead)|managing director|general manager|regional (director|head|manager|vice)|area (manager|director)|head of [\p{L} ]*(africa|europe|asia|emea|mea|americas)/iu, 7.5], partners: [/partnership|alliances/i, 6.5], sales: [/commercial|business development|sales (director|manager|lead)|\b(head|director|manager|vp|vice president),? (of |for )?([\w&,]+ ){0,3}sales\b|chief (sales|revenue)|\bcco\b|growth/i, 5.5], chief: [/\b(ceo|chief executive|founder|(?<!vice )president|(?<!product )owner)\b/i, 4] };
 const HEAD = /\b(head|director|vp|vice president|chief|cmo|ceo|cco|founder|president|managing|general manager|country manager)\b/i;
 export function mark(p, row, o) {
   o = { ...o, roles: rolesFor(row, o) };
@@ -44,7 +44,8 @@ export function mark(p, row, o) {
   if (o.level === 'head' && !head) return -99;
   if (o.level === 'manager' && !head && !/manager|lead\b|senior|owner/i.test(t)) return -99;
   let s = Math.max(...fits) + (head ? 3 : /manager|lead\b|senior/i.test(t) ? 2 : -1);
-  if (/\b(ceo|chief executive|founder|president)\b/i.test(t) && o.roles.includes('chief') && /^(1-10|2-10|11-50|51-200|self-employed)$/i.test(row.size ?? '')) s += 5; // in a small firm they decide themselves
+  if (/\b(ceo|chief executive|founder|(?<!vice )president|(?<!product )owner)\b/i.test(t) && o.roles.includes('chief') && /^(1-10|2-10|11-50|51-200|self-employed)$/i.test(row.size ?? '')) s += 5; // in a small firm they decide themselves
+  if (/\b(scien|technolog|technical|financ|information|operati|engineer|research)/i.test(t) && !/sales|marketing|commercial|business dev|chief executive|\bceo\b|president/i.test(t)) s -= 7; // a founder in the laboratory does not book stands
   if (/specialist|officer|coordinator|associate|analyst|consultant/i.test(t) && !/chief/i.test(t)) s -= 2.5;
   const { words, countries } = whereOf(o.region);
   if (words.length) {

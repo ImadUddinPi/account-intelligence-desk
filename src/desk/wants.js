@@ -9,8 +9,8 @@ export const ROLES = [
   { id: 'marketing', name: 'Marketing and brand', titles: ['Marketing', 'Brand', 'Communications'] },
   { id: 'region', name: 'Runs the region', titles: ['Country Manager', 'Country Director', 'Managing Director', 'General Manager', 'Regional Director', 'Regional Manager', 'Area Manager'] },
   { id: 'partners', name: 'Partnerships', titles: ['Partnership', 'Partnerships', 'Alliances'] },
-  { id: 'sales', name: 'Sales', titles: ['Head of Sales', 'Sales Director', 'Commercial Director', 'Chief Commercial', 'Business Development Director', 'Head of Business Development'] },
-  { id: 'chief', name: 'Founder or chief executive', titles: ['Chief Executive', 'CEO', 'Founder', 'President'] },
+  { id: 'sales', name: 'Sales', titles: ['Head of Sales', 'Sales Director', 'Director of Sales', 'VP of Sales', 'VP Sales', 'Vice President of Sales', 'Vice President Sales', 'Commercial Director', 'Chief Commercial', 'Chief Revenue', 'Business Development Director', 'Director of Business Development', 'Head of Business Development', 'Sales Manager'] },
+  { id: 'chief', name: 'Founder or chief executive', titles: ['Chief Executive', 'CEO', 'Founder', 'President', 'Owner'] },
 ];
 export const LEVELS = [{ id: 'any', name: 'Anybody' }, { id: 'manager', name: 'Manager and up' }, { id: 'head', name: 'Head, director and up' }];
 export const DEPTHS = [
