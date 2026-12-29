@@ -52,14 +52,15 @@ export async function factsFor(row, { db, rs = null } = {}) {
   // news first: what happened lately is the reason to write now
   for (const c of [...(v3?.claims ?? [])].sort((a, b) => (b.kind === 'news') - (a.kind === 'news'))) if (claimState(c, today) === 'ok') add({ id: c.id, kind: c.kind, says: `${c.says}${c.on && !c.says.includes(String(c.on).slice(0, 4)) ? ` (${c.on})` : ''}`, evidence: c.evidence, source: c.source, verified_at: c.verified_at, verified_by: c.verified_by, expires_on: c.expires_on });
   const list = listOf(key);
+  const sample = sampleOf(key);
   if (list) {
     const had = new Set(db.prepare(`SELECT facts FROM messages WHERE company_key = ? AND state = 'sent'`).all(key).flatMap((m) => JSON.parse(m.facts ?? '[]').map((f) => f.says)));
     list.companies.slice(0, 24).map((c) => ({ kind: 'name_at_event', says: `${c.name} is listed at ${c.seen_at[0].rival}`, evidence: c.seen_at[0].evidence, source: c.seen_at[0].url, verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) }))
       .filter((f) => f.expires_on >= today && !had.has(f.says)).slice(0, 14).forEach((f, i) => add({ id: `g${i + 1}`, ...f }));
     if (list.own_read) add({ id: 'own', kind: 'checked', says: `Their own exhibitor and sponsor pages were read on ${day(list.built_at)}, and none of the companies on the list were found there`, evidence: null, source: list.own_pages[0], verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) });
-    if (list.n) add({ id: 'list', kind: 'list', says: `We have built a list of ${list.n} companies seen at ${list.rivals.join(' and ')}, each with the page it was seen on`, evidence: null, source: list.companies[0].seen_at[0].url, verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) });
+    // one number at a time: where the finished list stands, the plain one it grew from is not mentioned
+    if (list.n && !(sample && !sample.old)) add({ id: 'list', kind: 'list', says: `We have built a list of ${list.n} companies seen at ${list.rivals.join(' and ')}, each with the page it was seen on`, evidence: null, source: list.companies[0].seen_at[0].url, verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) });
   }
-  const sample = sampleOf(key);
   if (sample && !sample.old) {
     const told = new Set(db.prepare(`SELECT facts FROM messages WHERE company_key = ? AND state = 'sent'`).all(key).flatMap((m) => JSON.parse(m.facts ?? '[]').map((f) => f.says)));
     [...sample.top, ...sample.rest.filter((c) => c.reason)].map((c) => ({ kind: 'reason_now', says: `${c.name}${c.sells ? ` (${c.sells})` : ''}: ${c.reason.says}${c.seen_at[0] ? ` It is listed at ${c.seen_at[0].at}.` : ''}`, evidence: c.reason.evidence, source: c.reason.url, verified_at: day(sample.built_at), expires_on: plus(sample.built_at, FRESH_DAYS) }))
