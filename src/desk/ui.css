@@ -1,15 +1,15 @@
 /* The look of the six desk pages. Lettering of exhibition signs (Bahnschrift, the DIN face Windows ships) for names and
    numbers, Segoe UI for text; petrol and grey, colour only where something is asked of the owner. */
 :root {
-  --floor:#e9eeee; --sheet:#fff; --ink:#17282c; --mute:#566a6f; --line:#d3dcdc; --petrol:#0b5d66; --petrol-soft:#dcecec;
+  --floor:#e9eeee; --sheet:#fff; --ink:#17282c; --cap:#eef9d2; color-scheme:light; --mute:#566a6f; --line:#d3dcdc; --petrol:#0b5d66; --petrol-soft:#dcecec;
   --ok:#1d7148; --warn:#8a5200; --warn-soft:#faefdb; --bad:#a5302a; --bad-soft:#f9e7e5;
   --bg:var(--floor); --card:var(--sheet); --panel:var(--sheet); --accent:var(--petrol); --soft:var(--petrol-soft); --ev-ok:#1d714866; --ev-soon:#8a5200aa;
   --sign:Bahnschrift, "DIN Alternate", "Segoe UI Semibold", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --floor:#111a1c; --sheet:#182427; --ink:#e4ebea; --mute:#9aabad; --line:#2b3a3d; --petrol:#6cc5cb; --petrol-soft:#183a3f; --ok:#5bcf98; --warn:#eab04e; --warn-soft:#33270f; --bad:#ff948b; --bad-soft:#3b1f1d; --ev-ok:#5bcf9877; } }
+  --floor:#111a1c; --sheet:#182427; --ink:#e4ebea; --cap:#2b3b22; color-scheme:dark; --mute:#9aabad; --line:#2b3a3d; --petrol:#6cc5cb; --petrol-soft:#183a3f; --ok:#5bcf98; --warn:#eab04e; --warn-soft:#33270f; --bad:#ff948b; --bad-soft:#3b1f1d; --ev-ok:#5bcf9877; } }
 :root[data-theme="dark"] {
-  --floor:#111a1c; --sheet:#182427; --ink:#e4ebea; --mute:#9aabad; --line:#2b3a3d; --petrol:#6cc5cb; --petrol-soft:#183a3f; --ok:#5bcf98; --warn:#eab04e; --warn-soft:#33270f; --bad:#ff948b; --bad-soft:#3b1f1d; --ev-ok:#5bcf9877; }
+  --floor:#111a1c; --sheet:#182427; --ink:#e4ebea; --cap:#2b3b22; color-scheme:dark; --mute:#9aabad; --line:#2b3a3d; --petrol:#6cc5cb; --petrol-soft:#183a3f; --ok:#5bcf98; --warn:#eab04e; --warn-soft:#33270f; --bad:#ff948b; --bad-soft:#3b1f1d; --ev-ok:#5bcf9877; }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
 body { margin:0; background:var(--floor); color:var(--ink); font:14px/1.5 "Segoe UI", system-ui, sans-serif; }
@@ -42,7 +42,7 @@ label.f { display:grid; gap:4px; font-size:12.5px; color:var(--mute); } label.f 
 .end { font-weight:600; } .end.won { color:var(--ok); } .end.lost, .end.do_not_contact { color:var(--bad); } .end.later { color:var(--warn); }
 
 .sheet { background:var(--sheet); border:1px solid var(--line); border-radius:8px; }
-.note { padding:8px 12px; border-radius:6px; background:var(--warn-soft); color:var(--warn); } .note.bad { background:var(--bad-soft); color:var(--bad); }
+.note { padding:8px 12px; border-radius:6px; background:var(--warn-soft); color:var(--warn); } .note.bad { background:var(--bad-soft); color:var(--bad); } .note.good { background:var(--petrol-soft); color:var(--ok); }
 .empty { color:var(--mute); padding:28px 0; max-width:52ch; }
 .toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); display:flex; gap:14px; align-items:center; max-width:min(640px, calc(100vw - 32px)); padding:10px 16px; border-radius:8px; background:#17282c; color:#fff; box-shadow:0 8px 28px #0005; z-index:95; }
 .toast button { border:0; background:none; color:#8fd8dc; font-weight:600; cursor:pointer; padding:0; white-space:nowrap; }
@@ -57,15 +57,17 @@ table { border-collapse:collapse; width:100%; } th { text-align:left; font-weigh
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
 
 /* a file that goes to them: its card, and the look inside it across the whole window */
-.file { margin-top:12px; border:1px solid var(--line); border-radius:8px; background:var(--sheet); }
+.file { container:file / inline-size; margin-top:12px; border:1px solid var(--line); border-radius:8px; background:var(--sheet); }
 .file .look { display:flex; align-items:center; gap:11px; width:100%; padding:10px 13px; border:0; border-radius:8px; background:none; text-align:left; cursor:pointer; } .file .look:hover { background:var(--petrol-soft); } .file .look svg { flex:none; color:#3f7a0c; } .file .look span span, .file .look b { display:block; } .file .look span span span { display:inline; }
 .file .along { display:flex; align-items:center; gap:8px; padding:8px 13px; border-top:1px solid var(--line); cursor:pointer; } .file .along input { width:16px; height:16px; margin:0; accent-color:#0b5d66; }
+/* wide enough for one line: the name, and the tick at its end */
+.file .in { display:block; } @container file (width >= 480px) { .file .in { display:flex; align-items:stretch; } .file .look { flex:1; min-width:0; padding-block:8px; } .file .along { flex:none; padding-block:0; border-top:0; border-left:1px solid var(--line); } }
 kbd { font:600 11px/16px var(--sign); min-width:16px; padding:0 4px; text-align:center; border:1px solid var(--line); border-radius:4px; }
 .inside { width:calc(100vw - 16px); max-width:none; height:calc(100vh - 16px); max-height:none; margin:auto; padding:0; border:1px solid var(--line); border-radius:10px; background:var(--sheet); color:var(--ink); overflow:hidden; } .inside::backdrop { background:#0b1a1dc0; }
 .inside[open] { display:grid; grid-template-rows:auto minmax(0, 1fr); }
 .inside header { display:flex; align-items:center; gap:14px; padding:9px 14px; border-bottom:1px solid var(--line); } .inside header [role=tablist] { display:flex; gap:7px; }
 .inside .grid { overflow:auto; padding:0 14px 20px; } .inside .grid:focus-visible { outline:none; } .inside .grid > p { margin:12px 0; max-width:none; }
-.inside table { table-layout:fixed; font-size:12.5px; line-height:1.45; } .inside th { position:sticky; top:0; z-index:1; background:#eef9d2; color:#17282c; border-bottom-color:#cfdba9; } .inside td, .inside th { padding:6px 9px; overflow-wrap:break-word; } .inside td a { color:#3f7a0c; text-decoration:underline; } .inside .no { color:var(--mute); text-align:right; font-family:var(--sign); font-variant-numeric:tabular-nums; }
+.inside table { table-layout:fixed; font-size:12.5px; line-height:1.45; } .inside th { position:sticky; top:0; z-index:1; background:var(--cap); color:var(--ink); border-bottom-color:var(--line); } .inside td, .inside th { padding:6px 9px; overflow-wrap:break-word; } .inside td a { color:#3f7a0c; text-decoration:underline; } .inside .no { color:var(--mute); text-align:right; font-family:var(--sign); font-variant-numeric:tabular-nums; }
 .inside tbody tr:hover { background:var(--floor); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.inside td a, .file .look svg) { color:#a5d46a; } } :root[data-theme="dark"] :is(.inside td a, .file .look svg) { color:#a5d46a; }
 
@@ -83,15 +85,30 @@ kbd { font:600 11px/16px var(--sign); min-width:16px; padding:0 4px; text-align:
 .paper { margin-top:18px; padding:16px 18px 14px; } .paper textarea { font-size:16px; line-height:1.6; min-height:130px; }
 .meta { display:flex; gap:5px 18px; flex-wrap:wrap; margin-top:12px; font-size:13px; color:var(--mute); }
 .act { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; align-items:center; }
-.talk { margin-top:18px; display:grid; gap:10px; } .talk > div { position:relative; max-width:88%; padding:9px 13px; border-radius:8px; } .talk .us { justify-self:end; background:var(--petrol-soft); } .talk .them { justify-self:start; background:var(--sheet); border:1px solid var(--line); } .talk small { display:block; margin-top:3px; color:var(--mute); }
+/* the conversation. Beside a message there is a mast with its flag; where there is no room for one, a tag and a chip */
+.talk { container:talk / inline-size; margin-top:18px; display:grid; gap:12px; } .talk > div { position:relative; min-width:0; max-width:88%; } .talk .us { justify-self:end; } .talk .them { justify-self:start; }
+.talk .bubble { padding:9px 13px; border-radius:8px; } .talk .us .bubble { background:var(--petrol-soft); } .talk .them .bubble { background:var(--sheet); border:1px solid var(--line); } .talk small { display:block; margin-top:3px; color:var(--mute); }
 .talk .say { white-space:pre-wrap; overflow-wrap:anywhere; } .talk .cut { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
 .talk .on { display:block; margin-top:4px; padding:0; border:0; background:none; color:var(--petrol); font-weight:600; cursor:pointer; } .talk .on:hover { text-decoration:underline; }
+.flag { display:block; width:30px; aspect-ratio:3 / 2; flex:none; }
 .talk .tag { position:absolute; left:100%; top:50%; transform:translateY(-50%); width:44px; height:36px; padding:0 0 0 8px; border:0; background:none; color:var(--mute); cursor:pointer; opacity:0; transition:opacity .12s; } .talk .tag svg { box-sizing:content-box; display:block; padding:7px; border:1px solid var(--line); border-radius:50%; background:var(--sheet); } .talk .tag:hover svg, .talk .tag[aria-expanded="true"] svg { color:var(--petrol); border-color:var(--petrol); }
-.talk .them:hover .tag, .talk .tag:focus-visible, .talk .tag[aria-expanded="true"], .talk .tag.open { opacity:1; } .talk .tag.open svg { color:var(--warn); border-color:currentColor; }
-.talk .chip { position:absolute; right:12px; bottom:-10px; padding:1px 9px; border:1px solid var(--line); border-radius:11px; background:var(--sheet); font-size:12px; line-height:18px; font-weight:600; color:var(--petrol); cursor:pointer; } .talk .chip:hover { border-color:var(--petrol); } .talk .them:has(.chip) { margin-bottom:8px; }
+.talk .them:hover .tag, .talk .tag:focus-visible, .talk .tag[aria-expanded="true"], .talk .waits .tag { opacity:1; } .talk .waits .tag svg { color:var(--warn); border-color:currentColor; }
+.talk .flown { position:absolute; right:12px; bottom:-11px; display:flex; align-items:center; gap:6px; padding:1px 9px 1px 6px; border:1px solid var(--line); border-radius:4px; background:var(--sheet); font-size:12px; line-height:18px; font-weight:600; cursor:pointer; } .talk .flown .flag { width:18px; } .talk .flown:hover, .talk .flown[aria-expanded="true"] { border-color:var(--petrol); } .talk .them:has(.flown) { margin-bottom:9px; } .talk .hoist { display:none; }
 @media (hover:none) { .talk .tag { opacity:1; } }
-.tags { position:fixed; z-index:60; width:292px; max-height:calc(100vh - 16px); overflow:auto; padding:6px; background:var(--sheet); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 30px #0003; } .tags p { margin:5px 10px 7px; font-size:12.5px; color:var(--mute); } .tags p b { color:var(--ink); }
-.tags [role=menuitem] { display:block; width:100%; padding:6px 10px; border:0; border-radius:6px; background:none; text-align:left; font-weight:600; cursor:pointer; } .tags [role=menuitem] span { display:block; font-weight:400; font-size:12px; line-height:1.4; color:var(--mute); } .tags [role=menuitem]:hover, .tags [role=menuitem]:focus-visible { background:var(--floor); } .tags .like, .tags .now { box-shadow:inset 3px 0 0 var(--petrol); } .tags .now { color:var(--petrol); } .tags form { padding:8px; } .tags form input { width:100%; }
+@container talk (width >= 500px) {
+  .talk > .us { max-width:78cqi; } .talk > .them { max-width:100%; display:grid; grid-template-columns:minmax(0, auto) auto; column-gap:14px; } .talk .them .bubble { max-width:72cqi; align-self:start; } .talk > .them:has(.flown) { margin-bottom:0; }
+  .talk .mast { min-width:44px; } .talk .mast:has(.tag) { position:relative; min-height:36px; } .talk .tag { left:-6px; }
+  .talk .flown { position:static; align-items:start; gap:9px; height:100%; padding:0 6px 0 0; border:0; border-left:2px solid var(--mute); border-radius:0; background:none; font-size:13px; line-height:20px; } .talk .flown .flag { width:33px; } .talk .flown:hover span, .talk .flown[aria-expanded="true"] span { text-decoration:underline; text-underline-offset:3px; }
+  .talk .flown.up .flag { animation:hoist .5s cubic-bezier(.2, .8, .2, 1) both; }
+}
+/* room for all of them: the seven stand on the mast of a reply that has no label yet, and one click raises one */
+@media (height >= 820px) { @container talk (width >= 500px) {
+  .talk .hoist { display:grid; gap:3px; border-left:2px solid var(--mute); } .talk .hoist + .tag { display:none; }
+  .talk .hoist button { display:flex; align-items:center; gap:9px; padding:1px 8px 1px 0; border:0; border-radius:0 4px 4px 0; background:none; text-align:left; font-size:13px; line-height:18px; color:var(--mute); cursor:pointer; } .talk .hoist .flag { width:27px; transition:width .12s; } .talk .hoist button:is(:hover, :focus-visible, .like) { color:var(--ink); } .talk .hoist button:is(:hover, :focus-visible) { background:var(--sheet); } .talk .hoist button:hover .flag { width:33px; } .talk .hoist .like { font-weight:600; }
+} }
+@keyframes hoist { from { transform:translateY(34px); opacity:0; } }
+.tags { position:fixed; z-index:60; width:304px; max-height:calc(100vh - 16px); overflow:auto; padding:6px; background:var(--sheet); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 30px #0003; } .tags p { display:flex; align-items:center; gap:8px; margin:5px 10px 7px; font-size:12.5px; color:var(--mute); } .tags p b { color:var(--ink); }
+.tags [role=menuitem] { display:flex; gap:11px; width:100%; padding:6px 10px; border:0; border-radius:6px; background:none; text-align:left; cursor:pointer; } .tags [role=menuitem] .flag { margin-top:2px; } .tags [role=menuitem] span { font-size:12px; line-height:1.4; color:var(--mute); } .tags [role=menuitem] b { display:block; font-size:14px; line-height:1.4; color:var(--ink); } .tags [role=menuitem]:is(:hover, :focus-visible) { background:var(--floor); } .tags .like, .tags .now { box-shadow:inset 3px 0 0 var(--petrol); } .tags .now b { color:var(--petrol); } .tags form { padding:8px; } .tags form p { margin:0 0 8px; } .tags form input { width:100%; }
 @media (max-width: 1150px) { .app { grid-template-columns:270px minmax(0, 1fr); } .side { display:none; } }
 @media (max-width: 760px) { .app { display:block; height:auto; } .rail, .mid { overflow:visible; border:0; } }
 

@@ -7,9 +7,9 @@ import { esc, get, toast, plural, forLogin } from '/desk/ui.js';
 const SHEET = '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h8.5L18 7v12.5H5z"/><path d="M13.5 2.5V7H18M7.5 10.5h8M7.5 13.5h8M7.5 16.5h8M11 10.5v6"/></svg>';
 const saveUrl = (key) => forLogin(`/desk/sample.xlsx?key=${encodeURIComponent(key)}`);
 
-export const fileCard = (f, { on = null, hint = false } = {}) => (f ? `<div class="file">
+export const fileCard = (f, { on = null, hint = false } = {}) => (f ? `<div class="file"><div class="in">
   <button type="button" class="look" data-peek="${esc(f.key)}" aria-haspopup="dialog">${SHEET}<span class="grow"><b class="cut">${esc(f.name)}</b><span class="mu sm">${plural(f.n, 'company', 'companies')}. Rest the mouse here to look inside${f.old ? '. <span class="warn">Older than 45 days: build it again first</span>' : ''}</span></span>${hint ? '<kbd aria-hidden="true">V</kbd>' : ''}</button>
-  ${on === null ? '' : `<label class="along"><input type="checkbox" data-attach ${on ? 'checked' : ''}> Attach it to the message</label>`}</div>` : '');
+  ${on === null ? '' : `<label class="along"><input type="checkbox" data-attach ${on ? 'checked' : ''}> Attach it</label>`}</div></div>` : '');
 
 const kept = new Map(); // key -> the sheets, asked for once per page
 const sheets = (key) => {

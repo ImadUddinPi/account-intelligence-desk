@@ -4,7 +4,7 @@ import { $, $$, esc, get, post, day, when, plural, toast, outside, score, must, 
 import { openChat } from '/outreach-client.js';
 import { checkText } from '/outreach-rules.js';
 import { fileCard } from '/desk/sheet.js';
-export { talk, onLabel } from '/desk/talk.js';
+export { talk, onLabel, openLabel } from '/desk/talk.js';
 
 export const edits = new Map();   // person -> the text the owner changed
 export const editing = new Set(); // whose message is open for editing

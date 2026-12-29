@@ -1,0 +1,120 @@
+/* The deal page. One deal lies on the table with everything about it, and the parts fold as the table gets smaller; nothing
+   goes away. Two things decide, and both are measured on the page itself and not on the screen: how wide it is and how tall.
+     wide and tall (the monitor)   conversation over the next message, the list as a live table, what is known over the notes
+     wide or tall enough           conversation beside or over the message, the rest behind tabs
+     two columns (the laptop)      conversation left, message, list, facts and notes behind tabs on the right
+     one column                    everything behind tabs
+   --side names the parts that share the place behind the tabs; the script keeps one of them in front. */
+body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; } .desk { flex:1; min-height:0; container:desk / size; background:var(--floor); }
+.stage { height:100%; display:grid; --side:talk dock list known notes; --pad:16px;
+  grid-template:"strip" auto "line" auto "tabs" auto "side" minmax(0, 1fr) / minmax(0, 1fr); }
+.stage.none :is(.pane, .tabs, .line) { display:none; }
+.strip { grid-area:strip; } .line { grid-area:line; } .tabs { grid-area:tabs; }
+.pane { grid-area:side; display:none; grid-template-rows:auto minmax(0, 1fr) auto; min-width:0; min-height:0; outline:none; }
+.stage[data-on="talk"] .talkpane, .stage[data-on="dock"] .dock, .stage[data-on="list"] .rowspane, .stage[data-on="known"] .known, .stage[data-on="notes"] .notes { display:grid; }
+
+@container desk (width >= 900px) {
+  .stage { --side:dock list known notes; grid-template:"strip strip" auto "line line" auto "talk tabs" auto "talk side" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+  .stage .talkpane { display:grid; grid-area:talk; border-right:1px solid var(--line); }
+}
+@container desk (width >= 900px) and (height >= 860px) {
+  .stage { --side:list known notes; grid-template:"strip strip" auto "line line" auto "talk tabs" auto "talk side" minmax(0, 1fr) "dock side" fit-content(56%) / minmax(0, 1fr) minmax(0, 1fr); }
+  .stage .dock { display:grid; grid-area:dock; border-right:1px solid var(--line); }
+}
+@container desk (width >= 1660px) {
+  .stage { --side:list known notes; --pad:20px; grid-template:"strip strip strip" auto "line line line" auto "talk dock tabs" auto "talk dock side" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1.25fr); }
+  .stage .dock { display:grid; grid-area:dock; border-right:1px solid var(--line); }
+}
+@container desk (width >= 1660px) and (height >= 770px) {
+  .stage { --side:none; grid-template:"strip strip strip" auto "line line line" auto "talk list known" minmax(150px, 1fr) "dock list known" auto "dock list notes" 178px / minmax(0, 1fr) minmax(0, 1.12fr) minmax(290px, .56fr); }
+  .stage .tabs { display:none; }
+  .stage .pane { display:grid; border-right:0; }
+  .stage .dock { grid-area:dock; } .stage .rowspane { grid-area:list; border-inline:1px solid var(--line); } .stage .known { grid-area:known; } .stage .notes { grid-area:notes; }
+}
+@container desk (width >= 2300px) and (height >= 770px) {
+  .stage { --pad:24px; grid-template-columns:minmax(0, 1fr) minmax(0, 1.45fr) minmax(420px, .8fr); }
+}
+
+/* ---- the strip: every deal keeps its place, the open one is the wide stand */
+/* many deals: the others get narrower first, then the strip moves sideways; the open one keeps its room */
+.strip { --room:740px; display:flex; background:var(--sheet); border-bottom:1px solid var(--line); min-width:0; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; }
+.stand { flex:0 1 230px; min-width:118px; display:grid; align-content:center; gap:1px; padding:9px var(--pad); border:0; border-right:1px solid var(--line); background:var(--floor); text-align:left; font-size:12.5px; cursor:pointer; }
+.stand > b { font:600 15px/1.25 var(--sign); font-stretch:88%; } .stand:not(.wide):hover { background:var(--petrol-soft); } .stand:last-child { border-right:0; }
+.stand .num { display:flex; align-items:center; gap:6px; } .stand .flag { width:21px; }
+.stand.wide { flex:1 0 var(--room); min-width:0; display:flex; align-items:center; gap:10px 22px; background:var(--sheet); cursor:default; font-size:14px; }
+.stand .name { flex:1 1 0; min-width:0; } .stand .name p { margin:0; }
+.stand h1 { font-size:clamp(17px, 7px + 1.1cqw, 30px); font-stretch:80%; line-height:1.15; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .stand h1 a { color:var(--ink); }
+.stand.shut { flex:0 0 auto; min-width:0; margin-left:auto; border-left:1px solid var(--line); text-align:center; } .stand .note { margin:0; }
+.steps { display:flex; } .steps button { padding:6px 14px; border:1px solid var(--line); border-right-width:0; background:var(--sheet); cursor:pointer; white-space:nowrap; } .steps button:first-child { border-radius:6px 0 0 6px; } .steps button:last-child { border-radius:0 6px 6px 0; border-right-width:1px; }
+.steps button:hover { border-color:var(--petrol); } .steps button:has(~ [aria-pressed="true"]) { background:var(--petrol-soft); } .steps button[aria-pressed="true"] { background:#0b5d66; border-color:#0b5d66; color:#fff; font-weight:600; }
+.ends { display:flex; gap:7px; }
+#closed { margin:0; padding:6px; border:1px solid var(--line); border-radius:8px; background:var(--sheet); color:var(--ink); box-shadow:0 10px 30px #0003; position-area:block-end span-inline-start; min-width:260px; }
+#closed button { display:flex; justify-content:space-between; gap:18px; width:100%; padding:7px 10px; border:0; border-radius:5px; background:none; cursor:pointer; } #closed button:hover { background:var(--floor); }
+/* signs are set narrow when the way is narrow, and at their full width where there is room */
+@container desk (width >= 1300px) { .stand h1 { font-stretch:90%; } }
+@container desk (width >= 1660px) { .strip { --room:930px; } .stand h1 { font-stretch:100%; } .stand { padding-block:12px; } }
+@container desk (width < 1180px) { .strip { --room:640px; } .stand .name .more { display:none; } .steps button { padding-inline:9px; font-size:13px; } .ends .b { padding-inline:9px; font-size:13px; } }
+@container desk (width < 760px) { .stand.wide { flex:0 0 100%; flex-wrap:wrap; order:-1; } .stand .name { flex-basis:100%; } }
+@container desk (height < 700px) { .stand { padding-block:6px; } .stand:not(.wide) > span:first-of-type { display:none; } }
+
+/* ---- the line: what happened with the time between, and the next step */
+.line { container:line / inline-size; display:flex; flex-wrap:wrap; align-items:end; gap:8px 26px; padding:10px var(--pad); background:var(--sheet); border-bottom:1px solid var(--line); }
+.line i { font-style:normal; font-size:12px; color:var(--mute); white-space:nowrap; } .line b { font-weight:600; font-size:13px; } .line small { display:block; font-size:12px; color:var(--mute); white-space:nowrap; }
+.past { flex:1 1 0; min-width:0; display:flex; margin:0; padding:0; list-style:none; overflow:hidden; }
+.past li { flex:1 1 0; min-width:112px; position:relative; padding-top:31px; line-height:1.35; } .past li b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-right:8px; }
+.past li::before { content:""; position:absolute; top:19px; left:0; right:0; height:2px; background:var(--line); }
+.past li > i { position:absolute; top:0; right:100%; margin-right:9px; }
+.past .dot { position:absolute; top:14px; left:0; width:12px; height:12px; border-radius:50%; background:var(--petrol); border:2px solid var(--sheet); box-shadow:0 0 0 1px var(--petrol); } .past .them .dot { background:var(--sheet); } .past .start .dot { background:var(--line); box-shadow:0 0 0 1px var(--mute); }
+.past .dot:has(.flag) { width:27px; height:18px; top:10px; border:0; border-radius:0; box-shadow:none; background:none; } .past .dot .flag { width:27px; display:block; }
+.next { flex:0 1 460px; display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:2px 8px; align-items:end; margin:0; } .next i { margin-left:8px; } .next .due { color:var(--petrol); font-weight:600; }
+.next label { display:grid; font-size:12px; color:var(--mute); } .next input { width:100%; font-size:14px; color:var(--ink); } .next .b { height:34px; }
+.show { margin:0; line-height:1.35; } .show i, .show b { display:block; }
+#closing { flex:1 0 100%; display:flex; gap:10px; align-items:end; flex-wrap:wrap; padding-top:4px; }
+/* what does not fit goes from the far end: the oldest first, then all but the next step */
+.past li:nth-last-child(n+9) { display:none; } @container line (width >= 2200px) { .past li:nth-last-child(-n+12) { display:block; } }
+@container line (width < 1560px) { .past li:nth-last-child(n+7) { display:none; } }
+@container line (width < 1360px) { .past li:nth-last-child(n+5) { display:none; } }
+.past li:first-child > i { display:none; }
+/* no room under the line: it folds into one row of dots and flags with the time between; what each was is told by its title */
+@container line (width < 1160px) { .show { display:none; } .past { flex:1 0 100%; } .next { flex:1 1 0; } .past li:nth-last-child(n) { flex:none; min-width:0; display:flex; align-items:center; gap:7px; padding:0 7px 0 0; } .past li:nth-last-child(n+9) { display:none; } .past li::before, .past li :is(b, small) { display:none; } .past li > i { position:static; margin:0; } .past .dot { position:static; } }
+@container desk (height < 770px) {
+  .show { display:none; } .line { align-items:center; padding-block:7px; } .past { flex:0 1 auto; } .past li:nth-last-child(n) { flex:none; min-width:0; display:flex; align-items:center; gap:7px; padding:0 7px 0 0; } .past li:nth-last-child(n+9) { display:none; } .past li::before, .past li :is(b, small) { display:none; } .past li > i { position:static; margin:0; } .past .dot { position:static; flex:none; }
+  .next { flex:1 1 480px; max-width:820px; margin-left:auto; display:flex; align-items:center; gap:10px; } .next label { display:flex; align-items:center; gap:8px; white-space:nowrap; } .next label:first-of-type { flex:1 1 0; } .next i { margin-left:6px; }
+}
+
+/* ---- the panes */
+.tabs { display:flex; gap:2px; padding:8px calc(var(--pad) - 11px) 0; overflow-x:auto; }
+.tabs button { padding:6px 11px 7px; border:0; border-bottom:3px solid transparent; background:none; color:var(--mute); font:600 15px/1.3 var(--sign); font-stretch:92%; white-space:nowrap; cursor:pointer; } .tabs button:hover { color:var(--ink); } .tabs button[aria-selected="true"] { color:var(--ink); border-color:var(--petrol); }
+.tabs .has { display:inline-block; width:7px; height:7px; margin-left:6px; border-radius:50%; background:var(--petrol); vertical-align:2px; }
+.pane > h2 { display:flex; align-items:center; gap:10px; min-height:46px; padding:10px var(--pad) 6px; } .pane > h2 .copy { margin-left:auto; }
+.pane .scroll { overflow:auto; min-height:0; padding:0 var(--pad) var(--pad); overscroll-behavior:contain; }
+.talkpane .scroll { scrollbar-gutter:stable; } .talkpane .talk { margin-top:4px; }
+.dock .paper { margin-top:0; } .dock .msg { text-wrap:pretty; } .dock .paper textarea { field-sizing:content; min-height:96px; }
+.copy { display:inline-flex; align-items:center; gap:7px; color:var(--mute); } .copy.done { color:var(--ok); border-color:var(--ok); }
+/* behind tabs the tab is the heading already */
+@container desk (width < 1660px) or (height < 770px) { .pane:not(.talkpane, .rowspane) > h2 { display:none; } .pane:not(.talkpane, .rowspane) { padding-top:12px; } }
+@container desk (width >= 900px) and (width < 1660px) and (height >= 860px) { .stage .dock > h2 { display:flex; } .stage .dock { padding-top:0; border-top:1px solid var(--line); } }
+@container desk (width >= 1660px) and (height < 770px) { .stage .dock > h2 { display:flex; } .stage .dock { padding-top:0; } }
+@container desk (width >= 1660px) and (height >= 770px) { .dock, .notes { border-top:1px solid var(--line); } }
+
+/* ---- the list: a live table where it is wide, two lines a company where it is not */
+.rowspane { container:rows / inline-size; background:var(--sheet); } .rowspane > h2 input { flex:1 1 60px; min-width:0; max-width:300px; margin-left:auto; padding-block:3px; font:400 13px/1.5 "Segoe UI", sans-serif; } .rowspane .b { font-family:"Segoe UI", sans-serif; font-weight:400; }
+.rowspane .scroll { padding-inline:0; } .rowspane .scroll.pad, .rowspane .note, .rowspane .again { padding-inline:var(--pad); } .rowspane .again { margin:14px 0 0; } .rowspane .foot { display:flex; align-items:center; gap:12px; padding:9px var(--pad); border-top:1px solid var(--line); }
+.rows { margin:0; padding:0; list-style:none; font-size:13px; line-height:1.42; }
+.co { display:grid; grid-template-columns:22px minmax(0, 1fr) minmax(0, 1fr); gap:2px 14px; padding:8px var(--pad); border-bottom:1px solid var(--line); content-visibility:auto; contain-intrinsic-size:auto 74px; } .co:hover { background:var(--floor); }
+.co .a > *, .co .who > * { display:block; } .co .no { color:var(--mute); text-align:right; } .co .why { grid-column:2 / -1; text-wrap:pretty; } .co .who { grid-row:1; grid-column:3; } .co .who a { font-weight:600; } .co .seen { display:none; } .co .why a { white-space:nowrap; }
+.co .first { grid-column:2 / -1; margin:5px 0 3px; padding-left:11px; border-left:3px solid var(--petrol); color:var(--ink); } .co.top > .a b { color:var(--petrol); }
+.co.cap { display:none; position:sticky; top:0; z-index:1; background:var(--cap); color:var(--ink); font-weight:600; font-size:12.5px; padding-block:6px; content-visibility:visible; }
+@container rows (width >= 580px) { .co { grid-template-columns:26px minmax(0, 1fr) minmax(0, 1.75fr) minmax(0, 1.12fr); } .co .why { grid-column:3; grid-row:1; } .co .who { grid-column:4; } .co.cap { display:grid; } }
+@container rows (width >= 940px) { .co { grid-template-columns:28px minmax(0, 1fr) minmax(0, 1.9fr) minmax(0, 1.15fr) minmax(0, .7fr); } .co .seen { display:block; } }
+@container desk (width < 1660px) or (height < 770px) { .rowspane > h2 .t { display:none; } .rowspane > h2 input { margin-left:0; max-width:none; } }
+@container rows (width < 470px) { .rowspane > h2 [data-peek] kbd { display:none; } .rowspane > h2 [data-peek] { margin-left:auto; } .rowspane > h2 { flex-wrap:wrap; } .rowspane > h2 input { order:9; flex:1 0 100%; } }
+.build { display:flex; gap:10px; align-items:end; margin-top:12px; } .build .f { flex:1; }
+
+/* ---- what is known sets itself in as many columns as fit */
+.facts { columns:290px; column-gap:30px; font-size:13.5px; } .facts section { break-inside:avoid-column; margin-bottom:20px; } .facts p { margin:0 0 5px; } .facts li { padding:5px 0; } .facts li:first-child { padding-top:0; } .facts .role { display:block; font-size:12.5px; } .facts .is { padding:0 7px; border-radius:9px; background:var(--petrol-soft); font-size:12px; }
+.notes textarea { field-sizing:content; min-height:88px; max-height:40cqh; } .notes details { margin-top:10px; font-size:13px; }
+
+/* ---- moving between deals and parts */
+::view-transition-group(*) { animation-duration:.24s; animation-timing-function:cubic-bezier(.2, .7, .2, 1); } ::view-transition-old(root), ::view-transition-new(root) { animation-duration:.16s; }
+.stand .due { color:var(--petrol); font-weight:600; }

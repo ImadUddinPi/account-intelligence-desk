@@ -77,7 +77,7 @@ function main() {
     return side(x);
   }
   if (g === 'reply' && x.answered_at) { // answered already: only the label is missing
-    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<p class="mu" style="margin-top:18px">You answered ${when(x.answered_at)}, so there is nothing to write until they do. Label their message with the tag beside it, and it leaves this list. If it stays quiet, a short nudge is ready here after three working days.</p>`;
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<p class="mu" style="margin-top:18px">You answered ${when(x.answered_at)}, so there is nothing to write until they do. Label their message with a flag beside it, and it leaves this list. If it stays quiet, a short nudge is ready here after three working days.</p>`;
     return side(x);
   }
   if (g === 'reply') {

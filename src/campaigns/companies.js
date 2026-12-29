@@ -131,7 +131,8 @@ export async function campaigns() {
 const who = (key) => key && db.prepare('SELECT person_key, name, headline, profile_url, location FROM people WHERE person_key = ?').get(key);
 export async function deals() {
   const names = new Map((await ladder()).accounts.map((a) => [a.company_key, a]));
-  return { steps: camp.DEAL_STEPS, outcomes: camp.OUTCOMES, deals: camp.deals().map((d) => ({ ...d, company: names.get(d.company_key)?.name ?? d.company_key, person: who(d.person_key)?.name ?? null, event: names.get(d.company_key)?.next_event ?? null, last: db.prepare('SELECT at, kind, text FROM deal_log WHERE deal_id = ? ORDER BY id DESC LIMIT 1').get(d.id) ?? null })) };
+  const said = db.prepare(`SELECT reply_class label, COALESCE(occurred_at, at) at FROM outreach_events WHERE person_key = ? AND kind = 'replied' ORDER BY id DESC LIMIT 1`); // the flag of their last reply
+  return { steps: camp.DEAL_STEPS, outcomes: camp.OUTCOMES, deals: camp.deals().map((d) => ({ ...d, company: names.get(d.company_key)?.name ?? d.company_key, person: who(d.person_key)?.name ?? null, said: (d.person_key && said.get(d.person_key)) || null, event: names.get(d.company_key)?.next_event ?? null, last: db.prepare('SELECT at, kind, text FROM deal_log WHERE deal_id = ? ORDER BY id DESC LIMIT 1').get(d.id) ?? null })) };
 }
 /** one deal with everything needed to go deep: the conversation, the company, what was sent, the drafted answer */
 export async function dealPage(id) {
