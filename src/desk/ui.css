@@ -61,6 +61,7 @@ table { border-collapse:collapse; width:100%; } th { text-align:left; font-weigh
 .file { container:file / inline-size; margin-top:12px; border:1px solid var(--line); border-radius:8px; background:var(--sheet); }
 .file .look { display:flex; align-items:center; gap:11px; width:100%; padding:10px 13px; border:0; border-radius:8px; background:none; text-align:left; cursor:pointer; } .file .look:hover { background:var(--petrol-soft); } .file .look svg { flex:none; color:#3f7a0c; } .file .look span span, .file .look b { display:block; } .file .look span span span { display:inline; }
 .file .along { display:flex; align-items:center; gap:8px; padding:8px 13px; border-top:1px solid var(--line); cursor:pointer; } .file .along input { width:16px; height:16px; margin:0; accent-color:#0b5d66; }
+.file .swap { display:flex; gap:16px; margin:0; padding:6px 13px 8px; border-top:1px solid var(--line); font-size:12.5px; } .file .swap button { padding:0; border:0; background:none; color:var(--petrol); cursor:pointer; } .file .swap button:hover { text-decoration:underline; }
 /* wide enough for one line: the name, and the tick at its end */
 .file .in { display:block; } @container file (width >= 480px) { .file .in { display:flex; align-items:stretch; } .file .look { flex:1; min-width:0; padding-block:8px; } .file .along { flex:none; padding-block:0; border-top:0; border-left:1px solid var(--line); } }
 kbd { font:600 11px/16px var(--sign); min-width:16px; padding:0 4px; text-align:center; border:1px solid var(--line); border-radius:4px; }

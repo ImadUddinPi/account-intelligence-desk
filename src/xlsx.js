@@ -1,6 +1,6 @@
 // A small spreadsheet file (.xlsx) without a dependency: sheets with a heading row, column widths, wrapped text and links.
 //   workbook([{ name, note, columns: [[title, width]], rows: [[text | number | { text, url }]] }]) -> Buffer
-import { crc32, deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
 const x = (v) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const col = (i) => String.fromCharCode(65 + i); // up to 26 columns is all a list needs
@@ -65,4 +65,64 @@ export function workbook(sheets) {
     ['xl/styles.xml', STYLES],
     ...made.flatMap((m, i) => [[`xl/worksheets/sheet${i + 1}.xml`, m.xml], ...(m.rels ? [[`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, m.rels]] : [])]),
   ]);
+}
+
+// ---------------------------------------------------------------- reading one, for a look inside a file the owner saved in Excel
+const plainText = (s) => String(s ?? '').replace(/&(?:lt|gt|quot|apos|amp|#(\d+)|#x([0-9a-f]+));/gi, (m, d, h) => (d ? String.fromCodePoint(Number(d)) : h ? String.fromCodePoint(parseInt(h, 16)) : { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&' }[m.toLowerCase()] ?? m));
+function unzip(buf) {
+  let end = buf.length - 22;
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('no zip file');
+  const files = new Map();
+  let p = buf.readUInt32LE(end + 16);
+  let all = 0;
+  for (let i = 0; i < buf.readUInt16LE(end + 10); i++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('a broken zip file');
+    const [how, size, n, x, c, at] = [buf.readUInt16LE(p + 10), buf.readUInt32LE(p + 20), buf.readUInt16LE(p + 28), buf.readUInt16LE(p + 30), buf.readUInt16LE(p + 32), buf.readUInt32LE(p + 42)];
+    const name = buf.toString('utf8', p + 46, p + 46 + n);
+    const from = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
+    if (/\.(xml|rels)$/i.test(name)) {
+      const raw = buf.subarray(from, from + size);
+      const text = (how === 8 ? inflateRawSync(raw, { maxOutputLength: 60e6 }) : raw).toString('utf8');
+      if ((all += text.length) > 120e6) throw new Error('too much in it');
+      files.set(name, text);
+    }
+    p += 46 + n + x + c;
+  }
+  return files;
+}
+const attr = (s, k) => plainText(s.match(new RegExp(`(?:^|\\s)${k}="([^"]*)"`))?.[1]);
+const words = (s) => plainText([...s.replace(/<rPh[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((m) => m[1]).join(''));
+const column = (ref) => [...(ref.match(/^[A-Z]+/)?.[0] ?? 'A')].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+/** [{ name, hidden, widths, rows: [[text or { text, url }]] }], the sheets in the order of the file */
+export function readWorkbook(buf) {
+  const f = unzip(buf);
+  const book = f.get('xl/workbook.xml');
+  if (!book) throw new Error('no Excel file');
+  const rels = (name) => new Map([...(f.get(name) ?? '').matchAll(/<Relationship\s([^>]*?)\/?>/g)].map((m) => [attr(m[1], 'Id'), attr(m[1], 'Target')]));
+  const shared = [...(f.get('xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => words(m[1] ?? ''));
+  const target = rels('xl/_rels/workbook.xml.rels');
+  return [...book.matchAll(/<sheet\s([^>]*?)\/?>/g)].map((m) => {
+    const to = target.get(attr(m[1], 'r:id')) ?? '';
+    const file = to.startsWith('/') ? to.slice(1) : `xl/${to}`;
+    const x = f.get(file) ?? '';
+    const links = rels(file.replace(/([^/]+)$/, '_rels/$1.rels'));
+    const url = new Map([...x.matchAll(/<hyperlink\s([^>]*?)\/?>/g)].map((h) => [attr(h[1], 'ref').split(':')[0], links.get(attr(h[1], 'r:id'))]).filter(([, u]) => /^https?:\/\//i.test(u ?? '')));
+    const rows = [];
+    for (const r of x.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+      const row = [];
+      for (const c of (r[2] ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const ref = attr(c[1], 'r');
+        const v = c[2]?.match(/<v>([^<]*)<\/v>/)?.[1];
+        const text = attr(c[1], 't') === 's' ? shared[Number(v)] ?? '' : attr(c[1], 't') === 'inlineStr' ? words(c[2] ?? '') : plainText(v ?? '');
+        const i = ref ? column(ref) : row.length;
+        while (row.length < i) row.push('');
+        row[i] = text && url.has(ref) ? { text, url: url.get(ref) } : text;
+      }
+      rows[Number(attr(r[1], 'r') || rows.length + 1) - 1] = row;
+    }
+    const widths = [];
+    for (const c of x.matchAll(/<col\s([^>]*?)\/?>/g)) for (let i = Number(attr(c[1], 'min')); i <= Math.min(200, Number(attr(c[1], 'max'))); i++) widths[i - 1] = Number(attr(c[1], 'width')) || undefined;
+    return { name: attr(m[1], 'name'), hidden: /hidden/i.test(attr(m[1], 'state')), widths, rows: Array.from(rows, (r) => r ?? []) };
+  });
 }

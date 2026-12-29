@@ -7,7 +7,8 @@
 //                                is checked again company by company and never cut back to what a new build would find
 //   sampleOf(key)             -> the saved sample, or null
 //   sheet(slug)               -> the spreadsheet that is sent, as a Buffer; sheets(slug) the same as columns and rows, for the page
-//   outbox(key)               -> { path, name } of the file on disk, written fresh, to go along with a message
+//   outbox(key)               -> { path, name } of the file on disk, written fresh, to go along with a message; the owner's own
+//                                file (own.js) as it is, when there is one
 // Only names of companies and shows leave this laptop.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -24,6 +25,7 @@ import { workbook } from '../xlsx.js';
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
 const { readCopy, slugOf } = await fresh('outreach/copyfile.js');
 const { listOf, sampleOf, fileOf } = await fresh('campaigns/facts.js');
+const { bytes: ownBytes } = await fresh('campaigns/own.js');
 export { sampleOf };
 const { unsaid } = await fresh('campaigns/writer.js');
 const S = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -241,7 +243,7 @@ export function outbox(key) {
   if (!f) return null;
   const dir = path.join(root, 'data', 'outbox', slugOf(key));
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, f.name), sheet(slugOf(key)));
+  writeFileSync(path.join(dir, f.name), f.own ? ownBytes(key) : sheet(slugOf(key)));
   return { path: path.join(dir, f.name), name: f.name };
 }
 const link = (text, url) => (text && url ? { text, url } : text ?? '');

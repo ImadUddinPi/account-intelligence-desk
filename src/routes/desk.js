@@ -163,7 +163,18 @@ export async function handle({ req, res, url, sendJson }) {
     const key = String(url.searchParams.get('key') ?? '');
     const f = (await fresh('campaigns/facts.js')).fileOf(key);
     if (!f) return sendJson(404, { error: 'no list is built for this company' });
-    return sendJson(200, { ...f, sheets: (await fresh('campaigns/sample.js')).sheets((await fresh('outreach/copyfile.js')).slugOf(key)) });
+    return sendJson(200, { ...f, sheets: f.own ? (await fresh('campaigns/own.js')).of(key).sheets : (await fresh('campaigns/sample.js')).sheets((await fresh('outreach/copyfile.js')).slugOf(key)) });
+  }
+  // a file of the owner's own is the attachment (the body is the file), or the built one again (?ours=1)
+  if (p === '/api/desk/file' && req.method === 'POST') {
+    const key = String(url.searchParams.get('key') ?? '');
+    if (!/^company\/[\w&.%-]+$/.test(key)) return sendJson(400, { ok: false, error: 'which company is it for?' });
+    const own = await fresh('campaigns/own.js');
+    if (url.searchParams.get('ours') === '1') return say(own.drop(key));
+    const parts = [];
+    let n = 0;
+    for await (const c of req) if ((n += c.length) <= own.MOST) parts.push(c);
+    return n > own.MOST ? sendJson(400, { ok: false, error: 'the file is larger than 10 MB' }) : say(own.put(key, url.searchParams.get('name'), Buffer.concat(parts)));
   }
   // ---- enriching that list: how far it is and what it can use, start, stop, take back, what their file shows, the Blitz key
   if (p === '/api/desk/enrich') {
@@ -177,9 +188,10 @@ export async function handle({ req, res, url, sendJson }) {
   if (p === '/desk/sample.xlsx') {
     const key = url.searchParams.get('key');
     const slug = key ? (await fresh('outreach/copyfile.js')).slugOf(key) : String(url.searchParams.get('slug') ?? '').replace(/[^a-z0-9-]+/gi, '');
-    if (!existsSync(path.join(root, 'data', 'assets', `${slug}.sample.json`))) return sendJson(404, { error: 'no sample is built for this company' });
     const all = url.searchParams.get('all') === '1'; // the owner's own copy, with everything that was found
-    const file = (await fresh('campaigns/sample.js')).sheet(slug, { all });
+    const own = !all && key ? await fresh('campaigns/own.js') : null;
+    if (!own?.of(key) && !existsSync(path.join(root, 'data', 'assets', `${slug}.sample.json`))) return sendJson(404, { error: 'no sample is built for this company' });
+    const file = own?.of(key) ? own.bytes(key) : (await fresh('campaigns/sample.js')).sheet(slug, { all });
     const name = `${all ? 'Everything, ' : ''}${(key && (await fresh('campaigns/facts.js')).fileOf(key)?.name) || `companies-for-${slug}.xlsx`}`;
     res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="${all ? 'everything' : 'companies'}-for-${slug}.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`, 'cache-control': 'no-store' });
     res.end(file);

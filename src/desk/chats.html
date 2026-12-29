@@ -185,6 +185,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'e') { e.preventDefault(); const t = $('#text'); t ? t.focus() : $('.paper [data-edit]')?.click(); }
 });
 addEventListener('desk:reload', reload);
+addEventListener('desk:file', reload);
 addEventListener('desk:chats', refresh);
 [all] = await Promise.all([get('/api/desk/chats'), readyAnswers()]);
 rail();

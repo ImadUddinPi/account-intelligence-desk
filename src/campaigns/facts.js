@@ -13,6 +13,7 @@ const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + 
 const { claimState } = await fresh('outreach/rules.js');
 const { readCopy, slugOf } = await fresh('outreach/copyfile.js');
 const { firstName, shortCompany } = await fresh('outreach/drafts.js');
+const { of: ownOf } = await fresh('campaigns/own.js');
 const DAY = 86400000;
 const day = (s) => String(s ?? '').slice(0, 10);
 const plus = (d, n) => new Date(new Date(`${day(d)}T12:00:00Z`).getTime() + n * DAY).toISOString().slice(0, 10);
@@ -31,8 +32,10 @@ export function sampleOf(key) {
   const s = key ? readJson(path.join(root, 'data', 'assets', `${slugOf(key)}.sample.json`)) : null;
   return s && { ...s, old: Date.now() - new Date(s.built_at).getTime() > FRESH_DAYS * DAY };
 }
-/** the spreadsheet for a company as a person should see it: { key, name, n, old }, or null */
+/** the spreadsheet for a company as a person should see it: { key, name, n, old }, or null. own: it is a file of the owner's (own.js) */
 export function fileOf(key) {
+  const o = ownOf(key);
+  if (o) return { key, n: o.n, old: false, name: o.name, own: { at: o.added_at, went: o.went_at, sheets: o.sheets.length, hidden: o.hidden } };
   const s = sampleOf(key);
   return s && { key, n: s.n, old: s.old, name: `${s.n} companies for ${s.show}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) + '.xlsx' };
 }

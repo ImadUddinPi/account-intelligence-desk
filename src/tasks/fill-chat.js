@@ -15,7 +15,7 @@ const TOO_OLD_MINUTES = 60;
 export default async function run({ tab, log, args }) {
   const { key, text = null, pass = null, answer = false, file = null, draft = {}, asked_at, __login: login } = args;
   if (!tab) throw new Error('needs the tab opened for it');
-  const [store, ps, cs, pace, { lock }, { attach, COMPOSER }] = await Promise.all([fresh('outreach/store.js'), fresh('people-store.js'), fresh('company-store.js'), fresh('pacing.js'), fresh('outreach/gate.js'), fresh('outreach/attach.js')]);
+  const [store, ps, cs, pace, { lock }, { attach, COMPOSER }, own] = await Promise.all([fresh('outreach/store.js'), fresh('people-store.js'), fresh('company-store.js'), fresh('pacing.js'), fresh('outreach/gate.js'), fresh('outreach/attach.js'), fresh('campaigns/own.js')]);
   cs.countView(1, login);
   const leave = async (why) => {
     log(why);
@@ -37,6 +37,7 @@ export default async function run({ tab, log, args }) {
   const keep = (pasted, summary, attached = false) => {
     log(pasted ? 'message pasted into the chat box (not sent)' : summary);
     store.recordPaste(key, { ...draft, text, login, pasted, file: attached ? path.basename(file) : null }); // not pasted: it is on the clipboard, the owner may do it by hand
+    if (attached) own.went(store.companyFor(key));
     return { summary, pasted, attached };
   };
   const box = tab.locator(COMPOSER).first();

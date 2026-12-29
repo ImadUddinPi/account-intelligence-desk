@@ -33,8 +33,8 @@ const sourced = (text, m, changed = false) => {
   return esc(hi) + (changed ? html.split('<div class="evrest">')[0] : html); // what a changed text no longer says is not listed under it
 };
 
-/** does the list go with this message? the owner's tick, else what the message says of itself */
-const goes = (key, text, m, file) => !!file && (along.get(key) ?? (m?.pattern === 'send_list' || /\battached\b|\bhere(?:'s| is| are| it is)\b[^.?!]{0,60}(?:list|companies|names)|\bhere it is\b/i.test(text)));
+/** does the list go with this message? the owner's tick; else a file of their own goes along the first time, and otherwise what the message says of itself */
+const goes = (key, text, m, file) => !!file && (along.get(key) ?? ((file.own && !file.own.went) || m?.pattern === 'send_list' || /\battached\b|\bhere(?:'s| is| are| it is)\b[^.?!]{0,60}(?:list|companies|names)|\bhere it is\b/i.test(text)));
 /** the message: read with its sources, or changed by hand, and what can be done with it. m: null when nothing is written */
 /** own: a chat outside the campaign, written by hand only. url: where it is on LinkedIn */
 export function paper(key, m, { reply = false, step = 1, lint = {}, off = false, kinds = null, file = null, own = false, url = null } = {}) {

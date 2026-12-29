@@ -306,6 +306,7 @@ addEventListener('desk:news', async () => {
   const t = $('#talk .scroll');
   if (t) t.scrollTop = t.scrollHeight;
 });
+addEventListener('desk:file', again);
 let timer = 0;
 document.addEventListener('input', (e) => {
   if (e.target.id === 'text') edits.set(p.person.person_key, e.target.value);
