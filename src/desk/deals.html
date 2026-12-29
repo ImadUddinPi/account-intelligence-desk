@@ -27,6 +27,7 @@
 import { $, $$, esc, get, post, day, clock, when, plural, inDays, toast, outside, company, forLogin, E } from '/desk/ui.js';
 import { fileCard, forgetSheet, peek } from '/desk/sheet.js';
 import { paper, onPaper, wentOut, talk, onLabel, openLabel, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk, reasonText } from '/desk/parts.js';
+import { openWish, strip as howFar, fitTag, mailOf, more, hasMore } from '/desk/enrich.js';
 import { flag } from '/desk/flags.js';
 
 let all = null;
@@ -100,17 +101,22 @@ function dockPane() {
 }
 const builder = (s, state) => { const busy = state?.state === 'building'; return `<div class="build"><label class="f">Build it around<input type="text" id="show" value="${esc(s?.asked ?? s?.show ?? state?.show ?? p.company?.event?.name ?? '')}" placeholder="The show they want it for"></label><button class="b ${s ? '' : 'main'}" data-build ${busy ? 'disabled' : ''}>${busy ? 'Building, about five minutes' : s ? 'Build it again' : 'Build the list'}</button></div>`; };
 let find = '';
+let opened = new Set(); // rows of the list that are open
 function listPane() {
   const el = $('#list');
   const { sample: s, state, file } = sm ?? {};
   const bad = state?.state === 'failed' ? `<p class="note bad">It could not be built: ${esc(state.why ?? '')}</p>` : '';
   if (!s) return fill(el, `<h2>The list to send</h2><div class="scroll pad"><p class="mu">Companies that fit their show, each with a reason it has now, who usually decides and the first line we'd send.${p.company?.list ? ` So far there is a plain list: <a href="/outreach/list?slug=${esc(p.company.list.slug)}" target="_blank" rel="noopener">${plural(p.company.list.n, 'company', 'companies')} seen at ${esc(p.company.list.rivals.join(' and '))}</a>.` : ''}</p>${bad}${builder(s, state)}</div>`);
-  const row = (r, i, top) => { const c = r.contact; return `<li class="co ${top ? 'top' : ''}" data-text="${esc(`${r.name} ${r.sells ?? ''} ${c?.name ?? ''} ${c?.role ?? ''} ${r.reason?.says ?? ''}`.toLowerCase())}"><span class="no num">${i + 1}</span><div class="a"><b>${esc(r.name)}</b><span class="mu">${esc(r.sells ?? '')}</span></div><div class="why">${esc(top ? r.why : r.reason?.says ?? '')} ${r.reason?.url ? outside(r.reason.url, day(r.reason.on?.length === 7 ? `${r.reason.on}-15` : r.reason.on) || 'open') : r.seen_at[0] ? outside(r.seen_at[0].url, 'open') : ''}</div><div class="who">${c ? `${outside(c.url, c.name)}<span class="mu">${esc(c.role)}</span>` : top ? `<span class="mu">Usually decides: ${esc(r.ask_for)}</span>` : ''}</div><div class="seen mu">${esc(r.seen_at.map((x) => x.at).join(', '))}</div>${top ? `<p class="first">${esc(r.first_line)}</p>` : ''}</li>`; };
-  fill(el, `<h2><span class="t">The list</span><span class="mu num">${s.n}</span><input type="search" id="find" placeholder="Find in the list" aria-label="Find a company, a person or a word" value="${esc(find)}"><button class="b small" data-peek="${esc(file.key)}" title="The spreadsheet as they get it (V)">Whole sheet <kbd aria-hidden="true">V</kbd></button><a class="b small" href="${forLogin(`/desk/sample.xlsx?key=${encodeURIComponent(p.company_key)}`)}" download>Save</a></h2>
-    <div class="scroll">${s.old ? '<p class="note">The reasons are more than 45 days old: build it again before you send it.</p>' : ''}${bad}<ol class="rows"><li class="co cap" aria-hidden="true"><span></span><span>Company</span><span>What happened lately</span><span>Who to write to</span><span class="seen">Seen at</span></li>${s.top.map((r, i) => row(r, i, true)).join('')}${s.rest.map((r, i) => row(r, i + s.top.length, false)).join('')}</ol><p class="empty none" hidden>Nothing in the list has that word.</p>
+  const row = (r, i, top) => { const c = r.contact; return `<li class="co ${top ? 'top' : ''}" data-name="${esc(r.name)}" data-text="${esc(`${r.name} ${r.sells ?? ''} ${(r.people ?? [c]).map((x) => `${x?.name ?? ''} ${x?.role ?? ''}`).join(' ')} ${r.reason?.says ?? ''} ${r.hq ?? ''} ${r.industry ?? ''} ${r.fit?.is ?? ''}`.toLowerCase())}"><span class="no num">${i + 1}</span><div class="a"><b>${esc(r.name)}</b>${fitTag(r)}<span class="mu">${esc(r.sells ?? '')}</span></div><div class="why">${esc(top ? r.why : r.reason?.says ?? '')} ${r.reason?.url ? outside(r.reason.url, day(r.reason.on?.length === 7 ? `${r.reason.on}-15` : r.reason.on) || 'open') : r.seen_at[0] ? outside(r.seen_at[0].url, 'open') : ''}</div><div class="who">${c ? `${outside(c.url, c.name)}<span class="mu">${esc(c.role)}</span>${mailOf(c)}` : top ? `<span class="mu">Usually decides: ${esc(r.ask_for)}</span>` : ''}${hasMore(r) ? `<button type="button" class="open" data-row="${esc(r.name)}" aria-expanded="${opened.has(r.name)}">${opened.has(r.name) ? 'Less' : (r.people?.length ?? 0) > 1 ? `${r.people.length - 1} more, and details` : 'Details'}</button>` : ''}</div><div class="seen mu">${esc(r.seen_at.map((x) => x.at).join(', '))}</div>${top ? `<p class="first">${esc(r.first_line)}</p>` : ''}${opened.has(r.name) ? more(r) : ''}</li>`; };
+  fill(el, `<h2><span class="t">The list</span><span class="mu num">${s.n}</span><input type="search" id="find" placeholder="Find in the list" aria-label="Find a company, a person or a word" value="${esc(find)}"><button class="b small" data-enrich="open" title="Find people, emails and more for these companies (E)" ${sm.enrich?.state === 'running' ? 'disabled' : ''}>Enrich <kbd aria-hidden="true">E</kbd></button><button class="b small" data-peek="${esc(file.key)}" title="The spreadsheet as they get it (V)">Whole sheet <kbd aria-hidden="true">V</kbd></button><a class="b small" href="${forLogin(`/desk/sample.xlsx?key=${encodeURIComponent(p.company_key)}`)}" download title="The spreadsheet as they get it">Save</a></h2>
+    ${howFar(p.company_key, sm.enrich)}<div class="scroll">${s.old ? '<p class="note">The reasons are more than 45 days old: build it again before you send it.</p>' : ''}${bad}<ol class="rows"><li class="co cap" aria-hidden="true"><span></span><span>Company</span><span>What happened lately</span><span>Who to write to</span><span class="seen">Seen at</span></li>${s.top.map((r, i) => row(r, i, true)).join('')}${s.rest.map((r, i) => row(r, i + s.top.length, false)).join('')}</ol><p class="empty none" hidden>Nothing in the list has that word.</p>
     <details class="again"><summary>Built ${when(s.built_at)} for ${esc(s.show)}. Build it again</summary>${builder(s, state)}</details></div>${p.step === 'talking' && !p.outcome ? '<div class="foot"><button class="b" data-listsent>I sent the list</button><span class="mu sm">Only when you attached it yourself. Sent from here it is written down by itself.</span></div>' : ''}`);
   if (find) sift();
 }
+/** the panel for it; with something typed in Find, it can be for just those companies */
+const enrich = () => openWish(p.company_key, sm.sample, { found: find ? $$('#list .co[data-text]:not([hidden])').map((r) => r.dataset.name) : null, onStart: again });
+/** the list and how far it is, asked for anew */
+async function again() { const key = p.company_key; const n = await get(`/api/desk/sample?key=${encodeURIComponent(key)}`).catch(() => null); if (!n || p?.company_key !== key) return; sm = n; forgetSheet(key); listPane(); dockPane(); fit(); watch(); }
 function sift() {
   const q = find.toLowerCase().split(/\s+/).filter(Boolean);
   let n = 0;
@@ -173,14 +179,22 @@ let poll = 0;
 /** while a list is being built the page asks how far it is */
 function watch() {
   clearTimeout(poll);
-  if (sm?.state?.state !== 'building') return;
+  const running = sm?.enrich?.state === 'running';
+  if (sm?.state?.state !== 'building' && !running) return;
   const key = p.company_key;
   poll = setTimeout(async () => {
     const n = await get(`/api/desk/sample?key=${encodeURIComponent(key)}`).catch(() => null);
     if (p?.company_key !== key) return;
-    if (n && n.state?.state !== 'building') { sm = n; forgetSheet(key); toast(n.state?.state === 'ready' ? 'The list is ready' : 'The list could not be built'); listPane(); dockPane(); fit(); }
+    if (running && n) { // the list fills while the owner looks at it: it is written anew only when something came in
+      const same = JSON.stringify(n.sample) === JSON.stringify(sm.sample);
+      const over = n.enrich?.state !== 'running';
+      sm = n;
+      if (!same || over) { forgetSheet(key); listPane(); } else { const el = $('#list .strip-run'); if (el) el.outerHTML = howFar(key, n.enrich); }
+      if (over) { toast(n.enrich?.state === 'failed' ? 'The enrichment stopped' : 'The list is enriched'); dockPane(); fit(); }
+    }
+    if (!running && n && n.state?.state !== 'building') { sm = n; forgetSheet(key); toast(n.state?.state === 'ready' ? 'The list is ready' : 'The list could not be built'); listPane(); dockPane(); fit(); }
     watch();
-  }, 8000);
+  }, running ? 2500 : 8000);
 }
 async function load() {
   const before = p?.id;
@@ -254,6 +268,10 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.notyet !== undefined) return void ($('#closing').hidden = true);
   if (b.dataset.really) return save({ action: 'close', outcome: b.dataset.really, until: $('#until')?.value ?? null, why: $('#why').value.trim() || null }, `Closed as ${b.dataset.really}`);
   if (p?.person && (await onPaper(b, { key: p.person.person_key, name: p.person.name, m: message(), reply: !silent(), file: sm?.file ?? null, draw: redraw, load, act, chat: { next_step: p.conversation.filter((x) => x.by === 'us').length + 1, account: { key: p.company_key, tier: p.company?.tier } } }))) return;
+  if (b.dataset.row) { opened = new Set(opened.has(b.dataset.row) ? [...opened].filter((n) => n !== b.dataset.row) : [...opened, b.dataset.row]); return listPane(); }
+  if (b.dataset.enrich === 'open') return enrich();
+  if (b.dataset.enrich === 'hide') { sessionStorage.setItem(`enrich:${p.company_key}`, b.dataset.of); return listPane(); }
+  if (b.dataset.enrich) { const back = b.dataset.enrich === 'back'; b.disabled = true; const r = await post('/api/desk/enrich', { key: p.company_key, [back ? 'back' : 'stop']: true }); toast(r.ok ? (back ? 'The list is as it was before' : 'It stops after this step. What was found stays') : r.error); return again(); }
   if (b.dataset.do) act(p.person.person_key, b.dataset.do);
 });
 document.addEventListener('submit', (e) => { if (e.target.id === 'nextform') e.preventDefault(); });
@@ -263,6 +281,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'c') $('[data-copytalk]')?.click();
   if (k === 'v' && sm?.file) peek(sm.file.key);
+  if (k === 'e' && sm?.sample && sm.enrich?.state !== 'running') { e.preventDefault(); enrich(); }
   if (k === 'f') { e.preventDefault(); if ($('#tabs [data-tab="talk"]')) fit('talk'); openLabel(); }
   if (k === '/' && $('#find')) { e.preventDefault(); if ($('#tabs [data-tab="list"]')) fit('list'); $('#find').focus(); }
   if (k === 'j' || k === 'k') { const l = all.deals.filter((d) => !d.outcome); const i = l.findIndex((d) => d.id === id); const n = l[i + (k === 'j' ? 1 : -1)]; if (n) goTo(n.id); }

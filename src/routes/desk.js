@@ -146,7 +146,7 @@ export async function handle({ req, res, url, sendJson }) {
   if (p === '/api/desk/sample') {
     const m = await fresh('campaigns/sample.js');
     const key = String(url.searchParams.get('key') ?? '');
-    return sendJson(200, { sample: m.sampleOf(key), state: m.stateOf(key), file: (await fresh('campaigns/facts.js')).fileOf(key) });
+    return sendJson(200, { sample: m.sampleOf(key), state: m.stateOf(key), enrich: (await fresh('enrich/run.js')).status(key), file: (await fresh('campaigns/facts.js')).fileOf(key) });
   }
   // the same sheets as in the file, for the look inside it
   if (p === '/api/desk/sheet') {
@@ -155,13 +155,23 @@ export async function handle({ req, res, url, sendJson }) {
     if (!f) return sendJson(404, { error: 'no list is built for this company' });
     return sendJson(200, { ...f, sheets: (await fresh('campaigns/sample.js')).sheets((await fresh('outreach/copyfile.js')).slugOf(key)) });
   }
+  // ---- enriching that list: how far it is and what it can use, start, stop, take back, what their file shows, the Blitz key
+  if (p === '/api/desk/enrich') {
+    const m = await fresh('enrich/run.js');
+    if (req.method !== 'POST') { const key = String(url.searchParams.get('key') ?? ''); return sendJson(200, { state: m.status(key), about: m.about(key), ...(url.searchParams.get('only') === 'state' ? {} : { sources: await m.sources() }) }); }
+    const b = await readBody(req);
+    if (!/^company\/[\w&.%-]+$/.test(b.key ?? '')) return sendJson(400, { ok: false, error: 'which company is it for?' });
+    if (b.blitz !== undefined) return say(await (await fresh('enrich/blitz.js')).setKey(b.blitz));
+    return say(b.stop ? m.stop(b.key) : b.back ? m.takeBack(b.key) : b.theirs ? m.shows(b.key, b.theirs) : await m.start(b.key, b.options));
+  }
   if (p === '/desk/sample.xlsx') {
     const key = url.searchParams.get('key');
     const slug = key ? (await fresh('outreach/copyfile.js')).slugOf(key) : String(url.searchParams.get('slug') ?? '').replace(/[^a-z0-9-]+/gi, '');
     if (!existsSync(path.join(root, 'data', 'assets', `${slug}.sample.json`))) return sendJson(404, { error: 'no sample is built for this company' });
-    const file = (await fresh('campaigns/sample.js')).sheet(slug);
-    const name = (key && (await fresh('campaigns/facts.js')).fileOf(key)?.name) || `companies-for-${slug}.xlsx`;
-    res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="companies-for-${slug}.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`, 'cache-control': 'no-store' });
+    const all = url.searchParams.get('all') === '1'; // the owner's own copy, with everything that was found
+    const file = (await fresh('campaigns/sample.js')).sheet(slug, { all });
+    const name = `${all ? 'Everything, ' : ''}${(key && (await fresh('campaigns/facts.js')).fileOf(key)?.name) || `companies-for-${slug}.xlsx`}`;
+    res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="${all ? 'everything' : 'companies'}-for-${slug}.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`, 'cache-control': 'no-store' });
     res.end(file);
     return true;
   }
