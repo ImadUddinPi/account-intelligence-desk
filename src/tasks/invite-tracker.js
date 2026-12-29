@@ -91,8 +91,10 @@ export default async ({ page, h, log, args = {} }) => {
     for (const r of ps.db.prepare(`SELECT person_key, state, last_on_sent, error, tries, done_at FROM connect_queue WHERE login = ? AND state IN ${ps.inv.sql(ps.inv.ON_SENT)}`).all(login)) {
       if (found.has(r.person_key)) continue;
       // a send that was never confirmed and never appeared on Sent did not go out: queue it again (max 3 tries)
-      if (!r.last_on_sent && /not seen to confirm|unconfirmed/i.test(r.error ?? '') && (r.tries ?? 0) < 3 && Date.now() - new Date(r.done_at).getTime() > 3600000) {
-        ps.db.prepare(`UPDATE connect_queue SET state = 'queued', not_before = NULL, error = 'not sent (never appeared in Sent): queued again', done_at = NULL WHERE person_key = ?`).run(r.person_key);
+      if (!r.last_on_sent && ps.inv.UNSEEN.test(r.error ?? '')) {
+        if (Date.now() - new Date(r.done_at).getTime() <= 3600000) continue; // too fresh to tell
+        if ((r.tries ?? 0) < 3) ps.db.prepare(`UPDATE connect_queue SET state = 'queued', not_before = NULL, error = 'not sent (never appeared in Sent): queued again', done_at = NULL WHERE person_key = ?`).run(r.person_key);
+        else ps.db.prepare(`UPDATE connect_queue SET state = 'failed', error = 'never went out: not on the Sent page after 3 tries' WHERE person_key = ?`).run(r.person_key); // no answer of theirs: nobody was asked
         ps.inv.voidSent(ps.db, login, r.person_key, 'never appeared on the Sent page');
         requeued++;
         continue;

@@ -80,7 +80,10 @@ export async function problems({ hours = 24 } = {}) {
       if (l.paused) continue; // the owner's own choice
       if (l.silent) out.push({ level: 'bad', text: `${name(l)}no signal from its worker since ${l.silent.since ? new Date(l.silent.since).toTimeString().slice(0, 5) : 'the start'} (last: ${l.silent.last})` });
       else if (l.state === 'waiting_for_person') out.push({ level: 'bad', text: `${name(l)}${l.cause_text ?? 'waiting for a person'}${l.do ? `: ${l.do}` : ''}` });
-      else if (['browser_closed', 'offline', 'stopped'].includes(l.state)) out.push({ level: 'warn', text: `${name(l)}${l.state_label.toLowerCase()} since ${new Date(l.since).toTimeString().slice(0, 5)}` });
+      const stuck = (await fresh('control/invitations.js')).stuck((await fresh('people-store.js')).db, l.id);
+      if (stuck) out.push({ level: 'bad', text: `${name(l)}${stuck.text} (since ${new Date(stuck.since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })})` });
+      if (l.silent || l.state === 'waiting_for_person') continue;
+      if (['browser_closed', 'offline', 'stopped'].includes(l.state)) out.push({ level: 'warn', text: `${name(l)}${l.state_label.toLowerCase()} since ${new Date(l.since).toTimeString().slice(0, 5)}` });
     }
   } catch {}
 

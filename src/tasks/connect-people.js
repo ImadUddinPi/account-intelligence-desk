@@ -93,7 +93,7 @@ export async function markMenu(page, name) {
   }, name);
 }
 
-async function sendOne(page, h, log, p, cs, pace) {
+export async function sendOne(page, h, log, p, cs, pace) {
   cs.countView();
   (await fresh('quota.js')).record('invite', 'profile', p.person_key);
   await page.goto(p.profile_url, { waitUntil: 'domcontentloaded' });
@@ -161,16 +161,29 @@ async function sendOne(page, h, log, p, cs, pace) {
     const m = await markMenu(page, p.name);
     await page.keyboard.press('Escape');
     if (m.menuItems.some((t) => /pending|withdraw/i.test(t))) return ['sent', null];
-    if (m.hit) return ['sent', 'unconfirmed: Connect is still offered after the click'];
+    if (m.hit) return ['failed', inv.STILL_OFFERED];
   }
+  if (again.connect) return ['failed', inv.STILL_OFFERED]; // seen on the Sent page after all, the tracker takes it back
   return ['sent', 'sent, but "Pending" was not seen to confirm'];
+}
+
+/** the window that opened after Connect, or null. Since the middle of December 2026 it is a plain <dialog open> without a role,
+ *  while empty [role="dialog"] boxes stand in the page all the time: only one with words about an invitation counts. */
+async function inviteWindow(page, h, ms) {
+  // never one somebody can type a message in: that is a chat
+  const w = page.locator('dialog[open], [role="dialog"], [role="alertdialog"]').filter({ visible: true, hasText: /invitation|\bnote\b|to connect|e-?mail address|limit/i, hasNot: page.locator('[contenteditable="true"]') });
+  for (const end = Date.now() + ms; ; await h.sleep(400)) {
+    if (await w.count().catch(() => 0)) return w.last();
+    if (Date.now() >= end) return null;
+  }
 }
 
 // after clicking Connect: the "Add a note?" dialog -> "Send without a note" (never a note); the limit / email
 // checks. Returns [state, error] when it decided, or null when nothing more was seen (caller confirms Pending).
 async function afterClick(page, h, expectDialog) {
-  const dialog = page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible').last();
-  const dText = (await dialog.innerText().catch(() => '')) || '';
+  const dialog = await inviteWindow(page, h, expectDialog ? 6000 : 3000);
+  const dText = (await dialog?.innerText().catch(() => '')) || '';
+  if (!dText.trim()) return null; // no window at all: some Connect buttons send straight away (the caller checks for "Pending")
   if (/weekly invitation limit|reached the (weekly )?limit|too many invitations/i.test(dText)) {
     writeFileSync(inv.limitFileOf(), JSON.stringify({ since: new Date().toISOString(), until: new Date(Date.now() + 4 * 86400000).toISOString(), reason: dText.slice(0, 200) }, null, 2));
     await page.keyboard.press('Escape');
@@ -185,8 +198,6 @@ async function afterClick(page, h, expectDialog) {
   if (!(await send.count())) send = dialog.locator('button').filter({ hasText: /^\s*Send without a note\s*$/ }).first();
   if (!(await send.count())) send = dialog.locator('button').filter({ hasText: /^\s*Send( now| invitation)?\s*$/ }).first();
   if (!(await send.count())) {
-    // no dialog at all: some Connect buttons send straight away (the caller checks for "Pending")
-    if (!dText.trim()) return null;
     await page.keyboard.press('Escape');
     return ['failed', `no "Send without a note" (${dText.split('\n')[0]?.slice(0, 80)})`];
   }
@@ -431,7 +442,7 @@ export async function sendInPlace(page, h, log, companyKey, { dry = false } = {}
     await h.humanClick(page, btn);
     await h.sleep(rand(1800, 3500));
     let r = await afterClick(page, h, false);
-    if (!r) r = (await markCard(page, slug, p.name)).pending ? ['sent', null] : ['sent', 'sent from the People tab, "Pending" not seen'];
+    if (!r) { const c = await markCard(page, slug, p.name); r = c.pending ? ['sent', null] : c.connect ? ['failed', inv.STILL_OFFERED] : ['sent', 'sent from the People tab, "Pending" not seen']; }
     ps.db.prepare(`UPDATE connect_queue SET path = 'in_place', company_key = coalesce(company_key, ?) WHERE person_key = ? AND login = ?`).run(companyKey, p.person_key, logins.must());
     ps.markConnect(p.person_key, r[0], r[1]);
     qt.record('invite', 'in_place', p.person_key);
@@ -512,6 +523,8 @@ export async function drainConnects(page, h, log, { max = 3, gap, source = null 
     log(`  connect ${p.name}: ${state}${err ? ` (${err})` : ''}`);
     done++;
     if (/invitation limit/.test(err ?? '')) break;
+    const st = inv.stuck(ps.db);
+    if (st) { log(`  connect: STOPPED, ${st.text}`); break; }
   }
   if (waiting) log(`  connect: ${waiting} approved waiting — ${why}`);
   return done;

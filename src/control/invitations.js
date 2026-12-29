@@ -29,6 +29,10 @@ export const REVIVE_ON_SENT = ['pending', 'left_sent', 'failed', 'queued', 'send
 /** in the error of an invitation whose send was cut off and that the Sent page then did not show: it is tried again, and if
  *  LinkedIn already says "Pending" it had gone out after all */
 export const CUT_OFF = 'cut off while sending';
+/** Connect was pressed and LinkedIn still offers it: nothing went out */
+export const STILL_OFFERED = 'not sent: Connect is still offered after the click';
+/** the error of an invitation nobody has seen go out. The words before 30 December 2026 are kept in old rows */
+export const UNSEEN = /not seen to confirm|"Pending" not seen|^unconfirmed|^not sent: Connect/i;
 /** left the Sent page (accepted, withdrawn or expired; not yet confirmed) */
 export const LEFT_SENT = ['left_sent', 'closed'];
 /** a Connect click can be taken back while in these */
@@ -213,11 +217,21 @@ export function spacing(db, gapMinutes = null, login = logins.must()) {
   return { ok: wait <= 0, waitMs: Math.max(0, wait), lastAt };
 }
 
+/** the last three that were tried did not go out as far as anybody can see: LinkedIn has probably changed its page. From
+ *  15 to 29 December 2026 that went on for 97 invitations before it was noticed. null = all well */
+export function stuck(db, login = logins.must()) {
+  const last = db.prepare(`SELECT error, done_at, last_on_sent FROM connect_queue WHERE login = ? AND path IS NOT NULL AND done_at IS NOT NULL AND state NOT IN ${sql(IN_QUEUE)} ORDER BY done_at DESC LIMIT 3`).all(login);
+  if (last.length < 3 || last.some((r) => r.last_on_sent || !UNSEEN.test(r.error ?? ''))) return null;
+  return { since: last[2].done_at, last: last[0].done_at, text: 'the last 3 invitations did not go out: LinkedIn may have changed its Connect window. One try a day until one goes through' };
+}
+
 /** why invitations can't go out right now (null = they can); cooldown is the policy's, passed in */
 export function blocked(db, cooldown = null, login = logins.must()) {
   const lim = connectLimit(login);
   if (lim) return `LinkedIn invitation limit until ${new Date(lim.until).toLocaleString()}`;
   if (cooldown) return `LinkedIn cooldown until ${new Date(cooldown.until ?? cooldown).toLocaleString()}`;
+  const st = stuck(db, login);
+  if (st && Date.now() - new Date(st.last).getTime() < 20 * 3600000) return st.text;
   const n = counts(db, login);
   const cap = caps(db, login);
   const peer = login === logins.FIRST ? peerSent7d() : null;
