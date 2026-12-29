@@ -75,7 +75,7 @@ export async function learn(domains, { searches = 1, pages = 0, site = null } = 
     if (k && (saidBy.get(k)?.share ?? -1) < share) saidBy.set(k, { url, share: share <= 100 ? share : 0 });
   };
   const d = domains[0];
-  const asks = [`"@${d}"`, `"@${d}" email format`, `"@${d}" contact marketing OR press OR events`].slice(0, searches);
+  const asks = [`${d} email address format employees`, `${d} contact email address`, `${d} press contact email marketing events`].slice(0, searches); // anything with "@..." in it is refused by the search service
   for (const hits of await Promise.all(asks.map((q) => find(q, { n: 20 }).catch(() => [])))) for (const h of hits) take(h.text, h.url);
   if (pages && site) {
     const home = await readPage(site, { render: false }).catch(() => null);

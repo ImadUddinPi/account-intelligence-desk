@@ -56,7 +56,7 @@ export default async function run({ page, log, args }) {
     }
   }
   if (r.state === 'sent') chats.sent(chats.idFor(key), text);
-  if (r.attached && r.state !== 'not_sent') (await fresh('campaigns/own.js')).went(store.companyFor(key)); // a file of the owner's own goes along by itself only once
+  if (r.attached && r.state === 'unclear') (await fresh('campaigns/own.js')).went(store.companyFor(key)); // sent: store.js does it
   if (r.state === 'unclear') store.recordPaste(key, { ...what, pasted: true }); // the next read of the conversations settles it
   if (r.state === 'unclear' || r.theirs) Q.enqueue({ login, kind: 'network', task: 'src/tasks/read-conversations.js', args: { mode: 'read' }, priority: Q.PRIORITY.button, source: 'button', dedupe: 'conversations' });
   return end(r);

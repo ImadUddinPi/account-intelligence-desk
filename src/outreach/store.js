@@ -199,6 +199,7 @@ const holderOf = (key) => ps.owner.ownerOf(key)?.login ?? null;
 const { acting } = await fresh('logins/state.js');
 const camp = await fresh('campaigns/store.js');
 const { guess } = await fresh('campaigns/labels.js');
+const own = await fresh('campaigns/own.js');
 
 /** Why now: the account's freshest dated signal (what happened, when, where it was read). null when it has none. */
 async function freshestSignals() {
@@ -778,7 +779,7 @@ export function recordSent(key, b = {}, row = null) {
     });
     if (/^m\d+$/.test(b.message_id ?? '')) camp.usedMessage(b.message_id.slice(1));
     camp.talkMoved(key, 'us', { at, on: answered ? null : addBusinessDays(new Date(at), gap) });
-    if (b.file) camp.listWent(key, at);
+    if (b.file) { camp.listWent(key, at); own.went(companyFor(key)); }
     clearPaste(key);
     mirrorChannels();
     setStatus(key, 'sent');
@@ -818,7 +819,7 @@ export function recordAnswer(key, { login = null, text = null, occurred_at = nul
     const m = text ? ownDraft(key, text, "kind = 'reply'") : null;
     if (m) camp.usedMessage(m.id);
     camp.talkMoved(key, 'us', { at });
-    if (file && (/\.xlsx?\b/i.test(file) || !/\.[a-z0-9]{3,4}\b/i.test(file))) camp.listWent(key, at);
+    if (file && (/\.xlsx?\b/i.test(file) || !/\.[a-z0-9]{3,4}\b/i.test(file))) { camp.listWent(key, at); own.went(companyFor(key)); } // also when it was sent by hand on LinkedIn
     const p = pasteOf(key);
     if (p && (plain(p.text) === plain(text) || new Date(p.at) <= new Date(at))) clearPaste(key);
     return { ok: true };

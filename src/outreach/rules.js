@@ -7,7 +7,7 @@
 // Every finding is { level: 'bad' | 'warn', msg }. 'bad' = must not be sent as it stands.
 
 const DAY = 86400000;
-export const LIMITS = { target: 320, max: 400, followUpMax: 400, deliveryMax: 600, sentenceWords: 25, brands: 2 };
+export const LIMITS = { target: 420, max: 450, followUpMax: 480, deliveryMax: 600, sentenceWords: 25, brands: 2 };
 
 const CLIENTS = /\b(our clients?|we work with|we(?:'ve| have) worked with|other organi[sz]ers (?:we|I)|other event teams|case stud|we helped|we've helped|across organi[sz]ers|results? (?:we|I) (?:got|saw)|\d+%\s*(?:more|lift|increase|uplift))/i;
 const HYPE = /\b(game[- ]chang|revolutioni[sz]|synergy|leverag|unlock|cutting[- ]edge|hope this finds|quick question|quick one|touch base|circle back|just checking in|bump(?:ing)? this)/i;
