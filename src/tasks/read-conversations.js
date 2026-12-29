@@ -46,7 +46,7 @@ export function parseStamp(s, now = new Date()) {
 }
 
 /** "You: hi" · "Jane: hi" · "hi" · "You reacted 👍 to ..." · "You sent an attachment", which LinkedIn writes without the colon */
-function whoWrote(preview) {
+export function whoWrote(preview) {
   const t = String(preview ?? '').replace(/\s+/g, ' ').trim();
   if (/^(you|[^:]{2,40}) reacted\b/i.test(t)) return { by: 'note', snippet: t };
   if (/^you:\s*/i.test(t)) return { by: 'me', snippet: t.replace(/^you:\s*/i, '') };
@@ -54,8 +54,8 @@ function whoWrote(preview) {
   return { by: 'them', snippet: t };
 }
 
-const LIST = '.msg-conversations-container__conversations-list, ul[aria-label*="onversation"], [role="list"][aria-label*="onversation"]';
-const ITEM = 'li.msg-conversation-listitem, li[class*="msg-conversation-listitem"], li[class*="msg-conversations-container__convo-item"], [role="listitem"]';
+export const LIST = '.msg-conversations-container__conversations-list, ul[aria-label*="onversation"], [role="list"][aria-label*="onversation"]';
+export const ITEM = 'li.msg-conversation-listitem, li[class*="msg-conversation-listitem"], li[class*="msg-conversations-container__convo-item"], [role="listitem"]';
 
 /** the conversation rows on screen */
 const readRows = (page) => page.evaluate(({ LIST, ITEM }) => {

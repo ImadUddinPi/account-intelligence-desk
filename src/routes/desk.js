@@ -49,6 +49,7 @@ export async function handle({ req, res, url, sendJson }) {
 
   // ---- today
   if (p === '/api/desk/today') return sendJson(200, await (await fresh('campaigns/today.js')).data({ login: view }));
+  if (p === '/api/desk/pulse') return sendJson(200, (await fresh('inbox/pulse.js')).since(url.searchParams.get('since'), view));
   if (p === '/api/desk/count') return sendJson(200, await (await fresh('campaigns/today.js')).count({ login: view }));
   if (p === '/api/desk/decide' && req.method === 'POST') return say(await (await fresh('campaigns/today.js')).decide({ ...(await readBody(req)), login: view }));
   if (p === '/api/desk/again' && req.method === 'POST') { // a question that was set aside is asked again

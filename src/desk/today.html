@@ -166,6 +166,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'e') { $('.paper [data-edit]')?.click(); e.preventDefault(); }
 });
 addEventListener('desk:reload', () => { forget(); load(); });
+addEventListener('desk:news', () => { if (!editing.size && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) load(); });
 await load({ keep: false });
 setInterval(() => { if (!document.hidden && !editing.size && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && !document.querySelector('.evcard:not([hidden])')) load(); }, 60000);
 </script>

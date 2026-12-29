@@ -6,6 +6,7 @@
 // Same HTTP paths and answers as src/bridge.js, so the conductor, scripts/run.js and scripts/now.js do not change:
 //   GET /status   GET /api/state   POST /run {file,args,trigger}   GET /job?from=n
 //   POST /api/ops/force-stop   POST /api/ops/downloads-default   GET /api/diag
+//   POST /lookout {expression} | {go: true} | {away: true}   the second tab, parked on the inbox list (src/inbox/lookout.js)
 // Started by the conductor instead of the bridge when data/broker.enabled exists. Log: data/bridge.log.
 // One broker serves one login (AID_LOGIN, set by that login's worker): its own port, tab file, history and browser.
 // It imports only node: modules, settings, logins, cdp-endpoint, ws-server and node-flags: keep it that way, that is what keeps it small.
@@ -44,11 +45,11 @@ let tabs = new Set();          // targets the current job may see
 let poll = null;
 const stats = { toJob: 0, toEdge: 0, refused: 0 };
 
-const call = (method, params = {}) => new Promise((ok, no) => {
+const call = (method, params = {}, sessionId = undefined) => new Promise((ok, no) => {
   if (!up) return no(new Error('Edge is not attached'));
   const id = nextId++;
   waiting.set(id, { ok, no });
-  up.send(JSON.stringify({ id, method, params }));
+  up.send(JSON.stringify({ id, method, params, sessionId }));
 });
 
 function onEdgeMessage(data) {
@@ -58,6 +59,10 @@ function onEdgeMessage(data) {
     waiting.delete(m.id);
     return m.error ? w.no(new Error(m.error.message)) : w.ok(m.result);
   }
+  // what belongs to the lookout's tab never reaches a job
+  if (m.sessionId && m.sessionId === look.session) return;
+  if (m.method === 'Target.attachedToTarget' && m.params.targetInfo?.targetId === look.target) return void (look.session = m.params.sessionId);
+  if (m.method === 'Target.detachedFromTarget' && m.params.sessionId === look.session) return void Object.assign(look, { session: null, world: null });
   if (!m.sessionId && m.method === 'Target.attachedToTarget') sessions.add(m.params.sessionId);
   if (!m.sessionId && m.method === 'Target.detachedFromTarget') sessions.delete(m.params.sessionId);
   if (client) { stats.toJob++; client.send(data); }
@@ -85,6 +90,7 @@ function ensure() {
       attachNote = 'Edge disconnected';
       say(attachNote);
       for (const w of waiting.values()) w.no(new Error('Edge disconnected'));
+      Object.assign(look, { target: null, session: null, world: null });
       waiting.clear();
       client?.close();
     };
@@ -112,6 +118,68 @@ async function ensureTab() {
   return targetId;
 }
 
+// ------------------------------------------------------------------ the lookout: a second tab, parked on the inbox list
+// LinkedIn shows every new message there by itself, and no conversation is open, so nothing is marked as read. It is looked at
+// while jobs run too, through a session of its own that no job is shown. What it means is worked out in src/inbox/lookout.js.
+const LOOKOUT = 'https://www.linkedin.com/messaging/compose/';
+const lookFile = logins.pathOf(LOGIN, 'lookout.json');
+const look = { target: null, session: null, world: null };
+const soon = (p, ms = 12000) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('the lookout tab does not answer')), ms))]);
+const inLook = (method, params) => soon(call(method, params, look.session));
+/** the tab, attached and awake; made in the background when it is not there. true when it was made now */
+async function lookTab() {
+  if (look.session) return false;
+  const saved = existsSync(lookFile) ? JSON.parse(readFileSync(lookFile, 'utf8')).targetId : null;
+  const { targetInfos } = await soon(call('Target.getTargets'));
+  let made = false;
+  look.target = saved && targetInfos.some((t) => t.type === 'page' && t.targetId === saved) ? saved : null;
+  if (!look.target) {
+    look.target = (await soon(call('Target.createTarget', { url: LOOKOUT, background: true }))).targetId;
+    writeFileSync(lookFile, JSON.stringify({ targetId: look.target }));
+    made = true;
+  }
+  look.session = (await soon(call('Target.attachToTarget', { targetId: look.target, flatten: true }))).sessionId;
+  look.world = null;
+  // behind other tabs it would fall asleep, and LinkedIn would stop telling it anything
+  await inLook('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  await inLook('Page.setWebLifecycleState', { state: 'active' }).catch(() => {});
+  return made;
+}
+/** the value of an expression, worked out beside the page's own scripts and not among them */
+async function lookFor(expression) {
+  for (const again of [true, false]) {
+    if (!look.world) {
+      const { frameTree } = await inLook('Page.getFrameTree', {});
+      look.world = (await inLook('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'lookout' })).executionContextId;
+    }
+    try {
+      const r = await inLook('Runtime.evaluate', { expression, contextId: look.world, returnByValue: true, awaitPromise: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split('\n')[0] ?? 'the look failed');
+      return r.result.value;
+    } catch (e) {
+      look.world = null; // the page has moved on: its old world is gone
+      if (!again || !/context|world/i.test(e.message)) throw e;
+    }
+  }
+}
+async function lookout({ expression = null, go = false, away = false }) {
+  if (!up) return { ok: false, why: 'Edge is not attached' };
+  if (away) {
+    if (look.target) await soon(call('Target.closeTarget', { targetId: look.target })).catch(() => {});
+    Object.assign(look, { target: null, session: null, world: null });
+    rmSync(lookFile, { force: true });
+    return { ok: true };
+  }
+  try {
+    const made = await lookTab();
+    if (go && !made) { look.world = null; await inLook('Page.navigate', { url: LOOKOUT }); }
+    return { ok: true, made: made || go, value: expression && !made && !go ? await lookFor(String(expression)) : null };
+  } catch (e) {
+    if (/does not answer|session|target/i.test(e.message)) Object.assign(look, { session: null, world: null });
+    return { ok: false, why: e.message.split('\n')[0] };
+  }
+}
+
 // Tasks that work on a tab the owner opened: they may see that one tab too. Every other task sees only the system's tab.
 const EXPOSE = {
   'src/tasks/fill-chat.js': (url, args) => /linkedin\.com\/messaging\//.test(url) || url.split('?')[0] === String(args.url ?? '').split('?')[0],
@@ -133,7 +201,7 @@ async function fromJob(text, ctx) {
         if (ctx.tab) await attachTab(ctx.tab).catch(() => {});
         if (ctx.expose) poll = setInterval(async () => {
           const all = await call('Target.getTargets').catch(() => null);
-          for (const t of all?.targetInfos ?? []) if (t.type === 'page' && !tabs.has(t.targetId) && ctx.expose(t.url)) await attachTab(t.targetId).catch(() => {});
+          for (const t of all?.targetInfos ?? []) if (t.type === 'page' && t.targetId !== look.target && !tabs.has(t.targetId) && ctx.expose(t.url)) await attachTab(t.targetId).catch(() => {});
         }, 700);
         return;
       case 'Browser.setDownloadBehavior': return reply({}); // Edge's own download setting is left alone
@@ -269,7 +337,7 @@ const handler = async (req, res) => {
   };
   try {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/status') return send(200, { connected: !!up, busy, login: LOGIN, instance: INSTANCE, attachNote });
+    if (url.pathname === '/status') return send(200, { connected: !!up, busy, login: LOGIN, instance: INSTANCE, attachNote, lookout: true });
     if (url.pathname === '/api/state') {
       return send(200, {
         login: LOGIN,
@@ -291,6 +359,7 @@ const handler = async (req, res) => {
       const j = startJob(b.file, b.args ?? {}, b.trigger ?? 'manual', b.open ?? null);
       return send(202, { id: j.id, instance: INSTANCE });
     }
+    if (url.pathname === '/lookout' && req.method === 'POST') return send(200, await lookout(await body(req)));
     if (url.pathname === '/job') {
       const from = Number(url.searchParams.get('from') ?? 0);
       return send(200, { id: job.id, instance: INSTANCE, tab: job.tab ?? null, file: job.file, done: job.done, ok: job.ok, error: job.error, result: job.result, log: job.log.slice(from), next: job.log.length });

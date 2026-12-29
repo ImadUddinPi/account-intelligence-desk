@@ -792,6 +792,15 @@ function same(a, b) {
 same.plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
 /** is this text of ours written down for them already? */
 export const saidBefore = (key, text) => db.prepare(`SELECT text FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered')`).all(key).some((e) => same(e.text, text));
+/** the list of conversations gives a message without its paragraphs: once the conversation has been open anyway, its words get them back */
+export function withParagraphs(key, texts) {
+  let n = 0;
+  for (const e of db.prepare(`SELECT id, text FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND confidence = 'read in the inbox list' AND text NOT LIKE '%' || char(10) || '%'`).all(key)) {
+    const t = texts.find((x) => x.includes('\n') && same.plain(x) === same.plain(e.text));
+    if (t) n += db.prepare('UPDATE outreach_events SET text = ? WHERE id = ?').run(t, e.id).changes;
+  }
+  return n;
+}
 /** everything they have written to us that the desk knows */
 export const theirWords = (key) => db.prepare(`SELECT text FROM outreach_events WHERE person_key = ? AND kind = 'replied' AND text IS NOT NULL`).all(key).map((e) => e.text);
 /** a reply that is written down already, by when they wrote it */

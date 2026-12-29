@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync, existsSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
+import { state as kept } from '../state.js';
 import { codeStamp } from '../stamp.js';
 import * as logins from '../logins.js';
 import { FLAGS } from '../node-flags.js';
@@ -207,6 +208,10 @@ export async function systemLanes({ Q, say, notify, mods, SHADOW }) {
 /** ctx as above, plus login: whose worker this is */
 export async function workerLanes({ Q, say, notify, mods, SHADOW, login }) {
   const mine = Q.ofLogin(login);
+  // the lookout (src/inbox/lookout.js): a parked tab on the inbox list, looked at every few seconds, also while jobs run
+  if (!SHADOW && !kept[`lookout ${login}`]) {
+    kept[`lookout ${login}`] = setInterval(async () => { try { await (await fresh('inbox/lookout.js')).look({ login, Q, say, notify }); } catch (e) { say(`lookout failed: ${e.message.split('\n')[0]}`); } }, 3000);
+  }
   // posts by the people at the top Focus accounts (src/tasks/read-person-posts.js): one small batch at a time, between the others.
   // Only once the loaded policy knows the kind, so it can never run without the quiet-window, cooldown and page-budget checks.
   if (!SHADOW && !Q.hasOpen('person-posts', login) && Date.now() >= mine.get('batchRestUntil', 0)) {
@@ -242,7 +247,7 @@ export async function workerLanes({ Q, say, notify, mods, SHADOW, login }) {
         } catch {} // the desk has not been opened yet
         const [lo, hi] = cfg.afterPasteMinutes;
         const wait = paste ? lo + (new Date(paste).getSeconds() / 60) * (hi - lo) : 0;
-        const why = Date.now() - last > cfg.everyMinutes * 60000 ? 'due' : paste && Date.now() - new Date(paste) > wait * 60000 ? 'after a paste' : null;
+        const why = Date.now() - last > cfg.everyMinutes * 60000 ? 'due' : paste && Date.now() - new Date(paste) > wait * 60000 && !Q.kvGet(`lookout:${login}`)?.ok ? 'after a paste' : null;
         if (why && (await (await mods()).policy.can('network', { __login: login })).ok) {
           mine.set('conversations', String(Date.now()));
           Q.enqueue({ login, kind: 'network', task: 'src/tasks/read-conversations.js', args: { mode: 'read' }, priority: Q.PRIORITY.network, source: 'runner', dedupe: 'conversations' });

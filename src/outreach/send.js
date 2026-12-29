@@ -56,6 +56,7 @@ export async function send(tab, { text, name, member, file = null, knows = () =>
   if (!(await box.waitFor({ state: 'visible', timeout: 25000 }).then(() => true, () => false))) return no('LinkedIn shows no chat box for them');
   // the conversation loads after the box: until it stands still, or LinkedIn shows the card of somebody never written to
   let at = await read(tab);
+  const heard = () => at.messages.filter((m) => !m.mine).map((m) => m.text);
   for (let i = 0, still = 0; i < 16 && still < (at.messages.length || at.card ? 2 : 8); i++) {
     await sleep(600);
     const now = await read(tab);
@@ -74,7 +75,7 @@ export async function send(tab, { text, name, member, file = null, knows = () =>
   // is there anything to do, and has something changed?
   const want = plain(text);
   const theirLast = at.messages.findLastIndex((m) => !m.mine);
-  if (at.messages.some((m, i) => m.mine && i > theirLast && plain(m.text) === want)) return log('it stood in the conversation already'), { state: 'already' };
+  if (at.messages.some((m, i) => m.mine && i > theirLast && plain(m.text) === want)) return log('it stood in the conversation already'), { state: 'already', heard: heard() };
   const since = at.messages.slice(at.messages.findLastIndex((m) => m.mine) + 1).filter((m) => !knows(m.text));
   const theirs = since.map((m) => m.text).join('\n\n');
   if (since.length && plain(theirs) !== plain(seen)) return no('they wrote something you have not seen here yet', { theirs });
@@ -135,7 +136,7 @@ export async function send(tab, { text, name, member, file = null, knows = () =>
     const sure = (await read(tab).catch(() => null))?.messages.findLast((m) => m.mine && plain(m.text) === want) ?? mine.at(-1);
     if (FAILED.test(sure.rest)) return { state: 'unclear', why: 'LinkedIn marks it as not delivered', attached };
     log('it stands in the conversation');
-    return { state: 'sent', attached };
+    return { state: 'sent', attached, heard: heard() };
   }
   if (last && plain(last.draft) === want) return giveUp(`LinkedIn did not take it${last.says ? `: ${last.says}` : ''}`);
   return { state: 'unclear', why: `it was not seen in the conversation${last?.says ? `. LinkedIn says: ${last.says}` : ''}`, attached };

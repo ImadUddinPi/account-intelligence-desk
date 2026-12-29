@@ -34,6 +34,8 @@ export default async function run({ page, log, args }) {
     stopped: () => { const w = Q.get(work); return !!w?.cancel || w?.state === 'cancelled'; },
     pressing: () => keep({ state: 'pressing' }),
   });
+  if (r.heard) store.withParagraphs(key, r.heard);
+  delete r.heard;
   const what = { ...draft, text, login, file: r.attached ? path.basename(file) : null };
   if (r.state === 'sent' || r.state === 'already') {
     const at = new Date().toISOString();

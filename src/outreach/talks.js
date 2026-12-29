@@ -96,6 +96,39 @@ const recordedByOwner = (key, item) => {
   return sameText(item.snippet, s.text) || (s.source === 'click' && item.at && Math.abs(new Date(item.at) - new Date(s.occurred_at ?? s.at)) < DAY);
 };
 
+/** what was saved of a conversation, by the name in the list; `same` when the list still says the same */
+export function saved(login, item) {
+  const r = db.prepare('SELECT * FROM login_conversations WHERE login = ? AND thread_key = ?').get(login, threadKey(item.name));
+  return { row: r ?? null, same: !!r && r.last_by === item.by && (r.snippet != null ? r.snippet === item.snippet : !!item.at && r.last_at?.slice(0, 10) === item.at.slice(0, 10)) };
+}
+/** their messages the desk knows since our last word */
+const sinceUs = (key) => { const l = db.prepare(`SELECT kind FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied') ORDER BY id DESC LIMIT 40`).all(key); const n = l.findIndex((e) => e.kind !== 'replied'); return n < 0 ? l.length : n; };
+/** One row of the inbox list that says something new, seen by the lookout (src/inbox/lookout.js). The list holds the whole last
+ *  message, so it is written down from there and the conversation stays unopened and unread. watched: it changed under our
+ *  eyes, so no message in between was missed. Returns { what, reply? } or { open: true } when the list cannot tell all of it. */
+export function live(key, item, { watched = false } = {}) {
+  const o = row(key);
+  if (!o) return { what: 'not on the desk' };
+  if (!keeps(key, item.login)) return note(item, key), { what: 'held by another login' };
+  if (item.by === 'note') return note(item, key, 'name', true), { what: 'a reaction, not a message' };
+  const talking = ['replied', 'meeting', 'client'].includes(o.stage);
+  if (item.by === 'me') {
+    if (needsOpening(key, item) === 'preview') return { what: settle(key, item) };
+    if (/^you (?:sent|shared) /i.test(item.snippet)) return { open: true }; // a file: its name stands only in the conversation
+    if (talking && !paste(key)) {
+      const r = store.recordAnswer(key, { login: item.login, text: item.snippet, occurred_at: item.at, precision: item.precision });
+      return note(item, key, 'name', true), { what: r.already ? 'already recorded' : 'answered by you' };
+    }
+    return { what: settle(key, item, { messages: [{ by: 'me', text: item.snippet, at: item.at, precision: item.precision }] }) };
+  }
+  // more unread ones than the desk knows: those before the last are read in the conversation, all together and in their order
+  const known_ = sinceUs(key);
+  if (item.count != null ? item.count > known_ + 1 : !watched) return { open: true };
+  const r = store.recordReply(key, { login: item.login, text: item.snippet, occurred_at: item.at, precision: item.precision, source: 'detected', confidence: 'read in the inbox list' });
+  note(item, key, 'name', true);
+  return r.ok && !r.already ? { what: 'reply', reply: { key, name: item.name, text: item.snippet } } : { what: 'already recorded' };
+}
+
 /** nothing new · settled from the preview · or the conversation must be opened */
 export function needsOpening(key, item, { baseline = false } = {}) {
   if (unchanged(known(key, item.login), item) || item.by === 'note') return 'nothing';

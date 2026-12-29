@@ -25,7 +25,7 @@
 <script type="module">
 // One deal, everything about it on the table at once. What fits where is decided in deals.css, by the room there is; this
 // script only fills the parts. How the parts fold: docs/design/deals-page.md
-import { $, $$, esc, get, post, day, clock, when, plural, inDays, toast, outside, company, forLogin, E } from '/desk/ui.js';
+import { $, $$, esc, get, post, showLive, day, clock, when, plural, inDays, toast, outside, company, forLogin, E } from '/desk/ui.js';
 import { fileCard, forgetSheet, peek } from '/desk/sheet.js';
 import { paper, onPaper, wentOut, talk, onLabel, openLabel, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk, reasonText } from '/desk/parts.js';
 import { openWish, strip as howFar, brief, fitTag, mailOf, more, hasMore } from '/desk/enrich.js';
@@ -92,7 +92,8 @@ const EMPTY = '<p class="empty">Nothing read yet. The desk reads your LinkedIn c
 function fill(el, html) { const s = $('.scroll', el)?.scrollTop ?? 0; el.innerHTML = html; const n = $('.scroll', el); if (n) n.scrollTop = s; }
 function talkPane() {
   const has = p.conversation.some((m) => m.text);
-  fill($('#talk'), `<h2>The conversation${has ? `<button class="b small copy" data-copytalk title="Copy the whole conversation (C)" aria-label="Copy the whole conversation">${CLIP}<span>Copy</span><kbd aria-hidden="true">C</kbd></button>` : ''}</h2><div class="scroll">${talk(p.conversation) || EMPTY}</div>`);
+  fill($('#talk'), `<h2>The conversation<span data-live></span>${has ? `<button class="b small copy" data-copytalk title="Copy the whole conversation (C)" aria-label="Copy the whole conversation">${CLIP}<span>Copy</span><kbd aria-hidden="true">C</kbd></button>` : ''}</h2><div class="scroll">${talk(p.conversation) || EMPTY}</div>`);
+  showLive($('#talk [data-live]'));
 }
 function dockPane() {
   const el = $('#dock');
@@ -305,6 +306,15 @@ document.addEventListener('keydown', (e) => {
   if (k === 'f') { e.preventDefault(); if ($('#tabs [data-tab="talk"]')) fit('talk'); openLabel(); }
   if (k === '/') { e.preventDefault(); openList(); $('#find')?.focus(); }
   if (k === 'j' || k === 'k') { const l = all.deals.filter((d) => !d.outcome); const i = l.findIndex((d) => d.id === id); const n = l[i + (k === 'j' ? 1 : -1)]; if (n) goTo(n.id); }
+});
+// they wrote: the conversation shows it at once. Words that are being written are left alone
+addEventListener('desk:news', async () => {
+  if (!editing.size && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && !$('dialog[open]')) { await load(); } else {
+    const n = p && (await get(`/api/desk/deal?id=${id}`).catch(() => null));
+    if (n?.id === p?.id) { p = n; strip(); line(); talkPane(); }
+  }
+  const t = $('#talk .scroll');
+  if (t) t.scrollTop = t.scrollHeight;
 });
 let timer = 0;
 document.addEventListener('input', (e) => {
