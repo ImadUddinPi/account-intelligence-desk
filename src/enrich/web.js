@@ -27,7 +27,8 @@ export async function find(q, { n = 10 } = {}) {
       const r = await fetch('https://google.serper.dev/search', { method: 'POST', headers: { 'X-API-KEY': json('data/secrets.json').serper, 'content-type': 'application/json' }, body: JSON.stringify({ q, num: n, autocorrect: false }), signal: AbortSignal.timeout(20000) }).catch(() => null);
       if (r) count('serper');
       if (r?.ok) return ((await r.json()).organic ?? []).map((x) => ({ title: x.title ?? '', url: x.link, text: [x.title, x.snippet].filter(Boolean).join('. ') }));
-      if (r && [400, 401, 402, 403].includes(r.status)) { resting = Date.now() + 30 * 60000; break; }
+      if (r?.status === 400) break; // this one question is not allowed: the next one may be
+      if (r && [401, 402, 403].includes(r.status)) { resting = Date.now() + 30 * 60000; break; }
     }
   }
   if (l.exa > 0) {

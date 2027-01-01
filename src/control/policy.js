@@ -7,6 +7,7 @@
 //   args the conductor passes: __work (queue id), __override (Do now: ignores hold/pause, not cooldown),
 //   ignoreQuiet, source ('button' skips the invitation spacing)
 import { readFileSync, existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { open } from '../db.js';
@@ -107,7 +108,7 @@ export async function can(kind, args = {}) {
   if (LINKEDIN.has(kind)) {
     // the first login's browser is shared with the deal-flow-desk project: its conductor names itself in this lock file while it runs
     if (login === logins.FIRST) try {
-      const lf = path.join(process.env.USERPROFILE ?? '', '.linkedin-browser.lock');
+      const lf = path.join(os.homedir(), '.linkedin-browser.lock');
       if (existsSync(lf)) {
         const l = JSON.parse(readFileSync(lf, 'utf8'));
         let live = false;

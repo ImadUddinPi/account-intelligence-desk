@@ -11,6 +11,7 @@ import { root } from '../settings.js';
 import { codeStamp } from '../stamp.js';
 import { state as kept } from '../state.js';
 import { powershell } from '../proc.js';
+import { WINDOWS, folderInUse } from '../machine.js';
 import { browserOf, debugEndpoint, liveEndpoint } from '../cdp-endpoint.js';
 import * as logins from '../logins.js';
 
@@ -19,11 +20,13 @@ const W = (kept.worker ??= { disconnectedSince: null, startedBrowserAt: 0, runni
 
 // ---------------------------------------------------------------- the browser
 const STABLE_EDGE = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean).map((d) => path.join(d, 'Microsoft', 'Edge', 'Application', 'msedge.exe')).find((p) => existsSync(p)) ?? 'msedge.exe';
-const programOf = (login) => (login === logins.FIRST ? STABLE_EDGE : browserOf(login).program ?? STABLE_EDGE);
+/** the program of this login's browser; null when none is named and this is not Windows, where it is stable Edge */
+const programOf = (login) => browserOf(login).program ?? (WINDOWS ? STABLE_EDGE : null);
 
-/** is this login's own browser open? Told apart by the data folder on its command line; L1's has none. */
+/** is this login's own browser open? On Windows told apart by the data folder on its command line; the owner's own has none. */
 export async function browserRunning(login) {
   if (Date.now() - W.running.at < 15000) return W.running.v;
+  if (!WINDOWS) return (W.running = { at: Date.now(), v: folderInUse(browserOf(login).folder) }).v;
   const exe = path.basename(programOf(login)).replace(/'/g, '');
   // an answer that did not come, or processes whose command lines are not shown, say nothing: then it counts as open, so
   // no second browser is ever started on a guess
@@ -32,23 +35,25 @@ export async function browserRunning(login) {
   if (all == null || (Number(all) > 0 && Number(shown) === 0)) return true;
   const lines = answer.toLowerCase().split(/\r?\n/).slice(1).filter(Boolean);
   const own = (l) => browserOf(l).folder.toLowerCase();
-  const v = login === logins.FIRST
+  const v = login === logins.FIRST && browserOf(login).attach !== 'launch'
     ? lines.some((x) => !/--headless/.test(x) && !logins.workable().some((l) => l.id !== login && x.includes(own(l.id))) && (!/--user-data-dir/.test(x) || x.includes(own(login))))
     : lines.some((x) => x.includes(own(login)));
   W.running = { at: Date.now(), v };
   return v;
 }
-function openBrowser(login) {
+function openBrowser(login, say) {
   W.running = { at: 0, v: null };
   W.startedBrowserAt = Date.now();
   const b = browserOf(login);
+  const program = programOf(login);
+  if (!program) return say(`its browser is closed, and no program is named for it (data/logins.json, ${login}, browser.program): open it by hand`);
   // L1: stable Edge by full path on the main profile (never `start msedge`: that resolves through App Paths, which can point
   // at Edge Beta). An added login: its own folder and a port of its own; three keep a covered window working, and the
   // last two keep Edge from signing itself in to the Windows user's Microsoft account and syncing that person's data into it.
   const args = b.attach === 'launch'
     ? [`--user-data-dir=${b.folder}`, ...(b.profileDirectory ? [`--profile-directory=${b.profileDirectory}`] : []), '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-sync', '--disable-features=msImplicitSignin']
     : [`--profile-directory=${b.profileDirectory ?? 'Default'}`, ...(login === logins.FIRST ? [] : [`--user-data-dir=${b.folder}`])];
-  spawn(programOf(login), args, { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref();
+  spawn(program, [...args, ...(b.args ?? [])], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', (e) => say(`its browser could not be started: ${e.message}`)).unref();
 }
 const portOpen = (port) => new Promise((r) => {
   const s = net.connect({ host: '127.0.0.1', port }, () => (s.destroy(), r(true)));
@@ -72,8 +77,8 @@ async function disconnected({ login, st, say, notify, state }) {
     state.set(login, 'browser_closed');
     // an added login's browser belongs to the system and opens at once; the owner's Edge gets two minutes
     if ((launch || mins >= 2) && Date.now() - W.startedBrowserAt > 2 * 60000) {
-      say(`${launch ? 'the browser' : 'Edge'} is not running: starting it`);
-      openBrowser(login);
+      say('the browser is not running: starting it');
+      openBrowser(login, say);
       W.disconnectedSince = Date.now();
     }
     return;

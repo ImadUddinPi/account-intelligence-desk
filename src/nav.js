@@ -75,7 +75,7 @@
       try {
         held = !!(await (await fetch(withLogin('/api/ops/hold-state'), { cache: 'no-store' })).json()).held;
       } catch {}
-      const [cls, txt] = !s.connected ? ['bad', 'Edge not attached'] : held ? ['held', s.busy ? 'holding — finishing a step' : 'on hold'] : s.busy ? ['busy', 'working'] : ['ok', 'idle'];
+      const [cls, txt] = !s.connected ? ['bad', 'browser not connected'] : held ? ['held', s.busy ? 'holding — finishing a step' : 'on hold'] : s.busy ? ['busy', 'working'] : ['ok', 'idle'];
       pill.className = 'pill ' + cls;
       pill.lastElementChild.textContent = txt;
     } catch {

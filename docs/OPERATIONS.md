@@ -4,6 +4,8 @@ Drives LinkedIn Jobs search in your own, already-open Edge (stable, Default prof
 every filter, results list, pagination and the detail pane. It runs only when you start it (a command now; a button
 or schedule later) and paces itself with random and occasionally awkward delays.
 
+> On Linux the browser, the website reader and the other tools are assigned first: [LINUX.md](LINUX.md). Where this page says Edge, it is the browser of that login.
+
 ## One-time per Edge session
 
 1. In Edge open `edge://inspect/#remote-debugging` and tick **Allow remote debugging for this browser instance**.
@@ -32,7 +34,7 @@ Downloads: by default, Playwright redirects every download of the attached Edge 
 | Timetable | `config/plan.json`: local times and days, random jitter per run, and missed runs still fire within the grace window. The conductor queues each run. `config/schedule.json`, the bridge's own scheduler, is kept empty |
 | Conductor | `scripts/conductor.js`, started at logon (`npm run autostart:install`). It is **the only thing that starts browser work**: one queue, one policy, and long tasks give way to more urgent work at their safe steps. See below |
 | Command | `npm run search` (all enabled) or `node scripts/run.js src/tasks/run-searches.js "{\"only\":\"name\"}"` |
-| Autostart | `npm run autostart:install` starts the whole system hidden, a minute after every Windows logon (`autostart:remove` undoes it) |
+| Autostart | `npm run autostart:install` starts the whole system hidden, a minute after every logon (`autostart:remove` undoes it) |
 
 Searches live in `config/searches.json`. Run records go to `data/runs/<date>.jsonl` and `data/history.jsonl`.
 
@@ -312,7 +314,9 @@ The system can work through more than one LinkedIn login. `L1` is the first one,
 **One person, one login.** Whoever invites, connects with or writes to a person first holds them. For every other login the person is grey, with who holds them, why and since when, and no buttons; the system refuses invitations, pastes and "Mark sent" from the others.
 
 - Only a conversation moves somebody who is held. When two logins are in conversation with one person, nobody writes until you choose; a login they wrote to last may still answer.
+- **A file of your own as the attachment:** on the file's card press "Use a file of mine" and pick the spreadsheet you changed in Excel. It goes out exactly as it is, and stands in for the built list everywhere until you replace it or press "Use the one built here". If you change it in Excel again, add it again.
 - **Chats** ([design/chats.md](design/chats.md)) holds every chat of your LinkedIn inbox: find one by name, company or words, read it and answer it. People on the desk have their drafted answer there; to anybody else you write in your own words. "Read it on LinkedIn" fetches the whole chat, which LinkedIn then counts as read. "Look for older ones" goes down the inbox to the oldest chat and opens none.
+- **A suggestion is yours to use or to remove** (since 2026-12-29). It goes away in two ways only: you send it, also with small changes, or you press Delete, and that can be undone. When you answer in your own words, on the desk or on LinkedIn, it stays beside the chat with **Use it**, **Minimize** and **Delete**. When they write again it stays too, minimized, and the new one stands above it. **Write my own** gives an empty box and leaves the suggestion below. "Write it again" keeps the one before among the other drafts. A deleted one isn't written again by itself for the same message.
 - **Replies are seen within seconds** (the lookout, [design/lookout.md](design/lookout.md)): a second tab stays on LinkedIn's inbox list from 8 to midnight. A new message is written down, pops up in Windows and on every open desk page, and the draft of an answer is started. Nothing is opened, so nothing is marked as read. "Live" beside a conversation shows that it is looking. A message you write by hand in LinkedIn is seen the same way.
 - While the lookout is off, the system learns of a message written by hand in LinkedIn when it next reads that login's conversations: every 3 hours between 8 and 20. Until then it cannot know. When another login is linked to a person and its conversations have not been read for 36 hours, the desk asks you to confirm before it pastes.
 - A planned invitation that is cancelled, fails or stays unsent for 14 days lets the person go; one that closed without an answer does so after 90 days (`releaseUnsentDays`, `releaseClosedDays` in `data/logins.json`; 0 = never).

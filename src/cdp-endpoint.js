@@ -1,9 +1,10 @@
 // Where a login's browser answers on its debugging port. Needs only settings and node modules, so processes that never
 // touch the browser can use it. A login only ever attaches to its own browser: the port is read from its own data folder.
 // Two ways to attach (data/logins.json browser.attach):
-//   switch   L1: the owner's Edge, "Allow remote debugging for this browser instance" in edge://inspect, an Allow click per
-//            connection, and the fallback ports in config/settings.json
-//   launch   an added login: its worker starts the browser with its own data folder and --remote-debugging-port=0
+//   switch   the browser the owner uses anyway: "Allow remote debugging for this browser instance" in edge://inspect (or
+//            chrome://inspect), an Allow click per connection, and the fallback ports in config/settings.json
+//   launch   a browser of the system's own: the worker starts it with its own data folder and --remote-debugging-port=0.
+//            Always so for an added login, and possible for L1
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { expandEnv } from './settings.js';
@@ -21,15 +22,15 @@ export function debugEndpoint(login = logins.must()) {
   const file = path.join(b.folder, 'DevToolsActivePort');
   if (!existsSync(file)) {
     throw new Error(b.attach === 'launch' ? `the browser of ${login} is closed (${file} not found)`
-      : `Edge remote debugging is not enabled (${file} not found).\nOpen edge://inspect/#remote-debugging in Edge and tick "Allow remote debugging for this browser instance".`);
+      : `remote debugging is not enabled in the browser (${file} not found).\nOpen edge://inspect/#remote-debugging (chrome://inspect/#remote-debugging) in it and tick "Allow remote debugging for this browser instance".`);
   }
   const [port, wsPath] = readFileSync(file, 'utf8').trim().split(/\r?\n/);
   return { port: Number(port), ws: `ws://${b.cdpHost}:${port}${wsPath}` };
 }
 
 /** The endpoint that is actually answering, or null. DevToolsActivePort can be stale (left by an earlier session). For L1, if
- *  its port is closed, the ports in settings.browser.cdpPorts (e.g. 9233) are tried. An added login has no such fallback,
- *  and its port counts only when it reports the address in the login's own folder: another browser may use that port now. */
+ *  its port is closed, the ports in settings.browser.cdpPorts (e.g. 9233) are tried. A browser the system started has no such fallback,
+ *  and its port counts only when it reports the address in its own folder: another browser may use that port now. */
 export async function liveEndpoint(login = logins.must()) {
   const b = browserOf(login);
   let own = null;
@@ -42,7 +43,7 @@ export async function liveEndpoint(login = logins.must()) {
       return null; // closed or not a debug port
     }
   };
-  if (login !== logins.FIRST) {
+  if (login !== logins.FIRST || b.attach === 'launch') {
     const ws = own && (await ask(own.port));
     return ws && new URL(ws).pathname === new URL(own.ws).pathname ? own : null;
   }

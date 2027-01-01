@@ -20,7 +20,7 @@
 </div>
 <script type="module">
 import { $, $$, esc, get, post, day, when, plural, inDays, toast, track, outside, company, forLogin } from '/desk/ui.js';
-import { paper, onPaper, wentOut, talk, onLabel, aside, known, forget, answerOf, edits, editing, busy, readyAnswers, ifTheyAsk } from '/desk/parts.js';
+import { paper, arrange, suggestions, onPaper, wentOut, talk, onLabel, aside, known, forget, answerOf, edits, editing, busy, readyAnswers, ifTheyAsk } from '/desk/parts.js';
 
 let d = null;
 let sel = sessionStorage.getItem('today') || null;
@@ -73,25 +73,27 @@ function main() {
     return side(x);
   }
   if (x.quiet) { // we spoke last in a running talk
-    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<h2 style="margin-top:24px">Nothing back since you wrote ${when(x.answered_at)}</h2><p class="mu sm" style="margin:2px 0 0">One new thing, short. Or leave it for later.</p>${paper(x.key, message(at), { reply: true, lint: d.lint, kinds: [['nudge', 'Nudge with something new', true]] })}<div class="act"><button class="b" data-do="interested">Open a deal page</button><button class="b" data-do="notnow">Later, in 60 days</button><button class="b quiet" data-do="notinterested">Not interested</button></div>`;
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<h2 style="margin-top:24px">Nothing back since you wrote ${when(x.answered_at)}</h2><p class="mu sm" style="margin:2px 0 0">One new thing, short. Or leave it for later.</p>${paper(x.key, message(at), { reply: true, lint: d.lint, file: x.file, kinds: [['nudge', 'Nudge with something new', true]] })}${kept(at)}<div class="act"><button class="b" data-do="interested">Open a deal page</button><button class="b" data-do="notnow">Later, in 60 days</button><button class="b quiet" data-do="notinterested">Not interested</button></div>`;
     return side(x);
   }
   if (g === 'reply' && x.answered_at) { // answered already: only the label is missing
-    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<p class="mu" style="margin-top:18px">You answered ${when(x.answered_at)}, so there is nothing to write until they do. Label their message with a flag beside it, and it leaves this list. If it stays quiet, a short nudge is ready here after three working days.</p>`;
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<p class="mu" style="margin-top:18px">You answered ${when(x.answered_at)}, so there is nothing to write until they do. Label their message with a flag beside it, and it leaves this list. If it stays quiet, a short nudge is ready here after three working days.</p>${kept(at)}`;
     return side(x);
   }
   if (g === 'reply') {
-    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<h2 style="margin-top:24px">Your answer</h2>${!x.answered_at && waited(x) >= 24 ? '<p class="mu sm" style="margin:2px 0 0">They have waited more than a day. Answers within a day lead to far more meetings.</p>' : ''}${paper(x.key, x.answer, { reply: true, lint: d.lint, file: x.file })}${ifTheyAsk()}`;
+    box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<h2 style="margin-top:24px">Your answer</h2>${!x.answered_at && waited(x) >= 24 ? '<p class="mu sm" style="margin:2px 0 0">They have waited more than a day. Answers within a day lead to far more meetings.</p>' : ''}${paper(x.key, message(at), { reply: true, lint: d.lint, file: x.file })}${kept(at)}${ifTheyAsk()}`;
     return side(x);
   }
   const m = message(at);
   const what = { 1: 'First message', 2: 'Follow-up', 3: 'Last note' }[x.next_step] ?? 'Message';
   const due = x.q === 'later' ? `Today's number is reached. Planned for ${day(x.planned_for)}` : x.overdue ? `Due since ${when(x.due_at)}` : x.due_at ? `Due ${when(x.due_at)}` : '';
-  box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<div class="row" style="margin-top:22px"><h2>${what}</h2><span class="mu sm">${[due, x.send_after ? `outside their working hours until ${new Date(x.send_after).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : '', d.logins.length > 1 && x.login ? `goes from ${loginName(x.login)}` : ''].filter(Boolean).map(esc).join(', ')}</span></div>${paper(x.key, m, { step: x.next_step, lint: d.lint })}${x.draft?.older ? `<details style="margin-top:14px"><summary>An older wording is on file, for reference</summary><p class="mu">${esc(x.draft.text)}</p></details>` : ''}`;
+  box.innerHTML = `${head(x)}${slip(x)}${talk(x.thread)}<div class="row" style="margin-top:22px"><h2>${what}</h2><span class="mu sm">${[due, x.send_after ? `outside their working hours until ${new Date(x.send_after).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : '', d.logins.length > 1 && x.login ? `goes from ${loginName(x.login)}` : ''].filter(Boolean).map(esc).join(', ')}</span></div>${paper(x.key, m, { step: x.next_step, lint: d.lint, file: x.file })}${kept(at)}${x.draft?.older ? `<details style="margin-top:14px"><summary>An older wording is on file, for reference</summary><p class="mu">${esc(x.draft.text)}</p></details>` : ''}`;
   side(x);
 }
 /** what is written for the one that is open: the message, or the answer to their reply */
-const message = ({ g, x }) => (g === 'reply' || x.quiet ? answerOf(x.answer) : x.draft && !x.draft.older ? { ...x.draft, state: x.draft.ready ? 'ready' : 'blocked', why: x.draft.checks.find((c) => c.level === 'bad')?.msg } : null);
+const written = ({ g, x }) => (g === 'reply' || x.quiet ? answerOf(x.answer) : x.draft && !x.draft.older ? { ...x.draft, state: x.draft.ready ? 'ready' : 'blocked', why: x.draft.checks.find((c) => c.level === 'bad')?.msg } : null);
+const message = (at) => arrange(written(at)).m; // a minimized one leaves the place to the owner's own words
+const kept = (at) => suggestions(at.x.key, arrange(written(at), at.x.left).cards);
 function decide(box) {
   box.innerHTML = `<h1>Decide</h1><p class="mu" style="margin:4px 0 0">After five working days without an answer a question is set aside. It stays at the bottom of the list on the left.</p>${d.decide.map((q) => `<div class="sheet q" data-q="${esc(q.id)}"><div><h2>${q.company_key && q.kind === 'company' ? company(q.company_key, q.title) : esc(q.title)}</h2><p>${esc(q.text ?? '')}</p>${q.because ? `<p class="mu">${esc(q.because)}.</p>` : ''}<p class="sm">${[q.profile ? outside(q.profile, `${q.person}'s profile`) : '', q.link ? outside(q.link, q.kind === 'referral' ? 'Search for them' : 'Their website') : '', q.kind === 'company' && q.person ? `${esc(q.person)} has accepted and waits` : ''].filter(Boolean).join(', ')}</p></div>
     <div class="act">${q.options ? q.options.map((o) => `<button class="b" data-answer="${esc(o.key)}">${esc(o.label)}</button>`).join('') : q.kind === 'overlap' ? `<a class="b" href="${forLogin('/outreach')}">Choose</a>` : ['referral', 'left'].includes(q.kind) ? '<button class="b" data-answer="done">Done</button>' : `<button class="b ${q.recommend === 'yes' ? 'pick' : ''}" data-answer="yes">${esc(q.yes)}</button><button class="b ${q.recommend === 'no' ? 'pick' : ''}" data-answer="no">${esc(q.no)}</button>`}</div></div>`).join('')}`;
@@ -166,6 +168,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'e') { $('.paper [data-edit]')?.click(); e.preventDefault(); }
 });
 addEventListener('desk:reload', () => { forget(); load(); });
+addEventListener('desk:file', () => load());
+addEventListener('desk:suggestion', (e) => (e.detail.draw ? main() : load()));
 addEventListener('desk:news', () => { if (!editing.size && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) load(); });
 await load({ keep: false });
 setInterval(() => { if (!document.hidden && !editing.size && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && !document.querySelector('.evcard:not([hidden])')) load(); }, 60000);

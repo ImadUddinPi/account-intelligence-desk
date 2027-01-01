@@ -178,7 +178,7 @@ let S = null, O = null, jobId = null, from = 0;
 // ---------------------------------------------------------------- bridge state (job, schedule, history, jobs)
 async function refreshState() {
   try { S = await (await fetch(withLogin('/api/state'), { cache: 'no-store' })).json(); } catch { pill('pEdge', 'bad', 'bridge not reachable'); return; }
-  pill('pEdge', S.connected ? 'ok' : 'bad', S.connected ? 'Edge attached' : 'Edge not attached');
+  pill('pEdge', S.connected ? 'ok' : 'bad', S.connected ? 'browser connected' : 'browser not connected');
   $('note').textContent = S.connected ? '' : S.attachNote ?? '';
   const j = S.job;
   pill('pBrowser', S.busy ? 'busy' : 'ok', S.busy ? `busy: ${(j.file ?? '').split('/').pop().replace('.js', '')} (${(j.trigger ?? '').split(':')[0]})` : 'browser idle');

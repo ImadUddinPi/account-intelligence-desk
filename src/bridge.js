@@ -34,7 +34,7 @@ let attachNote = 'not attached yet';
 function ensure() {
   if (conn?.browser.isConnected()) return Promise.resolve(conn);
   if (attaching) return attaching;
-  attachNote = 'attaching — click "Allow" in Edge if it asks';
+  attachNote = 'attaching — click "Allow" in the browser if it asks';
   say(attachNote);
   attaching = connect()
     .then((c) => {
@@ -42,7 +42,7 @@ function ensure() {
       attachNote = `attached on debug port ${c.port}`;
       say(attachNote);
       c.browser.on('disconnected', () => {
-        attachNote = 'Edge disconnected';
+        attachNote = 'browser disconnected';
         say(attachNote);
       });
       return c;

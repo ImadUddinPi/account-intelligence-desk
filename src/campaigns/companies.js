@@ -143,6 +143,8 @@ export async function dealPage(id) {
   const last = conv.filter((e) => e.by === 'them').at(-1);
   const copy = readCopy(slugOf(d.company_key));
   const first = String(who(d.person_key)?.name ?? '').split(' ')[0];
-  return { ...d, step_name: camp.DEAL_STEPS[d.step], steps: camp.DEAL_STEPS, person: who(d.person_key), conversation: conv, // before they have said anything, the message is the next one of the sequence
-    answer: last ? camp.replyFor(last.id) : d.person_key ? camp.messageFor(d.person_key, conv.length + 1, db.prepare('SELECT cycle FROM outreach WHERE person_key = ?').get(d.person_key)?.cycle ?? 1) : null, reply_id: last?.id ?? null, delivery: copy?.delivery?.text ? copy.delivery.text.replace(/\{first\}/g, first) : null, company: c, replyLines: (await fresh('outreach/store.js')).config().replyLines ?? {} };
+  const answer = last ? camp.replyFor(last.id) : d.person_key ? camp.messageFor(d.person_key, conv.length + 1, db.prepare('SELECT cycle FROM outreach WHERE person_key = ?').get(d.person_key)?.cycle ?? 1) : null;
+  const next = answer && answer.written_at > (conv.at(-1)?.at ?? '') ? answer : null;
+  return { left: d.person_key ? camp.left(d.person_key, next?.id) : [], ...d, step_name: camp.DEAL_STEPS[d.step], steps: camp.DEAL_STEPS, person: who(d.person_key), conversation: conv, // before they have said anything, the message is the next one of the sequence
+    answer: next, reply_id: last?.id ?? null, delivery: copy?.delivery?.text ? copy.delivery.text.replace(/\{first\}/g, first) : null, company: c, replyLines: (await fresh('outreach/store.js')).config().replyLines ?? {} };
 }

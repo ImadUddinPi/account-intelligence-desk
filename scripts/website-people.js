@@ -1,5 +1,5 @@
 // People from the companies' own websites (team / about / leadership pages): name + role, for companies whose
-// website is known (read from LinkedIn About pages). Uses its own headless Edge, not the LinkedIn session, so
+// website is known (read from LinkedIn About pages). Uses its own headless browser (data/machine.json, reader), not the LinkedIn session, so
 // it costs nothing against LinkedIn's limits. Saved into data/people.db with source "website" and linked to the
 // company like LinkedIn people; someone already found on LinkedIn at the same company is shown once.
 //   node scripts/website-people.js [maxCompanies=40]
@@ -7,6 +7,7 @@ import { chromium } from 'playwright-core';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../src/settings.js';
+import { NO_READER, reader } from '../src/machine.js';
 import { codeStamp } from '../src/stamp.js';
 import { tx } from '../src/db.js';
 
@@ -30,7 +31,8 @@ console.log(`${todo.length} company websites to read`);
 if (!todo.length) process.exit(0);
 
 const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-');
-const b = await chromium.launch({ channel: 'msedge', headless: true });
+if (!reader()) { console.log(NO_READER); process.exit(0); }
+const b = await chromium.launch(reader());
 const ctx = await b.newContext({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0' });
 const page = await ctx.newPage();
 page.setDefaultTimeout(20000);

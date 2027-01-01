@@ -27,3 +27,13 @@ A chat is put together from two places (`src/inbox/chats.js`): `chat_messages`, 
 - A message goes out only when the owner presses Send for it (`src/outreach/paste.js` with `chat`). Before that it is checked that the open chat has the kept address and the right name.
 - Whole inboxes are kept only for the logins in `config/accounts.json` conversations.wholeInbox. For any other login only the people it holds are shown: a colleague's private chats stay out.
 - Two chats under the same name are one here, because the list shows only names.
+
+## Suggestions that were not sent
+
+A draft used to vanish as soon as any later message stood in the chat, also the owner's own. Now it stays until the owner uses or removes it (`src/campaigns/store.js`):
+
+- `left(person)`: the messages in state `ready` that are not the next message, newest first. `over` says who wrote after it: `us` or `them`. Minimized is remembered in the column `folded`; without a choice of the owner, one they wrote past comes minimized.
+- Used means sent: `madeFrom()` compares the words, and more than about half must be the same. The same opening alone is not enough. Own words sent from the box over a suggestion are recorded as own words.
+- Delete sets the state `removed`, and the row stays, so it can be undone. The writer leaves that place in the talk alone (`removedFor`).
+- `saveMessage` replaces only the message that is still next. Its text moves to the other drafts of the new one.
+- On the page, `arrange()` and `suggestions()` in `src/desk/parts.js` do this for Chats, Deals and Today alike. None of these buttons sends anything.

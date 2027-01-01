@@ -2,6 +2,7 @@
 //   data/logins.json (ignored by git: labels and browser paths are private; example: config/logins.example.json)
 //   L1 is the login of the first set-up: its files stay at their old paths in data/. Added logins (L2, L3, ...) keep
 //   theirs in data/logins/<id>/. No file means there is only L1, on the browser in config/settings.json.
+//   That one is Edge as Windows has it. On any other system L1 has no browser until one is named for it in data/logins.json.
 // Which login is acting: AID_LOGIN, set by a login's worker for itself, its broker and every job. The system process
 // (dashboard, research) has none, so there every act names its login. Nothing falls back to L1.
 // Loads once per process and imports only settings, so the broker can use it. State and rules live in src/logins/*.js.
@@ -29,7 +30,9 @@ export function registry() {
     l.label ??= l.id;
     if (l.id === FIRST) {
       l.ports = { api: settings.ports.api, wake: settings.ports.spare, ...(l.ports ?? {}) };
-      l.browser = { attach: 'switch', ...settings.browser, ...(l.browser ?? {}) };
+      const { cdpHost, cdpPorts } = settings.browser;
+      l.browser = l.browser?.userDataDir ? { attach: 'switch', cdpHost, cdpPorts, ...l.browser }
+        : l.browser === null || process.platform !== 'win32' ? null : { attach: 'switch', ...settings.browser, ...(l.browser ?? {}) };
     }
   }
   const v = { ...DEFAULTS, ...j, ramp: { ...DEFAULTS.ramp, ...(j.ramp ?? {}) }, logins: list };

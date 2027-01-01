@@ -21,7 +21,7 @@ const RULES = [
   // a month alone is no other time: "in September" is mostly when their show is
   ['not_now', /\b(not (?:right )?now|not at (?:the|this) moment|maybe later|(?:next|later (?:this|in the)) (?:year|quarter|month)|after the (?:show|event|summit)|too (?:early|busy)|get back to (?:you|me) (?:in|after)|circle back|check back|(?:again|back|touch|out|(?:me|us)|talk|speak|write|revisit|reconnect|discuss|look at (?:it|this))[^.?!\n]{0,25} in (?:january|february|march|april|may|june|july|august|september|october|november|december))\b/i, 'asks for another time'],
   ['not_interested', /\b(not interested|no,? thank(?:s| you)|no interest|we(?:'re| are) (?:all set|covered|happy with)|not (?:looking|something we|for us|a fit|relevant)|we(?: already)? (?:have|use) (?:an agency|a partner|in-?house|our own))\b/i, 'says no'],
-  ['interested', /\b(yes(?:,| please| that)|sounds (?:good|great|interesting)|interested|send (?:it|me|that|the list)|please (?:send|share)|would (?:love|like) to|happy to (?:see|chat|talk|have a look)|let['’]?s (?:talk|chat|connect|do (?:this|it|that))|tell me more|how (?:would|does) (?:it|that|this) work|go ahead|sure)\b/i, 'wants to hear more'],
+  ['interested', /\b(yes(?:,| please| that)|sounds (?:good|great|interesting)|interested|send (?:it|me|that|the list)|please (?:send|share)|would (?:love|like) to|happy to (?:see|chat|talk|have a look)|let['’]?s (?:talk|chat|connect|do (?:this|it|that))|tell me more|how (?:would|does) (?:it|that|this) work|go ahead|(?<!\b(?:make|making|made|not|be|am|i['’]m) )sure)\b/i, 'wants to hear more'],
 ];
 /** { label, why, by } or null when the words say nothing clear */
 export function guess(text) {

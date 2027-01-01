@@ -13,6 +13,7 @@ const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + 
 const { claimState } = await fresh('outreach/rules.js');
 const { readCopy, slugOf } = await fresh('outreach/copyfile.js');
 const { firstName, shortCompany } = await fresh('outreach/drafts.js');
+const { of: ownOf } = await fresh('campaigns/own.js');
 const DAY = 86400000;
 const day = (s) => String(s ?? '').slice(0, 10);
 const plus = (d, n) => new Date(new Date(`${day(d)}T12:00:00Z`).getTime() + n * DAY).toISOString().slice(0, 10);
@@ -31,8 +32,10 @@ export function sampleOf(key) {
   const s = key ? readJson(path.join(root, 'data', 'assets', `${slugOf(key)}.sample.json`)) : null;
   return s && { ...s, old: Date.now() - new Date(s.built_at).getTime() > FRESH_DAYS * DAY };
 }
-/** the spreadsheet for a company as a person should see it: { key, name, n, old }, or null */
+/** the spreadsheet for a company as a person should see it: { key, name, n, old }, or null. own: it is a file of the owner's (own.js) */
 export function fileOf(key) {
+  const o = ownOf(key);
+  if (o) return { key, n: o.n, old: false, name: o.name, own: { at: o.added_at, went: o.went_at, sheets: o.sheets.length, hidden: o.hidden } };
   const s = sampleOf(key);
   return s && { key, n: s.n, old: s.old, name: `${s.n} companies for ${s.show}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) + '.xlsx' };
 }
@@ -63,7 +66,7 @@ export async function factsFor(row, { db, rs = null } = {}) {
     const had = new Set(db.prepare(`SELECT facts FROM messages WHERE company_key = ? AND state = 'sent'`).all(key).flatMap((m) => JSON.parse(m.facts ?? '[]').map((f) => f.says)));
     list.companies.slice(0, 24).map((c) => ({ kind: 'name_at_event', says: `${c.name} is listed at ${c.seen_at[0].rival}`, evidence: c.seen_at[0].evidence, source: c.seen_at[0].url, verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) }))
       .filter((f) => f.expires_on >= today && !had.has(f.says)).slice(0, 14).forEach((f, i) => add({ id: `g${i + 1}`, ...f }));
-    if (list.own_read) add({ id: 'own', kind: 'checked', says: `Their own exhibitor and sponsor pages were read on ${day(list.built_at)}, and none of the companies on the list were found there`, evidence: null, source: list.own_pages[0], verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) });
+    if (list.own_read && !sample?.own_check) add({ id: 'own', kind: 'checked', says: `Their own exhibitor and sponsor pages were read on ${day(list.built_at)}, and none of the companies on the list were found there`, evidence: null, source: list.own_pages[0], verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) });
     // one number at a time: where the finished list stands, the plain one it grew from is not mentioned
     if (list.n && !(sample && !sample.old)) add({ id: 'list', kind: 'list', says: `We have built a list of ${list.n} companies seen at ${list.rivals.join(' and ')}, each with the page it was seen on`, evidence: null, source: list.companies[0].seen_at[0].url, verified_at: day(list.built_at), expires_on: plus(list.built_at, 90) });
   }
@@ -72,6 +75,8 @@ export async function factsFor(row, { db, rs = null } = {}) {
     const told = new Set(db.prepare(`SELECT facts FROM messages WHERE company_key = ? AND state = 'sent'`).all(key).flatMap((m) => JSON.parse(m.facts ?? '[]').map((f) => f.says)));
     [...sample.top, ...sample.rest.filter((c) => c.reason)].map((c) => ({ kind: 'reason_now', says: `${c.name}${c.sells ? ` (${c.sells})` : ''}: ${c.reason.says}${c.seen_at[0] ? ` It is listed at ${c.seen_at[0].at}.` : ''}`, evidence: c.reason.evidence, source: c.reason.url, verified_at: day(sample.built_at), expires_on: plus(sample.built_at, FRESH_DAYS) }))
       .filter((f) => !told.has(f.says)).slice(0, 8).forEach((f, i) => add({ id: `t${i + 1}`, ...f }));
+    // their own pages, read again when the list was finished: { page, read_at, companies }
+    if (sample.own_check) add({ id: 'own', kind: 'checked', says: `Their own exhibitor and sponsor pages were read on ${day(sample.own_check.read_at)} (${sample.own_check.companies} names), and none of the companies on the list were found there`, evidence: null, source: sample.own_check.page, verified_at: day(sample.own_check.read_at), expires_on: plus(sample.own_check.read_at, 60) });
     add({ id: 'sample', kind: 'list', says: `The list for ${sample.show} is ready: ${sample.n} companies, the first ${sample.top.length} with the reason to ring them now, who usually decides and the first line to send. Those are ${sample.top.map((c) => c.name).join(', ')}${named ? `. ${named === sample.n ? 'Every company' : `${named} of them`} has the person to write to, with their job and LinkedIn page` : ''}`, evidence: null, source: sample.top[0]?.reason.url ?? null, verified_at: day(sample.built_at), expires_on: plus(sample.built_at, FRESH_DAYS) });
   }
   const page = row.person.company_url ?? null;
@@ -105,7 +110,7 @@ export async function factsFor(row, { db, rs = null } = {}) {
     event: event?.starts_on ? event : null, moment_ok: !!v3?.moment_ok,
     facts: facts.filter((f) => !f.expires_on || f.expires_on >= today),
     sample: sample && !sample.old ? { n: sample.n, show: sample.show, top: sample.top.map((c) => c.name), lines: sample.top.map((c) => ({ company: c.name, decides: c.ask_for, first_line: c.first_line })), built_at: sample.built_at } : null,
-    list: list && { n: list.n, rivals: list.rivals, built_at: list.built_at, own_read: list.own_read, slug: list.slug, exists: list.exists },
+    list: list && { n: list.n, rivals: list.rivals, built_at: list.built_at, own_read: list.own_read || !!sample?.own_check, slug: list.slug, exists: list.exists },
     sent: texts(`SELECT text FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered') ORDER BY id`, row.key),
     thread: thread(db.prepare(`SELECT id, kind, text, at, occurred_at, occurred_precision FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered', 'replied') ORDER BY id`).all(row.key)).map((m) => ({ by: m.by, at: day(m.at), text: m.text })),
     colleagues: key ? texts(`SELECT text FROM outreach_events WHERE kind = 'sent' AND account_key = ? AND person_key <> ? ORDER BY id DESC LIMIT 5`, key, row.key) : [],

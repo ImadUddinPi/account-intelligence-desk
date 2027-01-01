@@ -34,6 +34,8 @@ export function shape(row) {
     company: row.account?.name ?? row.person.company ?? null, company_key: row.account?.key ?? row.person.company_key ?? null, tier: row.account?.tier ?? null, where: row.account?.where ?? null, campaign: row.account?.campaign ?? null, email: row.account?.email ?? null, deal: row.account?.deal ?? null,
     login: row.login, holder: row.holder, flags: row.flags, lock: row.lock ?? null, gate: row.gate ? { code: row.gate.code, text: row.gate.text, until: row.gate.until ?? null } : null,
     step: row.step, next_step: row.next_step, due_at: row.due_at, overdue: row.overdue, send_after: row.send_after ?? null, planned_for: row.planned_for ?? null, q: row.q, account: row.account ? { key: row.account.key, tier: row.account.tier } : null, role: row.role, why: row.why,
+    file: row.step > 0 ? fileOf(row.account?.key ?? row.person.company_key ?? null) : null,
+    left: camp.left(row.key, d?.id ?? null),
     draft: d ? { ...d, older: d.source !== 'written for them', checks: d.checks.filter((x) => !LIMIT.test(x.msg)) } : null, thread: thread(row), note: row.note ?? null, pasted_at: row.pasted_at,
   };
 }
@@ -112,7 +114,9 @@ export async function data({ login = null } = {}) {
     const done = answered(c);
     const open = !!c.reply_open;
     if (!open && c.account?.deal) continue; // the deal page has it now
-    const x = { ...shape(c), reply: last && { id: last.id, text: last.text, at: last.occurred_at ?? last.at, label: last.reply_class ?? null, suggested: parse(last.suggested) }, answered_at: done, unlabelled: open, answer: last ? camp.replyFor(last.id) : null, list: c.list ?? null, file: fileOf(c.account?.key ?? c.person.company_key ?? null) };
+    const written = last ? camp.replyFor(last.id) : null;
+    const next = written && written.written_at > (done ?? last.occurred_at ?? last.at) ? written : null; // else the talk went on without it
+    const x = { ...shape(c), left: camp.left(c.key, next?.id), reply: last && { id: last.id, text: last.text, at: last.occurred_at ?? last.at, label: last.reply_class ?? null, suggested: parse(last.suggested) }, answered_at: done, unlabelled: open, answer: next, list: c.list ?? null, file: fileOf(c.account?.key ?? c.person.company_key ?? null) };
     if (!done || open) reply.push(x);
     if (done && camp.workingDays(done) >= w.config().quietDays) quiet.push(x);
   }

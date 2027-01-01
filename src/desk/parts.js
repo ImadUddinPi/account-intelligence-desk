@@ -33,14 +33,57 @@ const sourced = (text, m, changed = false) => {
   return esc(hi) + (changed ? html.split('<div class="evrest">')[0] : html); // what a changed text no longer says is not listed under it
 };
 
-/** does the list go with this message? the owner's tick, else what the message says of itself */
-const goes = (key, text, m, file) => !!file && (along.get(key) ?? (m?.pattern === 'send_list' || /\battached\b|\bhere(?:'s| is| are| it is)\b[^.?!]{0,60}(?:list|companies|names)|\bhere it is\b/i.test(text)));
+/** does the list go with this message? the owner's tick; else a file of their own goes along the first time, and otherwise what the message says of itself */
+const goes = (key, text, m, file) => !!file && (along.get(key) ?? ((file.own && !file.own.went) || m?.pattern === 'send_list' || /\battached\b|\bhere(?:'s| is| are| it is)\b[^.?!]{0,60}(?:list|companies|names)|\bhere it is\b/i.test(text)));
+// ---------------------------------------------------------------- suggestions that were not sent: they stay until the owner uses or removes them
+const KIND_OF = { reply: 'Suggested reply', first: 'Suggested first message', follow_up: 'Suggested follow-up', last_note: 'Suggested last note' };
+const OVER = { us: 'You wrote your own words instead', them: 'They wrote again after this' };
+/** the next message and the other suggestions, as the owner left them: a minimized one makes room for their own words */
+export const arrange = (m, left = []) => ({ m: m && !m.folded ? m : null, cards: [...(m?.folded ? [m] : []), ...(left ?? [])] });
+const card = (key, m, { original = false } = {}) => `<div class="sheet hint ${m.folded && !original ? 'folded' : ''}" data-for="${esc(key)}" data-id="${m.id}"><div class="bar"><b>${KIND_OF[m.kind] ?? 'Suggestion'}</b><span class="mu sm cut">${m.folded && !original ? esc(m.text.replace(/\s+/g, ' ')) : [original ? 'As Claude wrote it' : OVER[m.over] ?? '', `${when(m.written_at)} at ${clock(m.written_at)}`].filter(Boolean).join(', ')}</span><button type="button" class="b small" data-use>Use it</button>${original ? '' : `<button type="button" class="b small" data-keep="${m.folded ? 'unfold' : 'fold'}">${m.folded ? 'Show' : 'Minimize'}</button>`}<button type="button" class="b small" data-keep="remove">Delete</button></div>${m.folded && !original ? '' : `<p class="msg">${sourced(m.text, m)}</p>`}</div>`;
+const texts = new Map(); // id -> the text of a suggestion on the page
+/** cards: from arrange(). Two stand open to see, older ones behind a line */
+export function suggestions(key, cards) {
+  if (!cards?.length) return '';
+  for (const m of cards) texts.set(String(m.id), m.text);
+  const [near, far] = [cards.slice(0, 2), cards.slice(2)];
+  return `<section class="hints" aria-label="Suggestions you have not sent">${near.map((m) => card(key, m)).join('')}${far.length ? `<details><summary>${plural(far.length, 'older suggestion')}</summary>${far.map((m) => card(key, m)).join('')}</details>` : ''}</section>`;
+}
+const told = (key, draw) => dispatchEvent(new CustomEvent('desk:suggestion', { detail: { key, draw } }));
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest?.('[data-use], [data-keep], [data-own]');
+  if (!b || b.disabled) return;
+  const box = b.closest('[data-for]');
+  const key = box.dataset.for;
+  if (b.dataset.own !== undefined) { edits.set(key, ''); editing.add(key); told(key, true); return void $('#text')?.focus(); }
+  const id = box.dataset.id;
+  if (b.dataset.use !== undefined) {
+    const mine = (edits.get(key) ?? '').trim();
+    edits.set(key, texts.get(id)); editing.add(key); told(key, true); $('#text')?.focus();
+    if (mine && mine !== texts.get(id)) toast('It took the place of your words', { undo: () => { edits.set(key, mine); told(key, true); } });
+    return;
+  }
+  const what = b.dataset.keep;
+  const r = await post('/api/desk/suggestion', { id, what });
+  if (!r.ok) return toast(r.error);
+  if (what === 'remove') toast('Suggestion deleted', { undo: async () => { await post('/api/desk/suggestion', { id, what: 'restore' }); told(key, false); } });
+  told(key, false);
+});
+
+/** the owner's own words, not that text with changes: fewer than about half of the words are the same (madeFrom in campaigns/store.js) */
+const ownWords = (text, m) => {
+  const w = (t) => new Set(String(t ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const [a, b] = [w(text), w(m.text)];
+  return [...a].filter((x) => b.has(x)).length / (new Set([...a, ...b]).size || 1) < 0.55;
+};
 /** the message: read with its sources, or changed by hand, and what can be done with it. m: null when nothing is written */
 /** own: a chat outside the campaign, written by hand only. url: where it is on LinkedIn */
 export function paper(key, m, { reply = false, step = 1, lint = {}, off = false, kinds = null, file = null, own = false, url = null } = {}) {
+  const open = own || editing.has(key);
+  if (!open && edits.has(key) && !edits.get(key).trim()) edits.delete(key); // closed without a word: the suggestion stands there again
   const text = edits.get(key) ?? m?.text ?? '';
   const changed = edits.has(key) && edits.get(key) !== m?.text;
-  const open = own || editing.has(key);
+  if (m?.id != null) texts.set(String(m.id), m.text);
   if (busy.has(key)) return `<div class="sheet paper"><p class="mu" style="margin:0">Claude is writing three drafts, and a second reader marks them. This takes one to three minutes. You can go on with something else.</p></div>`;
   if (sending.has(key)) return `<div class="sheet paper" data-for="${esc(key)}"><p style="margin:0" role="status"><b>Sending to ${esc(sending.get(key).name)}</b>${sending.get(key).why ? `<br><span class="mu sm">Waiting: ${esc(sending.get(key).why)}</span>` : ''}</p><div class="msg mu" style="margin-top:10px">${esc(text)}</div><div class="act"><button class="b" data-stop ${sending.get(key).id ? '' : 'disabled'}>Stop</button></div></div>`;
   const pick = kinds ? `<div class="act" style="margin-top:0">${kinds.map(([k, name, now]) => `<button class="b small ${now ? 'pick' : ''}" data-kind="${k}">${esc(name)}</button>`).join('')}</div>` : '';
@@ -49,20 +92,21 @@ export function paper(key, m, { reply = false, step = 1, lint = {}, off = false,
   const failed = m?.state === 'blocked' && !changed;
   const old = m && !changed ? outdated(text, m.written_at) : [];
   if (old.length) faults.unshift({ level: 'bad', msg: `Written ${when(m.written_at)}, so ${old.map((x) => `"${x}"`).join(' and ')} may no longer be true` });
-  return `<div class="sheet paper" data-for="${esc(key)}">
+  return `<div class="sheet paper" data-for="${esc(key)}" ${m?.id != null ? `data-id="${m.id}"` : ''}>
+    ${m?.id != null && !changed ? `<div class="tools"><button type="button" class="b small quiet" data-keep="fold" title="Makes room for your own words. The suggestion stays below">Minimize</button><button type="button" class="b small quiet" data-keep="remove" title="Takes this suggestion away. You can undo it">Delete</button></div>` : ''}
     ${m?.state === 'blocked' && !changed ? `<p class="note" style="margin:0 0 12px">This did not pass, so it needs your words. ${esc(m.why ?? '')}</p>` : ''}
     ${howItEnded(ended.get(key))}
-    ${m?.reason || m?.why_this ? `<p class="mu sm" style="margin:0 0 10px">${esc(m.why_this ?? m.reason)}</p>` : ''}
+    ${(m?.reason || m?.why_this) && !(changed && ownWords(text, m)) ? `<p class="mu sm" style="margin:0 0 10px">${esc(m.why_this ?? m.reason)}</p>` : ''}
     ${open ? `<textarea id="text" aria-label="The message">${esc(text)}</textarea>` : `<div class="msg">${sourced(text, m, changed)}</div>`}
-    <div class="meta">${own ? '' : !m ? '<span>Written by you</span>' : changed ? '<span>Changed by you</span>' : m ? `<span>${score(m)}</span><span>${must(m)}</span>${ours(m) ? `<span>${ours(m)}</span>` : ''}` : ''}<span class="num" id="count">${text.length} characters</span></div>
+    <div class="meta">${own ? '' : !m ? '<span>Written by you</span>' : changed ? `<span>${ownWords(text, m) ? 'Written by you' : 'Changed by you'}</span>` : m ? `<span>${score(m)}</span><span>${must(m)}</span>${ours(m) ? `<span>${ours(m)}</span>` : ''}` : ''}<span class="num" id="count">${text.length} characters</span></div>
     ${faults.length ? `<p class="${faults.some((f) => f.level === 'bad') ? 'bad' : 'warn'} sm" style="margin:8px 0 0">${faults.map((f) => esc(f.msg)).join('. ')}</p>` : ''}
     ${file ? fileCard(file, { on: goes(key, text, m, file) }) : ''}
-    <div class="act"><button class="b main" data-send ${text.trim() && !off && !failed ? '' : 'disabled'} ${off ? 'data-off' : ''} title="${failed ? 'It did not pass: change it first' : 'Sends it on LinkedIn'}">${ended.get(key)?.theirs ? 'Send anyway' : 'Send'}</button>${own ? `${url ? `<a class="b" href="${esc(url)}" target="_blank" rel="noopener">Open in LinkedIn</a>` : ''}</div>` : `<button class="b" data-openchat ${text.trim() && !off ? '' : 'disabled'} ${off ? 'data-off' : ''} title="Puts it in their chat box on LinkedIn, and you send it there">Open in LinkedIn</button><button class="b" data-do="${reply ? 'answered' : 'sent'}" ${off ? 'disabled' : ''}>${reply ? 'I answered' : 'I sent it'}</button><button class="b" data-edit>${!open ? 'Edit' : m ? 'Show sources' : 'Done'}</button><button class="b" data-write>${m ? 'Write it again' : 'Let Claude write it'}</button><span class="grow"></span>
+    <div class="act"><button class="b main" data-send ${text.trim() && !off && !failed ? '' : 'disabled'} ${off ? 'data-off' : ''} title="${failed ? 'It did not pass: change it first' : 'Sends it on LinkedIn'}">${ended.get(key)?.theirs ? 'Send anyway' : 'Send'}</button>${own ? `${url ? `<a class="b" href="${esc(url)}" target="_blank" rel="noopener">Open in LinkedIn</a>` : ''}</div>` : `<button class="b" data-openchat ${text.trim() && !off ? '' : 'disabled'} ${off ? 'data-off' : ''} title="Puts it in their chat box on LinkedIn, and you send it there">Open in LinkedIn</button><button class="b" data-do="${reply ? 'answered' : 'sent'}" ${off ? 'disabled' : ''}>${reply ? 'I answered' : 'I sent it'}</button><button class="b" data-edit>${!open ? 'Edit' : m && !changed ? 'Show sources' : 'Done'}</button>${m && !changed && !open ? '<button class="b" type="button" data-own title="An empty box for your own words. The suggestion stays below">Write my own</button>' : ''}<button class="b" data-write>${m ? 'Write it again' : 'Let Claude write it'}</button><span class="grow"></span>
       ${reply ? '' : `<button class="b quiet" data-do="snooze">Not today</button><details class="menu"><summary class="b quiet">More</summary><div><button data-do="wrongperson">Wrong person<span>The next person there gets the turn</span></button><button data-do="skip">Skip them<span>Not a fit. The next person gets the turn</span></button><button data-do="dnc">Do not contact<span>Never again, and the company is closed</span></button></div></details>`}</div>`}
     ${m?.alts?.length && !changed && !open ? `<details class="alts"><summary>${plural(m.alts.length, 'other draft')} that would do</summary>${m.alts.map((a, i) => `<div><p class="msg">${sourced(a.text, a)}</p><div class="row"><span class="mu sm grow">${esc(a.reason ?? '')}</span><span class="sm">${score(a)}</span><button class="b small" data-other="${i}">Use this one</button></div></div>`).join('')}</details>` : ''}
     ${pick && m ? `<details style="margin-top:12px"><summary>Write something else</summary><div style="margin-top:8px">${pick}</div></details>` : ''}
     <div id="ask" hidden class="act"><input type="text" id="wish" class="grow" placeholder="What should be different? Optional" aria-label="What should be different"><button class="b main" data-go-write>Write</button></div>
-  </div>`;
+  </div>${m?.id != null && changed && m.text ? card(key, m, { original: true }) : ''}`;
 }
 
 /** why it did not go out, on the message itself until the next try */

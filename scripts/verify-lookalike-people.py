@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-GTM = Path(r"C:\Users\io\gtm-workflows")
+GTM = Path.home() / "gtm-workflows"
 sys.path.insert(0, str(GTM / "clay-campaign-builder"))
 sys.path.insert(0, str(GTM / "pipeline"))
 sys.path.insert(0, str(GTM / "pipeline" / "scripts"))

@@ -199,6 +199,7 @@ const holderOf = (key) => ps.owner.ownerOf(key)?.login ?? null;
 const { acting } = await fresh('logins/state.js');
 const camp = await fresh('campaigns/store.js');
 const { guess } = await fresh('campaigns/labels.js');
+const own = await fresh('campaigns/own.js');
 
 /** Why now: the account's freshest dated signal (what happened, when, where it was read). null when it has none. */
 async function freshestSignals() {
@@ -663,7 +664,7 @@ function written(m, cfg, copy) {
   const kind = { follow_up: 'follow_up', last_note: 'close_out' }[m.kind] ?? 'message';
   const checks = checkText(m.text, { step: m.step, lint: cfg.lint, kind });
   if (m.state === 'blocked') checks.unshift({ level: 'bad', msg: m.why ?? 'it did not pass the checks' });
-  return { text: m.text, source: 'written for them', template: `written:${m.pattern}:${m.step}`, message_id: `m${m.id}`, fp: fingerprint(m.text), uses: m.uses, claims: m.facts, ours: m.ours, score: m.score, points: m.points, must: m.must, id: m.id, why_this: m.reason, alts: m.alts, opens_with: m.pattern, variant: 0, variants: 1, checks, approvable: false,
+  return { folded: !!m.folded, kind: m.kind, written_at: m.written_at, text: m.text, source: 'written for them', template: `written:${m.pattern}:${m.step}`, message_id: `m${m.id}`, fp: fingerprint(m.text), uses: m.uses, claims: m.facts, ours: m.ours, score: m.score, points: m.points, must: m.must, id: m.id, why_this: m.reason, alts: m.alts, opens_with: m.pattern, variant: 0, variants: 1, checks, approvable: false,
     ready: !checks.some((x) => x.level === 'bad'), reason: `written ${String(m.written_at).slice(0, 10)}, scored ${m.score ?? '-'} of 100`, copy_slug: null, list: copy?.asset?.file ? { n: copy.asset.n, top: copy.asset.top ?? [], rivals: copy.asset.rivals ?? [], built_at: copy.asset.built_at, slug: slugOf(copy.company_key), exists: listFacts(copy).assetExists } : null, notes: [] };
 }
 
@@ -720,18 +721,20 @@ const setStatus = (key, action) => STATUS_FOR[action] && db.prepare(`UPDATE peop
 const best_company = (key) => db.prepare('SELECT company_key FROM people_links WHERE person_key = ? LIMIT 1').get(key)?.company_key ?? null;
 /** the company this person is worked at: the one their invitation was for, else the first they are linked to */
 const at_company = (key) => db.prepare('SELECT company_key FROM connect_queue WHERE person_key = ? AND company_key IS NOT NULL').get(key)?.company_key ?? best_company(key);
-/** the company a person is written to for */
-export const companyFor = (key) => [...camp.openDeals().values()].find((d) => d.person_key === key)?.company_key ?? at_company(key);
+/** the company a person is written to for: their deal, else the one the last message to them is about (somebody may run several
+ *  shows, and the list that goes along must be the one the message speaks of), else the one they were invited for */
+const lastAbout = db.prepare(`SELECT company_key FROM messages WHERE person_key = ? AND company_key IS NOT NULL AND state IN ('ready', 'blocked', 'sent') ORDER BY id DESC LIMIT 1`);
+export const companyFor = (key) => [...camp.openDeals().values()].find((d) => d.person_key === key)?.company_key ?? lastAbout.get(key)?.company_key ?? at_company(key);
 const lastSent = (key, channel = 'linkedin') => db.prepare(`SELECT template, variant, step, message_id, fingerprint FROM outreach_events WHERE person_key = ? AND kind = 'sent' AND channel = ? ORDER BY at DESC, id DESC LIMIT 1`).get(key, channel) ?? {};
 
-/** the waiting draft these words came from: the same words, or the same beginning when it was changed before sending */
+/** the suggestion these words came from: the same words, or that text with small changes. Words of the owner's own come from none */
 function ownDraft(key, text, only) {
   const plain = (t) => String(t ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
   const said = plain(text);
   for (const m of db.prepare(`SELECT id, text, pattern, step FROM messages WHERE person_key = ? AND state = 'ready' AND ${only} ORDER BY id DESC`).all(key)) {
     const ours = plain(m.text);
     if (ours === said) return { ...m, same: true };
-    if (ours.length >= 40 && ours.slice(0, 40) === said.slice(0, 40)) return { ...m, same: false };
+    if (camp.madeFrom(text, m.text)) return { ...m, same: false };
   }
   return null;
 }
@@ -751,7 +754,11 @@ export function recordSent(key, b = {}, row = null) {
         b = { ...b, text: p.text, template: b.template ?? p.template, message_id: b.message_id ?? (m ? `m${m.id}` : null) };
       }
     }
-    if (b.text && !b.message_id) { // copied and sent by hand: it is still the message that was written for them
+    if (b.text && /^m\d+$/.test(b.message_id ?? '')) { // the owner's own words in its place: the suggestion was not used and stays
+      const s = db.prepare('SELECT text FROM messages WHERE id = ?').get(Number(b.message_id.slice(1)));
+      if (s && !camp.madeFrom(b.text, s.text)) b = { ...b, message_id: null, template: 'own words', claims: [], edited: false, drafted: null, fp: null };
+    }
+    if (b.text && !b.message_id && b.template !== 'own words') { // copied and sent by hand: it is still the message that was written for them
       const m = ownDraft(key, b.text, "kind <> 'reply'");
       if (m) b = { ...b, template: b.template ?? `written:${m.pattern}:${m.step}`, message_id: `m${m.id}`, ...(m.same ? {} : { drafted: m.text, edited: true }) };
     }
@@ -776,7 +783,7 @@ export function recordSent(key, b = {}, row = null) {
     });
     if (/^m\d+$/.test(b.message_id ?? '')) camp.usedMessage(b.message_id.slice(1));
     camp.talkMoved(key, 'us', { at, on: answered ? null : addBusinessDays(new Date(at), gap) });
-    if (b.file) camp.listWent(key, at);
+    if (b.file) { camp.listWent(key, at); own.went(companyFor(key)); }
     clearPaste(key);
     mirrorChannels();
     setStatus(key, 'sent');
@@ -812,11 +819,11 @@ export function recordAnswer(key, { login = null, text = null, occurred_at = nul
     const plain = same.plain;
     const at = occurred_at ?? now();
     if (db.prepare(`SELECT text, occurred_at FROM outreach_events WHERE person_key = ? AND kind IN ('sent', 'answered')`).all(key).some((e) => same(e.text, text) || ((!text || !e.text) && e.occurred_at && Math.abs(new Date(e.occurred_at) - new Date(at)) < 120000))) return { ok: true, already: true }; // without words the minute has to do
-    event(key, 'answered', { login, text, source, message_id, occurred_at: at, occurred_precision: precision, confidence: source === 'detected' ? 'read in the conversation' : null });
-    const m = text ? ownDraft(key, text, "kind = 'reply'") : null;
+    const m = text ? ownDraft(key, text, '1') : null; // any suggestion for them, also one from earlier
+    event(key, 'answered', { login, text, source, message_id: m ? `m${m.id}` : text ? null : message_id, occurred_at: at, occurred_precision: precision, confidence: source === 'detected' ? 'read in the conversation' : null });
     if (m) camp.usedMessage(m.id);
     camp.talkMoved(key, 'us', { at });
-    if (file && (/\.xlsx?\b/i.test(file) || !/\.[a-z0-9]{3,4}\b/i.test(file))) camp.listWent(key, at);
+    if (file && (/\.xlsx?\b/i.test(file) || !/\.[a-z0-9]{3,4}\b/i.test(file))) { camp.listWent(key, at); own.went(companyFor(key)); } // also when it was sent by hand on LinkedIn
     const p = pasteOf(key);
     if (p && (plain(p.text) === plain(text) || new Date(p.at) <= new Date(at))) clearPaste(key);
     return { ok: true };

@@ -27,7 +27,7 @@
 // script only fills the parts. How the parts fold: docs/design/deals-page.md
 import { $, $$, esc, get, post, showLive, day, clock, when, plural, inDays, toast, outside, company, forLogin, E } from '/desk/ui.js';
 import { fileCard, forgetSheet, peek } from '/desk/sheet.js';
-import { paper, onPaper, wentOut, copyTalk, KINDS, STEPS, talk, onLabel, openLabel, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk, reasonText } from '/desk/parts.js';
+import { paper, onPaper, wentOut, copyTalk, arrange, suggestions, KINDS, STEPS, talk, onLabel, openLabel, forget, answerOf, edits, editing, readyAnswers, ifTheyAsk, reasonText } from '/desk/parts.js';
 import { openWish, strip as howFar, brief, fitTag, mailOf, more, hasMore } from '/desk/enrich.js';
 import { flag } from '/desk/flags.js';
 
@@ -40,7 +40,8 @@ const DAY = 86400000;
 
 // ---------------------------------------------------------------- what is written, and what should come next
 const silent = () => !p.conversation.some((m) => m.by === 'them'); // nobody there has answered: the next message of the sequence, not a talk
-const message = () => { const last = p.conversation.at(-1); return p.answer && p.answer.written_at > (last?.at ?? '') ? (silent() ? { ...p.answer, message_id: `m${p.answer.id}`, template: `written:${p.answer.pattern}:${p.conversation.length + 1}` } : answerOf(p.answer)) : null; }; // what was written before their last words is no answer to them
+const written = () => { const last = p.conversation.at(-1); return p.answer && p.answer.written_at > (last?.at ?? '') ? (silent() ? { ...p.answer, message_id: `m${p.answer.id}`, template: `written:${p.answer.pattern}:${p.conversation.length + 1}` } : answerOf(p.answer)) : null; }; // what was written before their last words is no answer to them
+const message = () => arrange(written()).m; // a minimized one leaves the place to the owner's own words
 const kinds = () => (silent() ? [STEPS[Math.min(p.conversation.length, 2)]] : KINDS);
 const next = () => (silent() ? kinds()[0][0] : p.conversation.at(-1)?.by === 'them' ? (p.step === 'list_sent' ? 'offer_call' : 'answer') : p.step === 'list_sent' ? 'after_list' : 'nudge');
 
@@ -97,7 +98,7 @@ function dockPane() {
   const el = $('#dock');
   el.hidden = !p.person || !!p.outcome;
   if (el.hidden) return void (el.innerHTML = '');
-  fill(el, `<h2>Your next message</h2><div class="scroll">${paper(p.person.person_key, message(), { reply: !silent(), step: p.conversation.length + 1, kinds: kinds().map(([k, n]) => [k, n, k === next()]), file: sm?.file ?? null })}${ifTheyAsk()}</div>`);
+  fill(el, `<h2>Your next message</h2><div class="scroll">${paper(p.person.person_key, message(), { reply: !silent(), step: p.conversation.length + 1, kinds: kinds().map(([k, n]) => [k, n, k === next()]), file: sm?.file ?? null })}${suggestions(p.person.person_key, arrange(written(), p.left).cards)}${ifTheyAsk()}</div>`);
 }
 const builder = (s, state) => { const busy = state?.state === 'building'; return `<div class="build"><label class="f">Build it around<input type="text" id="show" value="${esc(s?.asked ?? s?.show ?? state?.show ?? p.company?.event?.name ?? '')}" placeholder="The show they want it for"></label><button class="b ${s ? '' : 'main'}" data-build ${busy ? 'disabled' : ''}>${busy ? 'Building, about five minutes' : s ? 'Build it again' : 'Build the list'}</button></div>`; };
 let find = '';
@@ -306,6 +307,8 @@ addEventListener('desk:news', async () => {
   const t = $('#talk .scroll');
   if (t) t.scrollTop = t.scrollHeight;
 });
+addEventListener('desk:file', again);
+addEventListener('desk:suggestion', async (e) => { if (!e.detail.draw) { const n = await get(`/api/desk/deal?id=${id}`).catch(() => null); if (n?.id === p?.id) p = n; } redraw(); });
 let timer = 0;
 document.addEventListener('input', (e) => {
   if (e.target.id === 'text') edits.set(p.person.person_key, e.target.value);
