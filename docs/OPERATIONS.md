@@ -4,6 +4,8 @@ Drives LinkedIn Jobs search in your own, already-open Edge (stable, Default prof
 every filter, results list, pagination and the detail pane. It runs only when you start it (a command now; a button
 or schedule later) and paces itself with random and occasionally awkward delays.
 
+> On Linux the browser, the website reader and the other tools are assigned first: [LINUX.md](LINUX.md). Where this page says Edge, it is the browser of that login.
+
 ## One-time per Edge session
 
 1. In Edge open `edge://inspect/#remote-debugging` and tick **Allow remote debugging for this browser instance**.
@@ -32,7 +34,7 @@ Downloads: by default, Playwright redirects every download of the attached Edge 
 | Timetable | `config/plan.json`: local times and days, random jitter per run, and missed runs still fire within the grace window. The conductor queues each run. `config/schedule.json`, the bridge's own scheduler, is kept empty |
 | Conductor | `scripts/conductor.js`, started at logon (`npm run autostart:install`). It is **the only thing that starts browser work**: one queue, one policy, and long tasks give way to more urgent work at their safe steps. See below |
 | Command | `npm run search` (all enabled) or `node scripts/run.js src/tasks/run-searches.js "{\"only\":\"name\"}"` |
-| Autostart | `npm run autostart:install` starts the whole system hidden, a minute after every Windows logon (`autostart:remove` undoes it) |
+| Autostart | `npm run autostart:install` starts the whole system hidden, a minute after every logon (`autostart:remove` undoes it) |
 
 Searches live in `config/searches.json`. Run records go to `data/runs/<date>.jsonl` and `data/history.jsonl`.
 

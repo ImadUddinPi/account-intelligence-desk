@@ -46,7 +46,7 @@ let poll = null;
 const stats = { toJob: 0, toEdge: 0, refused: 0 };
 
 const call = (method, params = {}, sessionId = undefined) => new Promise((ok, no) => {
-  if (!up) return no(new Error('Edge is not attached'));
+  if (!up) return no(new Error('the browser is not attached'));
   const id = nextId++;
   waiting.set(id, { ok, no });
   up.send(JSON.stringify({ id, method, params, sessionId }));
@@ -71,7 +71,7 @@ function onEdgeMessage(data) {
 function ensure() {
   if (up) return Promise.resolve();
   if (attaching) return attaching;
-  attachNote = browserOf().attach === 'launch' ? 'attaching to its browser' : 'attaching — click "Allow" in Edge if it asks';
+  attachNote = browserOf().attach === 'launch' ? 'attaching to its browser' : 'attaching — click "Allow" in the browser if it asks';
   say(attachNote);
   attaching = (async () => {
     const live = await liveEndpoint();
@@ -80,16 +80,16 @@ function ensure() {
     const ws = (live ?? debugEndpoint()).ws;
     const sock = new WebSocket(ws);
     await new Promise((ok, no) => {
-      const t = setTimeout(() => { try { sock.close(); } catch {} no(new Error('Edge did not answer within 120 s (Allow not clicked?)')); }, 120000);
+      const t = setTimeout(() => { try { sock.close(); } catch {} no(new Error('the browser did not answer within 120 s (Allow not clicked?)')); }, 120000);
       sock.onopen = () => { clearTimeout(t); ok(); };
-      sock.onerror = () => { clearTimeout(t); no(new Error('could not open the Edge debugging connection')); };
+      sock.onerror = () => { clearTimeout(t); no(new Error('could not open the debugging connection to the browser')); };
     });
     sock.onmessage = (ev) => { try { onEdgeMessage(ev.data); } catch (e) { say(`bad message from Edge: ${e.message}`); } };
     sock.onclose = () => {
       up = null;
-      attachNote = 'Edge disconnected';
+      attachNote = 'browser disconnected';
       say(attachNote);
-      for (const w of waiting.values()) w.no(new Error('Edge disconnected'));
+      for (const w of waiting.values()) w.no(new Error('browser disconnected'));
       Object.assign(look, { target: null, session: null, world: null });
       waiting.clear();
       client?.close();
@@ -163,7 +163,7 @@ async function lookFor(expression) {
   }
 }
 async function lookout({ expression = null, go = false, away = false }) {
-  if (!up) return { ok: false, why: 'Edge is not attached' };
+  if (!up) return { ok: false, why: 'the browser is not attached' };
   if (away) {
     if (look.target) await soon(call('Target.closeTarget', { targetId: look.target })).catch(() => {});
     Object.assign(look, { target: null, session: null, world: null });
@@ -237,7 +237,7 @@ const history = existsSync(historyFile)
 // The first login's browser is shared with the deal-flow-desk system. While a job of ours runs there, this file says so in
 // this system's name; its guard stays out while a living process holds it.
 const OWNER = 'account-intelligence-desk';
-const sharedLock = path.join(process.env.USERPROFILE ?? os.homedir(), '.linkedin-browser.lock');
+const sharedLock = path.join(os.homedir(), '.linkedin-browser.lock');
 const holder = () => {
   try {
     const l = JSON.parse(readFileSync(sharedLock, 'utf8'));

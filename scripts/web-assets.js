@@ -11,6 +11,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../src/settings.js';
+import { NO_READER, reader } from '../src/machine.js';
 import { codeStamp } from '../src/stamp.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
@@ -169,7 +170,8 @@ try {
   const [poolM, rs, x, policy] = await Promise.all([fresh('accounts/pool.js'), fresh('accounts/research.js'), fresh('accounts/extract.js'), fresh('control/policy.js')]);
   const cfg = poolM.config();
   if (todo.length && !(await policy.check('web', {}))) {
-    b = await chromium.launch({ channel: 'msedge', headless: true });
+    if (!reader()) throw new Error(NO_READER);
+    b = await chromium.launch(reader());
     const ctx = await b.newContext({ userAgent: UA });
     // images, media and fonts are never read (image alt text is in the HTML and stays readable)
     await ctx.route('**/*', (r) => (['image', 'media', 'font'].includes(r.request().resourceType()) ? r.abort() : r.continue()));

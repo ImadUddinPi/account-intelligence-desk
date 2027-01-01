@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased: Linux (docs/LINUX.md, 2027-01-01)
+- **One place for what differs between computers:** `src/machine.js` (notices, whose lock a file is, whether a browser is open, the reader of public websites, opening a page). Windows works as before.
+- **No browser is assumed on Linux.** Each login gets one in `data/logins.json`, the website reader in `data/machine.json`. Without them the rest of the system runs and says what is missing.
+- **The first login can have a browser of the system's own** (`"attach": "launch"`), which connects without an Allow click.
+- **Autostart and the dashboard command** work on both systems.
+
 ## Unreleased: several LinkedIn logins (docs/plans/2026-12-25-1951-feat-several-linkedin-logins-plan.md, 2026-12-26)
 The system can work through two to five LinkedIn logins, and no person is approached by more than one. With one login everything looks and counts as before. How to use it: `docs/OPERATIONS.md`, Several LinkedIn logins.
 - **Data (U1 to U4):** every act and observation carries its login; connections, invitations, conversations, limits, pace and markers are per login. `data/logins.json` lists the logins, `scripts/migrate-logins.js` brings older data along with a backup before each step.

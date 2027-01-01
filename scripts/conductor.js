@@ -27,6 +27,7 @@ import { startWebHost } from '../src/web-host.js';
 import { rotate } from '../src/upkeep.js';
 import { FLAGS } from '../src/node-flags.js';
 import { startedAt, takeLock } from '../src/proc.js';
+import { notice } from '../src/machine.js';
 import * as logins from '../src/logins.js';
 
 const SYSTEM = process.argv.includes('--system');
@@ -166,11 +167,7 @@ function notify(text, force = false, title = 'LinkedIn work paused') {
   lastNotice = Date.now();
   say('notify: ' + text);
   if (LOGIN && logins.ids().length > 1) title = `${logins.labelOf(LOGIN)}: ${title}`;
-  const t = text.replace(/'/g, "''");
-  const ti = title.replace(/'/g, "''");
-  spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command',
-    `Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(20000, '${ti}', '${t}', 'Info'); Start-Sleep 25; $n.Dispose()`],
-    { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  notice(title, text);
 }
 // ---------------------------------------------------------------- materialise due work
 let lastFillPlan = 0;

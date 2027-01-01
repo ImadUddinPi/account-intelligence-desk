@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync, existsSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../settings.js';
+import { reader } from '../machine.js';
 import { state as kept } from '../state.js';
 import { codeStamp } from '../stamp.js';
 import * as logins from '../logins.js';
@@ -126,13 +127,13 @@ export async function systemLanes({ Q, say, notify, mods, SHADOW }) {
     }
   }
   // the website research lane: every 10 minutes, when it is allowed to run. Companies with a website to read go to a short-lived child
-  // (scripts/web-assets.js, headless Edge, gone when the list is done); otherwise websites are guessed here, with plain fetches.
+  // (scripts/web-assets.js, a headless browser, gone when the list is done); otherwise websites are guessed here, with plain fetches.
   if (!SHADOW && Date.now() - (state.webLaneAt ?? 0) > 10 * 60000 && !state.webLaneChild) {
     state.webLaneAt = Date.now();
     try {
       if ((await (await mods()).policy.can('web')).ok) {
         const weblane = await fresh('accounts/weblane.js');
-        const todo = await weblane.due(30);
+        const todo = reader() ? await weblane.due(30) : []; // nobody named a browser for it: the sites wait, and stay due
         if (todo.length) {
           writeFileSync(path.join(dataDir, 'web-assets.todo.json'), JSON.stringify(todo));
           const child = spawn(process.execPath, [...FLAGS.lane, path.join(root, 'scripts', 'web-assets.js')], { cwd: root, stdio: 'ignore', windowsHide: true });
@@ -160,7 +161,7 @@ export async function systemLanes({ Q, say, notify, mods, SHADOW }) {
     say(`person signals failed: ${e.message.split('\n')[0]}`);
   }
   // people named on the companies' own websites (scripts/website-people.js, its own headless browser): a dozen sites at a time
-  if (!SHADOW && Date.now() - Number(Q.kvGet('websitePeople') ?? 0) > 60 * 60000 && !state.websiteChild) {
+  if (!SHADOW && reader() && Date.now() - Number(Q.kvGet('websitePeople') ?? 0) > 60 * 60000 && !state.websiteChild) {
     Q.kvSet('websitePeople', String(Date.now()));
     try {
       if ((await (await mods()).policy.can('web')).ok) {

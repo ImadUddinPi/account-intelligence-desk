@@ -134,8 +134,8 @@ export const STATES = {
 };
 /** the causes a worker gives, in plain words: what is wrong, and what the person has to do */
 export const CAUSES = {
-  allow: ['the browser asks whether it may be connected', 'click Allow in Edge'],
-  debugging_off: ['the browser does not accept connections', 'open edge://inspect/#remote-debugging in Edge and switch it on'],
+  allow: ['the browser asks whether it may be connected', 'click Allow in the browser'],
+  debugging_off: ['the browser does not accept connections', 'open edge://inspect/#remote-debugging in it (chrome://inspect/#remote-debugging in Chrome) and switch it on'],
   opened_by_hand: ['its browser was opened by hand, without the connection', 'close that window; the system opens it again the right way'],
   signed_out: ['LinkedIn is signed out', 'the holder signs in, then click Try again'],
   security_check: ['LinkedIn asks for a security check', 'the holder answers it in the browser, then click Try again'],

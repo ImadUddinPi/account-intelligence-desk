@@ -8,20 +8,21 @@
 // Read-only: a system only ever writes its own files. A peer folder that is missing or unreadable counts as zero
 // and as no marker. This file is identical in both repos; keep them the same.
 import { readFileSync, existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { root } from '../settings.js';
 
 export const SHARED_WEEK = 95;
 const SHARED_LOGIN = 'L1';
-const HOME = process.env.USERPROFILE ?? 'C:\\Users\\io';
+const HOME = os.homedir();
 /** every folder that drives the account (the system running this code is skipped) */
 export const SYSTEMS = [
   { name: 'events', root: path.join(HOME, 'cc0-linkedin-copies') },
   { name: 'private equity', root: path.join(HOME, 'deal-flow-desk') },
 ];
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
-export const peers = () => SYSTEMS.filter((s) => !same(s.root, root));
+export const peers = () => SYSTEMS.filter((s) => !same(s.root, root) && existsSync(s.root));
 
 const SENT = "('sent','accepted','left_sent','closed')";
 const weekAgo = () => new Date(Date.now() - 7 * 86400000).toISOString();

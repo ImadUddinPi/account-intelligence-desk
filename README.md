@@ -1,6 +1,6 @@
 # Account Intelligence Desk
 
-![Node](https://img.shields.io/badge/node-%E2%89%A522.5-3c873a) ![Platform](https://img.shields.io/badge/platform-Windows%20%2B%20Edge-0078d4) ![Status](https://img.shields.io/badge/status-in%20daily%20use-2ea44f) ![Licence](https://img.shields.io/badge/licence-proprietary-lightgrey)
+![Node](https://img.shields.io/badge/node-%E2%89%A522.5-3c873a) ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078d4) ![Status](https://img.shields.io/badge/status-in%20daily%20use-2ea44f) ![Licence](https://img.shields.io/badge/licence-proprietary-lightgrey)
 
 **Know an events company better than they expect, before the first message.**
 
@@ -89,7 +89,7 @@ A companion project (`gtm-workflows`) drives Clay through the same Edge. A brief
 
 ## Quick start
 
-Requires Windows, Node 22.5 or newer (`node:sqlite`), Microsoft Edge stable, and a LinkedIn account signed in to Edge's Default profile.
+Requires Node 22.5 or newer (`node:sqlite`) and a Chromium-based browser signed in to LinkedIn. On Windows that is Microsoft Edge stable with its Default profile, as shown here. On Linux you say which browser: [`docs/LINUX.md`](docs/LINUX.md).
 
 ```bash
 npm install
