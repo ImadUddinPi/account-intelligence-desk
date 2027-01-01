@@ -6,12 +6,11 @@
 // pauses between pages. Respects Hold / pause kind 'web' or 'assets' (control/policy.js).
 // Started by the conductor (src/control/lanes.js) when there are companies to read, and exits when the list in
 // data/web-assets.todo.json is done. Lock data/web-assets.lock, log data/control.log ("web:" lines).
-import { chromium } from 'playwright-core';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from '../src/settings.js';
-import { NO_READER, reader } from '../src/machine.js';
+import { NO_READER, openReader, reader, readerContext } from '../src/machine.js';
 import { codeStamp } from '../src/stamp.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
@@ -171,8 +170,8 @@ try {
   const cfg = poolM.config();
   if (todo.length && !(await policy.check('web', {}))) {
     if (!reader()) throw new Error(NO_READER);
-    b = await chromium.launch(reader());
-    const ctx = await b.newContext({ userAgent: UA });
+    b = await openReader();
+    const ctx = await b.newContext(readerContext(UA));
     // images, media and fonts are never read (image alt text is in the HTML and stays readable)
     await ctx.route('**/*', (r) => (['image', 'media', 'font'].includes(r.request().resourceType()) ? r.abort() : r.continue()));
     for (const c of todo) {

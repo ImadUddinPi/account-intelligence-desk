@@ -57,4 +57,5 @@ Access to this computer and where logins are found: `CLAUDE.local.md` (kept out 
 - Ask before spending money, sending messages, posting publicly or deleting things, unless exactly that was asked for.
 
 ### Sites that need something other than Lightpanda
-- Public company websites (`data/machine.json`, `reader`): Brave headless with a throw-away profile, because the reader starts a Chromium itself.
+- None for public company websites: `data/machine.json` `reader.lightpanda` reads them (compared with Brave on a dozen sites on 2027-01-01).
+- LinkedIn jobs stay in Brave: on 2027-01-01 Lightpanda was given a page the chat reader did not recognise, and the session was signed out shortly after.
