@@ -1,6 +1,18 @@
 # Moving LinkedIn work to Lightpanda
 
-Proposal, 2027-01-01. Nothing here is built. Brave stays the login's browser until a stage below has passed.
+Proposal of 2027-01-01, built and switched on the next day at the owner's word. Going back: put the former `browser` entry back in `data/logins.json` (copy in `data/backups/logins.before-lightpanda.json`) and sign that browser in.
+
+## Where it stands, 2027-01-02
+
+| Stage | State |
+|---|---|
+| 0. Lasting | cut short at the owner's word: the 48 hours were not waited for |
+| 1. Reading, compared | passed for the chat list (same chats as the records), connections, sent invitations, two profiles, one small company's people. Person posts, company search and post search not tried |
+| 2. Reading, live | switched on; days of running not yet seen |
+| 3. Invitations | dry runs found More, then Invite with the right name, 3 of 3. No real invitation seen yet |
+| 4. Send | not tried. It goes only on the owner's press |
+
+What had to be made up for (`src/lightpanda.js`): a list that scrolls elsewhere is scrolled by script; a click whose point is not on the element is given to the element itself; an icon-only "More" has no size and is taken only beside the person's own Follow or Message button. Stylesheets are loaded, without them a list shows only its first rows. The sign-in page is the exception: with them its fields cannot be used.
 
 ## What was measured (Lightpanda 1.0.11)
 

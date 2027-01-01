@@ -36,5 +36,14 @@ export async function adapt(page) {
   return page;
 }
 
+/** a list that a job names is scrolled itself: the pointer cannot be trusted to be over it, rows can lie off the screen */
+export const scrollOwn = (locator, dy) => locator.evaluate((start, dy) => {
+  let el = start;
+  while (el && !(el.clientHeight > 100 && el.scrollHeight > el.clientHeight + 40)) el = el.parentElement;
+  if (!el) return;
+  el.scrollTop = Math.max(0, el.scrollTop + dy);
+  el.dispatchEvent(new Event('scroll', { bubbles: true }));
+}, dy).catch(() => {});
+
 /** is this point really on the element? A click by position is made only when it is */
 export const hits = (locator, x, y) => locator.evaluate((e, p) => e.contains(document.elementFromPoint(p.x, p.y)), { x, y }).catch(() => false);

@@ -41,7 +41,7 @@ Access to this computer and where logins are found: `CLAUDE.local.md` (kept out 
 - The sync carries cookies only. A login kept elsewhere (such as localStorage) is copied across for the same site, or the task stays in Brave.
 - If Lightpanda still looks signed out: `--cookie ~/.local/share/lightpanda/cookies.json` (CLI) or setCookies (MCP).
 - Do not repeat OTP requests, password attempts or order submissions without first checking whether the last one went through.
-- **LinkedIn is not covered by this order** until the user says otherwise: the rule above (only the browser assigned to a login, with its pacing and counters) stands.
+- **LinkedIn goes only through the system** (the browser assigned to the login, with its pacing and counters). Since 2027-01-02 that is Lightpanda with its own sign-in (`docs/design/lightpanda.md`). Never copy cookies between browsers for LinkedIn: it ends the session.
 
 ### Brave
 - `BRAVE_AGENT_SESSION=linkedin-aqua` (set in `.claude/settings.local.json`).
@@ -58,4 +58,3 @@ Access to this computer and where logins are found: `CLAUDE.local.md` (kept out 
 
 ### Sites that need something other than Lightpanda
 - None for public company websites: `data/machine.json` `reader.lightpanda` reads them (compared with Brave on a dozen sites on 2027-01-01).
-- LinkedIn jobs stay in Brave: on 2027-01-01 Lightpanda was given a page the chat reader did not recognise, and the session was signed out shortly after.

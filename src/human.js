@@ -1,6 +1,6 @@
 // Randomised, deliberately uneven pacing between browser events.
 import { settings } from './settings.js';
-import { hits, isLightpanda } from './lightpanda.js';
+import { hits, isLightpanda, scrollOwn } from './lightpanda.js';
 
 const rand = (min, max) => min + Math.random() * (max - min);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -77,15 +77,17 @@ export async function humanScroll(page, locator, totalPx = 1200) {
   }
   let done = 0;
   const way = totalPx < 0 ? -1 : 1;
+  const own = locator && (await isLightpanda(page));
+  const turn = (dy) => (own ? scrollOwn(locator, dy) : page.mouse.wheel(0, dy));
   const above = () => locator.evaluate((e) => { while (e && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e?.scrollTop ?? 0; }).catch(() => 1);
   while (done < Math.abs(totalPx)) {
     if (way < 0 && locator && (await above()) <= 0) break;
     const step = Math.round(rand(140, 520));
-    await page.mouse.wheel(0, way * step);
+    await turn(way * step);
     done += step;
     await sleep(rand(180, 900));
     if (Math.random() < 0.12) {
-      await page.mouse.wheel(0, -way * Math.round(rand(60, 200))); // small scroll-back
+      await turn(-way * Math.round(rand(60, 200))); // small scroll-back
       await sleep(rand(500, 1600));
     }
   }
