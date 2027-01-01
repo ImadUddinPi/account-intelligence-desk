@@ -43,6 +43,8 @@ Write the file, and start the system again (`npm run stop`, `npm start`) when a 
 
 or `{ "reader": { "channel": "chrome" } }` for one that Playwright finds by itself (`chrome`, `msedge`). It runs headless, with a throw-away profile, signed in to nothing. It can be the same program as above. Never point it at a login's folder.
 
+Or `{ "reader": { "lightpanda": "/usr/bin/lightpanda" } }`: Lightpanda is then started as a server on a free port for each run, and reads under its own name. It is for public websites only, never a LinkedIn login.
+
 ## What is different from Windows
 
 | | Windows | Linux |
