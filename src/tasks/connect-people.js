@@ -60,13 +60,17 @@ export async function markTop(page, name) {
     const pending = ctrls.find((e) => (/pending|withdraw/i.test(aria(e)) && named(e)) || /^\s*Pending\s*$/.test(e.innerText ?? e.textContent ?? ''));
     // the top card's "More": the highest one on the page, next to their Follow/Message
     const anchor = ctrls.find((e) => (/^(Follow|Message) /i.test(aria(e)) && named(e)) || /messaging\/compose/.test(e.getAttribute('href') ?? ''));
-    const mores = ctrls.filter((e) => /^More( actions)?$/i.test(aria(e)) || /^\s*More\s*$/.test(e.innerText ?? e.textContent ?? ''));
+    // Lightpanda gives a button that is only an icon no size. Such a "More" counts when it sits beside the person's own
+    // Follow or Message button, and never otherwise
+    const isMore = (e) => /^More( actions)?$/i.test(aria(e)) || /^\s*More\s*$/.test(e.innerText ?? e.textContent ?? '');
+    const rough = navigator.userAgent.startsWith('Lightpanda');
+    const mores = (rough && anchor ? [...main.querySelectorAll('button, [role="button"]')].filter((e) => !e.closest('aside')) : ctrls).filter(isMore);
     let more = null;
     if (anchor) {
       // the More button sharing the closest container with the anchor
       for (let el = anchor.parentElement; el && el !== main && !more; el = el.parentElement) more = mores.find((m) => el.contains(m)) ?? null;
     }
-    more ??= mores.sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y)[0] ?? null;
+    more ??= mores.filter(vis).sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y)[0] ?? null;
     // the top card text (for "· 1st"): climb from the action bar until the person's name is included
     let card = more ?? anchor ?? connect;
     while (card && card !== main && !(card.innerText ?? '').toLowerCase().includes(first)) card = card.parentElement;

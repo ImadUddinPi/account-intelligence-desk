@@ -31,7 +31,7 @@ export function registry() {
     if (l.id === FIRST) {
       l.ports = { api: settings.ports.api, wake: settings.ports.spare, ...(l.ports ?? {}) };
       const { cdpHost, cdpPorts } = settings.browser;
-      l.browser = l.browser?.userDataDir ? { attach: 'switch', cdpHost, cdpPorts, ...l.browser }
+      l.browser = l.browser?.userDataDir || l.browser?.attach === 'lightpanda' ? { attach: 'switch', cdpHost, cdpPorts, ...l.browser }
         : l.browser === null || process.platform !== 'win32' ? null : { attach: 'switch', ...settings.browser, ...(l.browser ?? {}) };
     }
   }

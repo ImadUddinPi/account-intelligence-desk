@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import * as h from './human.js';
 import { root } from './settings.js';
+import { adapt } from './lightpanda.js';
 
 const send = (m) => process.send?.(m);
 setInterval(() => send({ mem: process.memoryUsage().rss }), 30000).unref();
@@ -21,6 +22,8 @@ process.once('message', async ({ file, args, trigger, endpoint, login, tab: open
     let tab = null;
     for (let i = 0; opened && i < 50 && !(tab = context.pages()[1]); i++) await new Promise((r) => setTimeout(r, 200));
     if (opened && !tab) throw new Error('the tab opened for this job did not appear');
+    await adapt(page);
+    await adapt(tab);
     const mod = await import(pathToFileURL(path.resolve(root, file)).href);
     out.result = await mod.default({ page, tab, h, context, log, args, trigger });
     out.ok = true;

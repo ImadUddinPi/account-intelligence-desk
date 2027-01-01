@@ -30,6 +30,7 @@ All four files are in `data/`, belong to one computer, and are not in the reposi
 - `"attach": "switch"`: the browser the owner uses anyway. `userDataDir` is its normal folder (for example `~/.config/google-chrome`) and `profileDirectory` the profile (`Default`). In `chrome://inspect/#remote-debugging` or `edge://inspect/#remote-debugging`, "Allow remote debugging for this browser instance" has to be on, and each new connection asks for **Allow**. Chrome since version 136 ignores `--remote-debugging-port` on its normal folder, so this switch is the only way in there.
 - A browser already started with a fixed `--remote-debugging-port` may write no port file in its folder. Name the port in the first login's `browser`: `"cdpPorts": [9333]`. No Allow click is asked then.
 - `program` is the browser itself, not a wrapper in a sandbox with its own process numbers (Flatpak): whether the browser is open is read from the link `SingletonLock` in its data folder, which names its process.
+- `"attach": "lightpanda"` with `program`, `port` and `jar` (a file that holds that login's own session): see `docs/design/lightpanda.md`. Never put another browser's cookies in it.
 - `args` adds start options, for example `["--password-store=basic"]` on a computer without a keyring. Decide that before the first sign-in: the saved sign-in can be read only the way it was written.
 - One folder is never used by two browsers or two systems at once.
 

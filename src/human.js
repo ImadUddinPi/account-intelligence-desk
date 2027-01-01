@@ -1,5 +1,6 @@
 // Randomised, deliberately uneven pacing between browser events.
 import { settings } from './settings.js';
+import { hits, isLightpanda, scrollOwn } from './lightpanda.js';
 
 const rand = (min, max) => min + Math.random() * (max - min);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -19,6 +20,7 @@ export async function humanClick(page, locator) {
   await locator.scrollIntoViewIfNeeded().catch(() => {});
   await pause('micro');
   const box = await locator.boundingBox();
+  const rough = await isLightpanda(page);
   if (box) {
     const x = box.x + box.width * rand(0.25, 0.75);
     const y = box.y + box.height * rand(0.3, 0.7);
@@ -26,7 +28,14 @@ export async function humanClick(page, locator) {
     await pause('micro');
     await page.mouse.move(x, y, { steps: Math.round(rand(6, 14)) });
     await pause('micro');
-    await page.mouse.click(x, y, { delay: Math.round(rand(40, 140)) });
+    // Lightpanda's layout is rough: when the point is not on the element, the element itself is clicked, never what lies there
+    if (!rough || (await hits(locator, x, y))) await page.mouse.click(x, y, { delay: Math.round(rand(40, 140)) });
+    else {
+      await locator.focus().catch(() => {});
+      await locator.dispatchEvent('click');
+    }
+  } else if (rough) {
+    await locator.dispatchEvent('click');
   } else {
     await locator.click();
   }
@@ -68,15 +77,17 @@ export async function humanScroll(page, locator, totalPx = 1200) {
   }
   let done = 0;
   const way = totalPx < 0 ? -1 : 1;
+  const own = locator && (await isLightpanda(page));
+  const turn = (dy) => (own ? scrollOwn(locator, dy) : page.mouse.wheel(0, dy));
   const above = () => locator.evaluate((e) => { while (e && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e?.scrollTop ?? 0; }).catch(() => 1);
   while (done < Math.abs(totalPx)) {
     if (way < 0 && locator && (await above()) <= 0) break;
     const step = Math.round(rand(140, 520));
-    await page.mouse.wheel(0, way * step);
+    await turn(way * step);
     done += step;
     await sleep(rand(180, 900));
     if (Math.random() < 0.12) {
-      await page.mouse.wheel(0, -way * Math.round(rand(60, 200))); // small scroll-back
+      await turn(-way * Math.round(rand(60, 200))); // small scroll-back
       await sleep(rand(500, 1600));
     }
   }
