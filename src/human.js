@@ -1,5 +1,6 @@
 // Randomised, deliberately uneven pacing between browser events.
 import { settings } from './settings.js';
+import { hits, isLightpanda } from './lightpanda.js';
 
 const rand = (min, max) => min + Math.random() * (max - min);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -19,6 +20,7 @@ export async function humanClick(page, locator) {
   await locator.scrollIntoViewIfNeeded().catch(() => {});
   await pause('micro');
   const box = await locator.boundingBox();
+  const rough = await isLightpanda(page);
   if (box) {
     const x = box.x + box.width * rand(0.25, 0.75);
     const y = box.y + box.height * rand(0.3, 0.7);
@@ -26,7 +28,14 @@ export async function humanClick(page, locator) {
     await pause('micro');
     await page.mouse.move(x, y, { steps: Math.round(rand(6, 14)) });
     await pause('micro');
-    await page.mouse.click(x, y, { delay: Math.round(rand(40, 140)) });
+    // Lightpanda's layout is rough: when the point is not on the element, the element itself is clicked, never what lies there
+    if (!rough || (await hits(locator, x, y))) await page.mouse.click(x, y, { delay: Math.round(rand(40, 140)) });
+    else {
+      await locator.focus().catch(() => {});
+      await locator.dispatchEvent('click');
+    }
+  } else if (rough) {
+    await locator.dispatchEvent('click');
   } else {
     await locator.click();
   }

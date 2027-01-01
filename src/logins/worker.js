@@ -26,6 +26,7 @@ const programOf = (login) => browserOf(login).program ?? (WINDOWS ? STABLE_EDGE 
 /** is this login's own browser open? On Windows told apart by the data folder on its command line; the owner's own has none. */
 export async function browserRunning(login) {
   if (Date.now() - W.running.at < 15000) return W.running.v;
+  if (browserOf(login).attach === 'lightpanda') return (W.running = { at: Date.now(), v: !!(await liveEndpoint(login)) }).v;
   if (!WINDOWS) return (W.running = { at: Date.now(), v: folderInUse(browserOf(login).folder) }).v;
   const exe = path.basename(programOf(login)).replace(/'/g, '');
   // an answer that did not come, or processes whose command lines are not shown, say nothing: then it counts as open, so
@@ -50,6 +51,11 @@ function openBrowser(login, say) {
   // L1: stable Edge by full path on the main profile (never `start msedge`: that resolves through App Paths, which can point
   // at Edge Beta). An added login: its own folder and a port of its own; three keep a covered window working, and the
   // last two keep Edge from signing itself in to the Windows user's Microsoft account and syncing that person's data into it.
+  if (b.attach === 'lightpanda') {
+    // stylesheets are loaded: without them a list shows only its first rows. The jar is read now and written when the broker leaves
+    const args = ['serve', '--host', '127.0.0.1', '--port', String(b.port), '--cookie', b.jar, '--cookie-jar', b.jar, '--load-resources', 'stylesheet', ...(b.args ?? [])];
+    return void spawn(program, args, { detached: true, stdio: 'ignore' }).on('error', (e) => say(`its browser could not be started: ${e.message}`)).unref();
+  }
   const args = b.attach === 'launch'
     ? [`--user-data-dir=${b.folder}`, ...(b.profileDirectory ? [`--profile-directory=${b.profileDirectory}`] : []), '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-sync', '--disable-features=msImplicitSignin']
     : [`--profile-directory=${b.profileDirectory ?? 'Default'}`, ...(login === logins.FIRST ? [] : [`--user-data-dir=${b.folder}`])];
@@ -72,7 +78,7 @@ async function accepts(login) {
 async function disconnected({ login, st, say, notify, state }) {
   W.disconnectedSince ??= Date.now();
   const mins = (Date.now() - W.disconnectedSince) / 60000;
-  const launch = browserOf(login).attach === 'launch';
+  const launch = ['launch', 'lightpanda'].includes(browserOf(login).attach);
   if (!(await browserRunning(login))) {
     state.set(login, 'browser_closed');
     // an added login's browser belongs to the system and opens at once; the owner's Edge gets two minutes

@@ -160,9 +160,10 @@ export default async ({ page, h, log, args = {} }) => {
       if (until && dates.length && new Date(dates[0]) < until) { reached = true; break; }
       still = items.size === before ? still + 1 : 0;
       if (still >= 4) {
-        // the end of the list, but only when it really is scrolled to its end
-        reached = await box.evaluate((e) => e.scrollTop > 0 ? e.scrollTop + e.clientHeight >= e.scrollHeight - 80 : e.scrollHeight <= e.clientHeight + 50);
-        break;
+        // the end of the list, but only when it really is scrolled to its end. The box that scrolls holds the list; and rows
+        // further down can be there already, so several rounds may bring nothing new before the end is reached
+        reached = await box.evaluate((e) => { while (e && !(e.clientHeight > 100 && e.scrollHeight > e.clientHeight + 40)) e = e.parentElement; return !e || e.scrollTop + e.clientHeight >= e.scrollHeight - 80; });
+        if (reached || still >= 14) break;
       }
       await h.humanScroll(page, box, rand(500, 1100));
       await h.sleep(rand(1200, 3200));
