@@ -8,7 +8,7 @@ Proposal, 2027-01-01. Nothing here is built. Brave stays the login's browser unt
 |---|---|
 | Cookies copied from another browser get the session ended, there as well | twice, after requests from Lightpanda |
 | A sign-in of its own works, and survives a restart through `--cookie-jar` | once: feed, then the chat list; again after a restart |
-| The chat list shows rows the existing selectors find | 86 rows, own session, stylesheets not loaded |
+| The chat list is read by the existing row reader, but only 10 rows have content; the rest stay placeholders and the wheel loads none | own session, stylesheets not loaded |
 | With `--load-resources stylesheet` the sign-in fields have no size and take no focus | sign-in page |
 | With stylesheets, copied cookies: the chat list had other class names and no rows | one job. Which of the two caused it is not known |
 | Broker, relay and a job run through to reading the page | that same job |
@@ -25,6 +25,16 @@ One sign-in and three page loads are not a record of stability. That LinkedIn ke
 - Whether mouse clicks land where `src/human.js` aims, on signed-in pages.
 - Whether Connect, the invitation dialog and Send work.
 - Memory use of one server held for a day.
+
+## Memory, as estimates
+
+| What | About |
+|---|---|
+| Lightpanda, one signed-in chat list page, peak | 390 MB |
+| Brave headless, blank tab | 220 MB |
+| Brave headless, plus a signed-out LinkedIn page | 460 MB |
+
+The pages are not the same, so this is rough. With Brave open anyway for the desk, one LinkedIn tab adds something like 250 to 450 MB (signed in: unverified), so **Lightpanda is not expected to save memory here**.
 
 ## Rules for the design
 
@@ -50,6 +60,8 @@ Pacing, limits, counters, queue and the desk stay as they are. They do not depen
 
 ## Stages
 
+Stage 0 runs as `scripts/dev/lightpanda-soak.mjs`, from a user timer at five daytime hours. It stops itself at a sign-out.
+
 Each stage passes before the next starts. Any sign-out or check ends the trial, and `data/logins.json` goes back to Brave.
 
 | Stage | What runs on Lightpanda | Passes when |
@@ -62,6 +74,6 @@ Each stage passes before the next starts. Any sign-out or check ends the trial, 
 
 ## Recommendation
 
-Go stage by stage, with Brave kept ready. The gain is a system that needs no browser window and less memory (not yet measured). The cost is a client LinkedIn can tell apart at a glance, on an account that matters, and pages that may differ from what the tasks were written against. Stage 0 costs little and answers the largest question first.
+Go stage by stage, with Brave kept ready. The gain is a system that needs no browser window of its own; a memory saving is not expected. The cost is a client LinkedIn can tell apart at a glance, on an account that matters, and pages that may differ from what the tasks were written against. Stage 0 costs little and answers the largest question first.
 
 Not proposed: reading in one browser and acting in the other. It would keep two sessions of one account working side by side, which is one more thing for LinkedIn to notice and for the counters to miss.
