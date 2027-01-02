@@ -71,13 +71,12 @@ function onEdgeMessage(data) {
 function ensure() {
   if (up) return Promise.resolve();
   if (attaching) return attaching;
-  const own = ['launch', 'lightpanda'].includes(browserOf().attach);
-  attachNote = own ? 'attaching to its browser' : 'attaching — click "Allow" in the browser if it asks';
+  attachNote = browserOf().attach === 'launch' ? 'attaching to its browser' : 'attaching — click "Allow" in the browser if it asks';
   say(attachNote);
   attaching = (async () => {
     const live = await liveEndpoint();
     // an added login's browser either answers from its own folder or is closed; nothing else is tried
-    if (!live && own) throw new Error('its browser is closed');
+    if (!live && browserOf().attach === 'launch') throw new Error('its browser is closed');
     const ws = (live ?? debugEndpoint()).ws;
     const sock = new WebSocket(ws);
     await new Promise((ok, no) => {

@@ -1,10 +1,9 @@
 // What differs from one computer to the next: how a process is told apart, how a notice is shown, which program reads the
 // public websites. The rest of the code asks here and never the operating system.
-//   data/machine.json (this computer only, optional): { reader: { program | channel | lightpanda, args }, notices: true | false }
+//   data/machine.json (this computer only, optional): { reader: { program | channel, args }, notices: true | false }
 // Which browser a LinkedIn login works in stands in data/logins.json, where Claude is found in data/ai.json. What is not
 // assigned is left alone and says so; nothing is guessed. `node handoff/check.mjs` lists what is assigned.
 import { spawn } from 'node:child_process';
-import net from 'node:net';
 import { readFileSync, readlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,36 +19,9 @@ export const machine = () => {
  *  LinkedIn login's browser: this one has a throw-away profile and is signed in to nothing */
 export function reader() {
   const r = machine().reader;
-  if (r?.lightpanda) return { lightpanda: r.lightpanda, args: r.args ?? [] };
   if (r?.program) return { executablePath: r.program, headless: true, args: r.args ?? [] };
   if (r?.channel) return { channel: r.channel, headless: true, args: r.args ?? [] };
   return WINDOWS ? { channel: 'msedge', headless: true } : null;
-}
-/** what a page context of the reader is given. Lightpanda says its own name and takes no browser's */
-export const readerContext = (userAgent) => (reader()?.lightpanda ? {} : { userAgent });
-
-/** the reader, started. Lightpanda is not launched by playwright: it is started as a server of its own and connected to */
-export async function openReader() {
-  const r = reader();
-  const { chromium } = await import('playwright-core');
-  if (!r.lightpanda) return chromium.launch(r);
-  const port = await new Promise((ok) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
-  const server = spawn(r.lightpanda, ['serve', '--host', '127.0.0.1', '--port', String(port), '--load-resources', 'stylesheet', ...r.args], { stdio: 'ignore' });
-  server.on('error', () => {});
-  const end = () => server.kill();
-  process.once('exit', end);
-  process.once('SIGTERM', () => process.exit(0));
-  for (let i = 0; ; i++) {
-    try {
-      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-      const close = browser.close.bind(browser);
-      browser.close = async () => { await close().catch(() => {}); end(); };
-      return browser;
-    } catch (e) {
-      if (i >= 20) { end(); throw e; }
-      await new Promise((ok) => setTimeout(ok, 250));
-    }
-  }
 }
 export const NO_READER = 'no browser is named for reading websites (data/machine.json, reader)';
 
