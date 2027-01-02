@@ -13,6 +13,7 @@ import { state as kept } from '../state.js';
 import { powershell } from '../proc.js';
 import { WINDOWS, folderInUse } from '../machine.js';
 import { browserOf, debugEndpoint, liveEndpoint } from '../cdp-endpoint.js';
+import { serverOn } from '../lightpanda.js';
 import * as logins from '../logins.js';
 
 const fresh = (rel) => import(pathToFileURL(path.join(root, 'src', rel)).href + `?t=${codeStamp()}`);
@@ -74,6 +75,20 @@ async function accepts(login) {
   }
 }
 
+/** a Lightpanda server grows while it runs: past browser.maxMB (800) it is ended between two jobs, and started anew by the
+ *  next pass. Ending it writes the session's jar. Looked at once a minute, ended at most every ten. true = it was just ended */
+function trim(login, say) {
+  const b = browserOf(login);
+  if (b.attach !== 'lightpanda' || Date.now() - (W.trimLooked ?? 0) < 60000 || Date.now() - (W.trimmed ?? 0) < 10 * 60000) return false;
+  W.trimLooked = Date.now();
+  const s = serverOn(b.port);
+  if (!s || s.mb <= (b.maxMB ?? 800)) return false;
+  say(`Lightpanda holds ${s.mb} MB: restarting it`);
+  try { process.kill(s.pid, 'SIGTERM'); } catch { return false; }
+  Object.assign(W, { trimmed: Date.now(), running: { at: 0, v: null }, startedBrowserAt: 0 });
+  return true;
+}
+
 /** the broker is not connected: say why, and open the browser when it is closed */
 async function disconnected({ login, st, say, notify, state }) {
   W.disconnectedSince ??= Date.now();
@@ -123,6 +138,7 @@ export async function pass(ctx) {
   const [state, pace] = await Promise.all([fresh('logins/state.js'), fresh('pacing.js')]);
   if (!st) return state.set(login, 'starting'), false;
   if (!st.connected) return await disconnected({ ...ctx, notify, state }), false;
+  if (!st.busy && trim(login, ctx.say)) return false;
   if (W.disconnectedSince && login !== logins.FIRST) state.lookAgain(login); // the browser was away: it may be signed in to another account
   W.disconnectedSince = null;
   const cd = pace.cooldown(login);

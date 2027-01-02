@@ -1,6 +1,22 @@
 // What differs when a login's browser is Lightpanda (docs/design/lightpanda.md). It lays a page out only roughly: a list that
 // scrolls in other browsers comes out as one that cannot, so the wheel moves nothing, and a point on the screen can fall on
 // another element than the one meant. Everything here does nothing in any other browser.
+import { readdirSync, readFileSync } from 'node:fs';
+
+/** the server on this port and what it holds, in MB (its share of memory), or null. Linux only */
+export function serverOn(port) {
+  try {
+    for (const pid of readdirSync('/proc').filter((p) => /^\d+$/.test(p))) {
+      let args;
+      try { args = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); } catch { continue; }
+      if (!/lightpanda$/.test(args[0]) || args[1] !== 'serve' || args[args.indexOf('--port') + 1] !== String(port)) continue;
+      const kb = Number(readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8').match(/^Pss:\s+(\d+)/m)?.[1] ?? 0);
+      return { pid: Number(pid), mb: Math.round(kb / 1024) };
+    }
+  } catch {}
+  return null;
+}
+
 const known = new WeakMap();
 export async function isLightpanda(page) {
   if (!known.has(page)) known.set(page, await page.evaluate(() => navigator.userAgent.startsWith('Lightpanda')).catch(() => false));
